@@ -1,0 +1,9 @@
+.table > thead > tr > th,
+.table > tbody > tr > td {
+  padding-inline: 0.5rem;
+}
+
+.table > thead > tr > th:first-child,
+.table > tbody > tr > td:first-child {
+  padding-inline: 0.25rem;
+}

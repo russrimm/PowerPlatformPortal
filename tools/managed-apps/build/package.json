@@ -1,0 +1,12 @@
+{
+  "name": "portal360-managed-apps-isolated-build",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@microsoft/managed-apps": "0.5.14",
+    "esbuild": "0.25.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  }
+}

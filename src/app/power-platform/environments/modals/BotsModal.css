@@ -1,0 +1,132 @@
+/* Adaptive Cards Styling for BotsModal */
+
+/* Base adaptive card container styles */
+.adaptive-card-container {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+}
+
+/* Adaptive Card base styles */
+.adaptive-card-container .ac-container {
+  padding: 0;
+}
+
+.adaptive-card-container .ac-textBlock {
+  margin-bottom: 8px;
+  color: inherit;
+}
+
+.adaptive-card-container .ac-image {
+  max-width: 100%;
+  height: auto;
+}
+
+.adaptive-card-container .ac-columnSet {
+  display: flex;
+  gap: 12px;
+}
+
+.adaptive-card-container .ac-column {
+  flex: 1;
+}
+
+.adaptive-card-container .ac-input {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  background-color: white;
+  color: #1f2937;
+}
+
+.adaptive-card-container .ac-input:focus {
+  outline: none;
+  border-color: #3b82f6;
+  ring: 2px;
+  ring-color: #3b82f6;
+}
+
+.adaptive-card-container .ac-pushButton {
+  padding: 8px 16px;
+  border-radius: 6px;
+  border: none;
+  background-color: #3b82f6;
+  color: white;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.adaptive-card-container .ac-pushButton:hover {
+  background-color: #2563eb;
+}
+
+.adaptive-card-container .ac-pushButton.style-positive {
+  background-color: #10b981;
+}
+
+.adaptive-card-container .ac-pushButton.style-positive:hover {
+  background-color: #059669;
+}
+
+.adaptive-card-container .ac-pushButton.style-destructive {
+  background-color: #ef4444;
+}
+
+.adaptive-card-container .ac-pushButton.style-destructive:hover {
+  background-color: #dc2626;
+}
+
+/* Dark mode support */
+.dark .adaptive-card-container .ac-textBlock {
+  color: #f3f4f6;
+}
+
+.dark .adaptive-card-container .ac-input {
+  background-color: #374151;
+  border-color: #4b5563;
+  color: #f3f4f6;
+}
+
+.dark .adaptive-card-container .ac-input:focus {
+  border-color: #60a5fa;
+}
+
+/* Fact set styles */
+.adaptive-card-container .ac-factSet {
+  display: table;
+  width: 100%;
+}
+
+.adaptive-card-container .ac-fact {
+  display: table-row;
+}
+
+.adaptive-card-container .ac-fact-title {
+  display: table-cell;
+  font-weight: 600;
+  padding-right: 12px;
+  padding-bottom: 4px;
+}
+
+.adaptive-card-container .ac-fact-value {
+  display: table-cell;
+  padding-bottom: 4px;
+}
+
+/* Container styles */
+.adaptive-card-container .ac-container.style-emphasis {
+  background-color: #f3f4f6;
+  padding: 12px;
+  border-radius: 6px;
+}
+
+.dark .adaptive-card-container .ac-container.style-emphasis {
+  background-color: #1f2937;
+}
+
+/* Action set */
+.adaptive-card-container .ac-actionSet {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}

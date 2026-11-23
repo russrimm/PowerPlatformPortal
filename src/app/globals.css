@@ -1,0 +1,3036 @@
+@import "tailwindcss";
+
+/* Tailwind v4 defaults the `dark:` variant to `prefers-color-scheme`, but this
+   app drives theming with a `.dark` class on <html> (see layout.tsx theme-init
+   and ThemeProvider). Without this, every `dark:` utility keys off the OS
+   setting instead of the user's in-app choice. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light dark;
+  --background: #ffffff;
+  --foreground: #171717;
+  --portal-control-surface: #ffffff;
+  --portal-control-surface-hover: #e2e8f0;
+  --portal-control-text: #334155;
+  --portal-control-border: #64748b;
+  --portal-control-selected: #1d4ed8;
+  --portal-control-focus: #005fcc;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --portal-chart-blue: #5b7cfa;
+  --portal-chart-cyan: #2fb5b8;
+  --portal-chart-magenta: #e0008b;
+  --portal-chart-purple: #9572c9;
+  --portal-chart-green: #12a40e;
+  --portal-chart-sky: #3c97d9;
+  --portal-chart-outcome-passed: #15803d;
+  --portal-chart-outcome-failed: #be123c;
+  --portal-chart-outcome-in-progress: #b45309;
+  --portal-chart-outcome-not-assessed: #475569;
+  --portal-chart-outcome-out-of-scope: #64748b;
+  --portal-chart-outcome-unknown: #6d28d9;
+  --portal-chart-grid: rgba(15, 23, 42, 0.16);
+  --portal-chart-axis: #64748b;
+  --portal-chart-text: #334155;
+  --portal-metric-blue: #1d4ed8;
+  --portal-metric-green: #047857;
+  --portal-metric-orange: #c2410c;
+  --portal-metric-cyan: #0e7490;
+  --portal-metric-text: #ffffff;
+  --portal-chart-tooltip-bg: #ffffff;
+  --portal-chart-tooltip-border: #cbd5e1;
+  --portal-chart-tooltip-text: #0f172a;
+  --portal-chart-tooltip-label: #475569;
+  /* sidebar width — updated dynamically by LeftNav via JS; default to pinned (16rem = 256px) */
+  --portal-sidebar-width: 16rem;
+  /* Proposed Portal 360 standard theme. It remains scoped to the preview until approved. */
+  --portal-standard-surface: #f8fafc;
+  --portal-standard-panel: #ffffff;
+  --portal-standard-text: #172554;
+  --portal-standard-muted: #475569;
+  --portal-standard-border: #cbd5e1;
+  --portal-standard-accent: #075985;
+  --portal-standard-accent-hover: #0c4a6e;
+  --portal-standard-focus: #2563eb;
+  --portal-standard-success-bg: #dcfce7;
+  --portal-standard-success-text: #166534;
+  --portal-standard-warning-bg: #fef3c7;
+  --portal-standard-warning-text: #92400e;
+  --portal-standard-danger-bg: #fee2e2;
+  --portal-standard-danger-text: #b91c1c;
+  --portal-standard-info-bg: #dbeafe;
+  --portal-standard-info-text: #1d4ed8;
+  /* Status colors for text and icons placed directly on a panel (no tinted
+     background); the *-text tokens above are for text on the matching *-bg. */
+  --portal-standard-danger-fg: #b91c1c;
+  --portal-standard-success-fg: #166534;
+  --portal-standard-warning-fg: #92400e;
+  --portal-standard-info-fg: #1d4ed8;
+  /* Filled action surfaces (primary buttons). Separate from --portal-standard-accent,
+     which is also used as text, so white labels stay at 4.5:1 or better. */
+  --portal-standard-action: #075985;
+  --portal-standard-action-hover: #0c4a6e;
+  /* Progress bars need fill/track contrast (WCAG 1.4.11), which the button
+     action fill cannot provide against the dark-theme border color. */
+  --portal-progress-track: var(--portal-standard-border);
+  --portal-progress-fill: var(--portal-standard-action);
+  /* Shape, elevation, type scale and scrollbars shared by every page. */
+  --portal-radius-control: 0.5rem;
+  --portal-radius-card: 0.75rem;
+  --portal-radius-panel: 1rem;
+  --portal-elevation-1: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --portal-elevation-2: 0 4px 12px rgba(15, 23, 42, 0.12);
+  --portal-text-caption: 0.75rem;
+  --portal-text-small: 0.8125rem;
+  --portal-text-body: 0.875rem;
+  --portal-text-lead: 1rem;
+  --portal-text-heading-3: 1.125rem;
+  --portal-text-heading-2: 1.25rem;
+  --portal-text-heading-1: 1.5rem;
+  --portal-scrollbar-size: 0.625rem;
+  --portal-scrollbar-track: #f1f5f9;
+  --portal-scrollbar-thumb: #64748b;
+  --portal-scrollbar-thumb-hover: #475569;
+  /* Microsoft Teams presence colors */
+  --portal-presence-available: #6bb700;
+  --portal-presence-busy: #c4314b;
+  --portal-presence-away: #ffaa44;
+  --portal-presence-offline: #8a8886;
+  --portal-presence-glyph: #ffffff;
+  --portal-badge-canvas-bg: #e0f2fe;
+  --portal-badge-canvas-border: #7dd3fc;
+  --portal-badge-canvas-text: #075985;
+  --portal-badge-model-bg: #f3e8ff;
+  --portal-badge-model-border: #d8b4fe;
+  --portal-badge-model-text: #6b21a8;
+  --portal-badge-neutral-bg: #f1f5f9;
+  --portal-badge-neutral-border: #cbd5e1;
+  --portal-badge-neutral-text: #334155;
+  /* Status badges. Text colors are the 700/800 palette steps so they clear
+     WCAG AA 4.5:1 against their own tinted backgrounds. */
+  --portal-badge-success-bg: #dcfce7;
+  --portal-badge-success-border: #86efac;
+  --portal-badge-success-text: #166534;
+  --portal-badge-danger-bg: #fee2e2;
+  --portal-badge-danger-border: #fca5a5;
+  --portal-badge-danger-text: #991b1b;
+  /* Severity scale (critical > warning > unknown > info > ok). Text/background
+     pairs clear 4.5:1 and borders clear 3:1 on the card surface. Always pair
+     with an icon and a text label; color alone never carries severity. */
+  --portal-severity-critical-bg: #fef2f2;
+  --portal-severity-critical-border: #b91c1c;
+  --portal-severity-critical-text: #7f1d1d;
+  --portal-severity-warning-bg: #fffbeb;
+  --portal-severity-warning-border: #b45309;
+  --portal-severity-warning-text: #78350f;
+  --portal-severity-unknown-bg: #f8fafc;
+  --portal-severity-unknown-border: #64748b;
+  --portal-severity-unknown-text: #334155;
+  --portal-severity-info-bg: #eff6ff;
+  --portal-severity-info-border: #1d4ed8;
+  --portal-severity-info-text: #1e3a8a;
+  --portal-severity-ok-bg: #f0fdf4;
+  --portal-severity-ok-border: #15803d;
+  --portal-severity-ok-text: #14532d;
+  /* Secondary button. The rule below was authored dark-only ("dark glass"), so on
+     a light surface its label rendered at 1.42:1 — far below WCAG AA 4.5:1. These
+     variables give each theme its own values; the dark ones are unchanged. */
+  /* Secondary button: neutral panel fill that follows the standard tokens in both themes. */
+  --portal-btn-secondary-bg: var(--portal-standard-panel);
+  --portal-btn-secondary-bg-hover: var(--portal-standard-surface);
+  --portal-btn-secondary-border: var(--portal-standard-border);
+  --portal-btn-secondary-border-hover: var(--portal-standard-muted);
+  --portal-btn-secondary-text: var(--portal-standard-text);
+  --portal-btn-secondary-text-hover: var(--portal-standard-text);
+  --portal-btn-secondary-shadow: var(--portal-elevation-1);
+  --portal-btn-secondary-shadow-hover: var(--portal-elevation-1);
+  /* Primary is the single action color: the standard Azure action fill. The
+     dark theme inherits these through --portal-standard-action. */
+  --portal-btn-primary-bg: var(--portal-standard-action);
+  --portal-btn-primary-bg-hover: var(--portal-standard-action-hover);
+  --portal-btn-primary-border: var(--portal-standard-action);
+  --portal-btn-primary-border-hover: var(--portal-standard-action-hover);
+  --portal-btn-primary-text: #ffffff;
+  --portal-btn-primary-shadow: var(--portal-elevation-1);
+  --portal-btn-primary-shadow-hover: var(--portal-elevation-2);
+  /* Danger, success and ghost buttons were authored dark-only in the same way the
+     secondary variant was, so their pale labels sat around 2:1 on a light surface.
+     Each theme now supplies its own values; the dark ones below are unchanged. */
+  --portal-btn-danger-bg: #fee2e2;
+  --portal-btn-danger-bg-hover: #fecaca;
+  --portal-btn-danger-border: #fca5a5;
+  --portal-btn-danger-border-hover: #f87171;
+  --portal-btn-danger-text: #991b1b;
+  --portal-btn-danger-text-hover: #7f1d1d;
+  --portal-btn-danger-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --portal-btn-danger-shadow-hover: 0 3px 10px rgba(15, 23, 42, 0.14);
+  --portal-btn-success-bg: #dcfce7;
+  --portal-btn-success-bg-hover: #bbf7d0;
+  --portal-btn-success-border: #86efac;
+  --portal-btn-success-border-hover: #4ade80;
+  --portal-btn-success-text: #166534;
+  --portal-btn-success-text-hover: #14532d;
+  --portal-btn-success-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --portal-btn-success-shadow-hover: 0 3px 10px rgba(15, 23, 42, 0.14);
+  --portal-btn-ghost-bg-hover: rgba(15, 23, 42, 0.06);
+  --portal-btn-ghost-border-hover: rgba(71, 85, 105, 0.22);
+  --portal-btn-ghost-text: #475569;
+  --portal-btn-ghost-text-hover: #0f172a;
+}
+
+:root.dark {
+  color-scheme: dark;
+  --background: #0a0a0a;
+  --foreground: #ededed;
+  /* Tailwind's gray and slate ramps are blue-tinted, which gives pages that
+     hard-code them (bg-gray-800, dark:bg-slate-900, ...) a navy cast. In dark
+     mode both resolve to the neutral ramp, so those pages share the near-black
+     look of the shared tokens without editing each file. Values are Tailwind's
+     neutral palette, so lightness and text contrast are unchanged. */
+  --color-gray-50: oklch(98.5% 0 0);
+  --color-gray-100: oklch(97% 0 0);
+  --color-gray-200: oklch(92.2% 0 0);
+  --color-gray-300: oklch(87% 0 0);
+  --color-gray-400: oklch(70.8% 0 0);
+  --color-gray-500: oklch(55.6% 0 0);
+  --color-gray-600: oklch(43.9% 0 0);
+  --color-gray-700: oklch(37.1% 0 0);
+  --color-gray-800: oklch(26.9% 0 0);
+  --color-gray-900: oklch(20.5% 0 0);
+  --color-gray-950: oklch(14.5% 0 0);
+  --color-slate-50: oklch(98.5% 0 0);
+  --color-slate-100: oklch(97% 0 0);
+  --color-slate-200: oklch(92.2% 0 0);
+  --color-slate-300: oklch(87% 0 0);
+  --color-slate-400: oklch(70.8% 0 0);
+  --color-slate-500: oklch(55.6% 0 0);
+  --color-slate-600: oklch(43.9% 0 0);
+  --color-slate-700: oklch(37.1% 0 0);
+  --color-slate-800: oklch(26.9% 0 0);
+  --color-slate-900: oklch(20.5% 0 0);
+  --color-slate-950: oklch(14.5% 0 0);
+  --portal-control-surface: #141414;
+  --portal-control-surface-hover: #1f1f1f;
+  --portal-control-text: #f1f5f9;
+  --portal-control-border: #94a3b8;
+  --portal-control-selected: #67e8f9;
+  --portal-control-focus: #67e8f9;
+  --portal-chart-outcome-passed: #86efac;
+  --portal-chart-outcome-failed: #fda4af;
+  --portal-chart-outcome-in-progress: #fcd34d;
+  --portal-chart-outcome-not-assessed: #cbd5e1;
+  --portal-chart-outcome-out-of-scope: #94a3b8;
+  --portal-chart-outcome-unknown: #c4b5fd;
+  --portal-chart-grid: rgba(148, 163, 184, 0.18);
+  --portal-chart-axis: #a3a3a3;
+  --portal-chart-text: #e2e8f0;
+  --portal-chart-tooltip-bg: #0f172a;
+  --portal-chart-tooltip-border: #334155;
+  --portal-chart-tooltip-text: #f1f5f9;
+  --portal-chart-tooltip-label: #cbd5e1;
+  /* Dark surfaces are near-black neutrals so every page matches the home Menu
+     tiles. `main` is painted #0a0a0a and `.bg-white` is repainted #111111
+     below, so the page surface and panel reuse those two values. */
+  --portal-standard-surface: #0a0a0a;
+  --portal-standard-panel: #111111;
+  --portal-standard-text: #f8fafc;
+  --portal-standard-muted: #cbd5e1;
+  --portal-standard-border: #333333;
+  --portal-standard-accent: #0284c7;
+  --portal-standard-accent-hover: #0369a1;
+  --portal-standard-focus: #7dd3fc;
+  --portal-standard-success-bg: #14532d;
+  --portal-standard-success-text: #dcfce7;
+  --portal-standard-warning-bg: #78350f;
+  --portal-standard-warning-text: #fef3c7;
+  --portal-standard-danger-bg: #7f1d1d;
+  --portal-standard-danger-text: #fee2e2;
+  --portal-standard-info-bg: #1e3a8a;
+  --portal-standard-info-text: #dbeafe;
+  --portal-standard-danger-fg: #f87171;
+  --portal-standard-success-fg: #4ade80;
+  --portal-standard-warning-fg: #fbbf24;
+  --portal-standard-info-fg: #60a5fa;
+  --portal-standard-action: #0369a1;
+  --portal-standard-action-hover: #075985;
+  --portal-progress-track: #475569;
+  --portal-progress-fill: #38bdf8;
+  --portal-elevation-1: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --portal-elevation-2: 0 4px 12px rgba(0, 0, 0, 0.35);
+  --portal-scrollbar-track: #0a0a0a;
+  --portal-scrollbar-thumb: #64748b;
+  --portal-scrollbar-thumb-hover: #94a3b8;
+  --portal-presence-available: #92c353;
+  --portal-presence-busy: #d74654;
+  --portal-presence-away: #ffaa44;
+  --portal-presence-offline: #a19f9d;
+  --portal-presence-glyph: #ffffff;
+  --portal-badge-canvas-bg: rgba(14, 165, 233, 0.16);
+  --portal-badge-canvas-border: rgba(56, 189, 248, 0.42);
+  --portal-badge-canvas-text: #7dd3fc;
+  --portal-badge-model-bg: rgba(168, 85, 247, 0.18);
+  --portal-badge-model-border: rgba(192, 132, 252, 0.42);
+  --portal-badge-model-text: #d8b4fe;
+  --portal-badge-neutral-bg: rgba(148, 163, 184, 0.14);
+  --portal-badge-neutral-border: rgba(148, 163, 184, 0.34);
+  --portal-badge-neutral-text: #cbd5e1;
+  --portal-badge-success-bg: rgba(34, 197, 94, 0.16);
+  --portal-badge-success-border: rgba(34, 197, 94, 0.38);
+  --portal-badge-success-text: #86efac;
+  --portal-badge-danger-bg: rgba(239, 68, 68, 0.16);
+  --portal-badge-danger-border: rgba(239, 68, 68, 0.38);
+  --portal-badge-danger-text: #fca5a5;
+  --portal-severity-critical-bg: #450a0a;
+  --portal-severity-critical-border: #f87171;
+  --portal-severity-critical-text: #fecaca;
+  --portal-severity-warning-bg: #422006;
+  --portal-severity-warning-border: #fbbf24;
+  --portal-severity-warning-text: #fde68a;
+  --portal-severity-unknown-bg: #1c1c1e;
+  --portal-severity-unknown-border: #94a3b8;
+  --portal-severity-unknown-text: #e2e8f0;
+  --portal-severity-info-bg: #172554;
+  --portal-severity-info-border: #60a5fa;
+  --portal-severity-info-text: #dbeafe;
+  --portal-severity-ok-bg: #052e16;
+  --portal-severity-ok-border: #4ade80;
+  --portal-severity-ok-text: #bbf7d0;
+  --portal-btn-danger-bg: rgba(239, 68, 68, 0.08);
+  --portal-btn-danger-bg-hover: rgba(239, 68, 68, 0.18);
+  --portal-btn-danger-border: rgba(239, 68, 68, 0.28);
+  --portal-btn-danger-border-hover: rgba(239, 68, 68, 0.55);
+  --portal-btn-danger-text: rgb(252, 165, 165);
+  --portal-btn-danger-text-hover: rgb(254, 202, 202);
+  --portal-btn-danger-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --portal-btn-danger-shadow-hover: 0 3px 10px rgba(0, 0, 0, 0.35),
+                                    0 0 12px rgba(239, 68, 68, 0.15);
+  --portal-btn-success-bg: rgba(16, 185, 129, 0.08);
+  --portal-btn-success-bg-hover: rgba(16, 185, 129, 0.18);
+  --portal-btn-success-border: rgba(16, 185, 129, 0.28);
+  --portal-btn-success-border-hover: rgba(16, 185, 129, 0.55);
+  --portal-btn-success-text: rgb(110, 231, 183);
+  --portal-btn-success-text-hover: rgb(167, 243, 208);
+  --portal-btn-success-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --portal-btn-success-shadow-hover: 0 3px 10px rgba(0, 0, 0, 0.35),
+                                     0 0 12px rgba(16, 185, 129, 0.15);
+  --portal-btn-ghost-bg-hover: rgba(255, 255, 255, 0.06);
+  --portal-btn-ghost-border-hover: rgba(148, 163, 184, 0.22);
+  --portal-btn-ghost-text: rgb(148, 163, 184);
+  --portal-btn-ghost-text-hover: rgb(203, 213, 225);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* At short effective heights (including zoom), pinned chrome can consume the
+   entire task viewport. Scroll the chrome with the page instead of clipping it. */
+@media (max-height: 32rem) {
+  .portal-task-layout {
+    overflow-y: auto;
+  }
+
+  .portal-task-frame,
+  .portal-task-content {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+
+  .portal-task-card {
+    height: auto;
+    overflow: visible;
+  }
+}
+
+.portal-nav-shell {
+  background: var(--background);
+  color: var(--portal-control-text);
+  border-color: var(--portal-badge-neutral-border);
+}
+
+.portal-nav-shell [hidden] {
+  display: none;
+}
+
+.portal-nav-header,
+.portal-nav-branch {
+  border-color: var(--portal-badge-neutral-border);
+}
+
+.portal-nav-muted {
+  color: var(--portal-btn-ghost-text);
+}
+
+.portal-nav-link,
+.portal-nav-icon {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  color: var(--portal-control-text);
+  transition: background-color 150ms, color 150ms;
+}
+
+.portal-nav-icon {
+  justify-content: center;
+  min-width: 2rem;
+  min-height: 2rem;
+  color: var(--portal-btn-ghost-text);
+}
+
+.portal-nav-link:hover,
+.portal-nav-icon:hover {
+  background: var(--portal-btn-ghost-bg-hover);
+  color: var(--portal-btn-ghost-text-hover);
+}
+
+.portal-nav-current,
+.portal-nav-icon[aria-pressed="true"] {
+  color: var(--portal-control-selected);
+  background: var(--portal-btn-secondary-bg);
+  font-weight: 600;
+}
+
+.portal-nav-link[aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.portal-nav-search {
+  background: var(--portal-control-surface);
+  color: var(--portal-control-text);
+  border-color: var(--portal-control-border);
+}
+
+.portal-nav-search::placeholder {
+  color: var(--portal-btn-ghost-text);
+}
+
+.portal-nav-search::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.portal-nav-link:focus-visible,
+.portal-nav-icon:focus-visible,
+.portal-nav-search:focus-visible {
+  outline: 2px solid var(--portal-control-focus);
+  outline-offset: -2px;
+}
+
+#main-content:focus-visible {
+  outline: 2px solid var(--portal-control-focus);
+  outline-offset: -2px;
+}
+
+/* Left navigation. Scoped to LeftNav so the shared .portal-nav-* classes used by
+   the account menu, breadcrumbs, and tenant switcher keep their own metrics. */
+.portal-sidenav {
+  --portal-sidenav-hover: var(--portal-btn-ghost-bg-hover);
+  --portal-sidenav-current-bg: var(--portal-btn-secondary-bg);
+  --portal-sidenav-current-text: var(--portal-control-selected);
+  --portal-sidenav-rule: var(--portal-badge-neutral-border);
+  --portal-sidenav-muted: var(--portal-btn-ghost-text);
+}
+
+.portal-sidenav-link,
+.portal-sidenav-group-btn,
+.portal-sidenav-rail-btn,
+.portal-sidenav-star {
+  display: flex;
+  align-items: center;
+  border-radius: 0.375rem;
+  transition: background-color 120ms, color 120ms, opacity 120ms;
+}
+
+.portal-sidenav-link {
+  gap: 0.5rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.5rem;
+  color: var(--portal-control-text);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.portal-sidenav-list .portal-sidenav-link {
+  font-size: 0.8125rem;
+}
+
+.portal-sidenav-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.portal-sidenav-link:hover,
+.portal-sidenav-group-btn:hover,
+.portal-sidenav-rail-btn:hover,
+.portal-sidenav-star:hover {
+  background: var(--portal-sidenav-hover);
+  color: var(--portal-btn-ghost-text-hover);
+}
+
+.portal-sidenav-current,
+.portal-sidenav-rail-btn[data-active="true"] {
+  background: var(--portal-sidenav-current-bg);
+  color: var(--portal-sidenav-current-text);
+  font-weight: 600;
+}
+
+.portal-sidenav-parent[data-trail="true"] {
+  font-weight: 600;
+}
+
+.portal-sidenav-trail {
+  flex: none;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: var(--portal-sidenav-current-text);
+}
+
+.portal-sidenav-group + .portal-sidenav-group {
+  margin-top: 0.375rem;
+  padding-top: 0.375rem;
+  border-top: 1px solid var(--portal-sidenav-rule);
+}
+
+.portal-sidenav-group-btn {
+  width: 100%;
+  gap: 0.5rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.5rem;
+  color: var(--portal-sidenav-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-align: left;
+}
+
+.portal-sidenav-group-btn[data-active="true"] {
+  color: var(--portal-sidenav-current-text);
+}
+
+.portal-sidenav-areas,
+.portal-sidenav-list {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.portal-sidenav-areas {
+  margin-top: 0.125rem;
+}
+
+.portal-sidenav-branch {
+  margin-inline-start: 1rem;
+  padding-inline-start: 0.5rem;
+  border-inline-start: 1px solid var(--portal-sidenav-rule);
+}
+
+.portal-sidenav-section {
+  margin-top: 0.25rem;
+}
+
+.portal-sidenav-section-title {
+  padding: 0.25rem 0.5rem 0.125rem;
+  color: var(--portal-sidenav-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.portal-sidenav-section > .portal-sidenav-list {
+  margin-inline-start: 0.5rem;
+}
+
+.portal-sidenav-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+/* The favorite star overlays the end of the row so long labels keep their width. */
+.portal-sidenav-star {
+  position: absolute;
+  inset-inline-end: 0.125rem;
+  top: 50%;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  transform: translateY(-50%);
+  color: var(--portal-sidenav-muted);
+  opacity: 0;
+}
+
+.portal-sidenav-row:hover .portal-sidenav-star,
+.portal-sidenav-row:focus-within .portal-sidenav-star,
+.portal-sidenav-star[aria-pressed="true"] {
+  opacity: 1;
+}
+
+.portal-sidenav-row:hover > .portal-sidenav-link .portal-sidenav-label,
+.portal-sidenav-row:focus-within > .portal-sidenav-link .portal-sidenav-label,
+.portal-sidenav-row:has(> .portal-sidenav-star[aria-pressed="true"]) > .portal-sidenav-link .portal-sidenav-label {
+  padding-inline-end: 1.5rem;
+}
+
+.portal-sidenav-rail-btn {
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--portal-sidenav-muted);
+}
+
+.portal-sidenav-branch,
+.portal-sidenav-areas {
+  animation: portal-sidenav-reveal 140ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+@keyframes portal-sidenav-reveal {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}
+
+.portal-sidenav-link:focus-visible,
+.portal-sidenav-group-btn:focus-visible,
+.portal-sidenav-rail-btn:focus-visible,
+.portal-sidenav-star:focus-visible {
+  outline: 2px solid var(--portal-control-focus);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .portal-sidenav-link,
+  .portal-sidenav-group-btn {
+    min-height: 2.75rem;
+  }
+
+  .portal-sidenav-star {
+    width: 2.5rem;
+    height: 2.5rem;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-sidenav-link,
+  .portal-sidenav-group-btn,
+  .portal-sidenav-rail-btn,
+  .portal-sidenav-star {
+    transition: none;
+  }
+
+  .portal-sidenav-branch,
+  .portal-sidenav-areas {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-nav-link,
+  .portal-nav-icon {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :root,
+  :root.dark {
+    --portal-chart-outcome-passed: Highlight;
+    --portal-chart-outcome-failed: Mark;
+    --portal-chart-outcome-in-progress: LinkText;
+    --portal-chart-outcome-not-assessed: GrayText;
+    --portal-chart-outcome-out-of-scope: CanvasText;
+    --portal-chart-outcome-unknown: ButtonText;
+    --portal-chart-text: CanvasText;
+    --portal-presence-available: CanvasText;
+    --portal-presence-busy: CanvasText;
+    --portal-presence-away: CanvasText;
+    --portal-presence-offline: CanvasText;
+    --portal-presence-glyph: Canvas;
+  }
+
+  .portal-presence-icon {
+    forced-color-adjust: none;
+  }
+
+  .portal-nav-current {
+    outline: 1px solid Highlight;
+  }
+
+  .portal-sidenav-current,
+  .portal-sidenav-rail-btn[data-active="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .portal-sidenav-trail {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* Let Tailwind handle the dark mode styling, but keep custom variables for components that need them */
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+/* Ensure Chrome does not briefly paint white for main/right pane during hydration */
+html.dark body, html.dark body > div, html.dark main {
+  background-color: #0a0a0a !important;
+}
+
+/* Force any component that still hard-codes bg-white to adopt a dark surface when in dark mode.
+  This targets legacy markup like className="bg-white dark:bg-neutral-900" where the dark variant
+  sometimes misses the first paint in headless screenshot capture, leaving a persistent white card.
+  By overriding .dark .bg-white we guarantee a dark background even if the dark: class has not yet applied. */
+.dark .bg-white { background-color: #111111 !important; }
+.dark .odd\:bg-white:nth-child(odd) { background-color: #111111 !important; }
+.dark .even\:bg-white:nth-child(even) { background-color: #111111 !important; }
+
+/* Extend overrides to additional light utility backgrounds that can still flash */
+.dark .bg-gray-50,
+.dark .bg-gray-100,
+.dark .bg-neutral-50,
+.dark .bg-neutral-100,
+.dark .bg-slate-50,
+.dark .bg-slate-100,
+.dark .bg-zinc-50,
+.dark .bg-zinc-100 { background-color: #111111 !important; }
+
+/* Dark-mode hover safety net.
+   Legacy markup frequently pairs a light `hover:bg-*` utility with no dark
+   counterpart (or an invalid one such as `dark:hover:bg-slate-750`, which
+   Tailwind silently drops), so rows and list items flash white on hover in dark
+   mode. `[class~="..."]` matches the exact utility token, so `hover:bg-gray-50`
+   never collides with `hover:bg-gray-500`, and the `:not()` guard leaves any
+   element that declares its own valid `dark:hover:bg-*` untouched. */
+.dark [class~="hover:bg-white"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-gray-50"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-gray-100"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-gray-200"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-slate-50"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-slate-100"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-slate-200"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-neutral-50"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-neutral-100"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-neutral-200"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-zinc-50"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-zinc-100"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-zinc-200"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-stone-50"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-stone-100"]:not([class*="dark:hover:bg-"]):hover,
+.dark [class~="hover:bg-stone-200"]:not([class*="dark:hover:bg-"]):hover {
+  background-color: #1e1e1e !important;
+}
+
+/* SharePoint formatter preview canvas — deliberately exempt from the dark-mode
+   surface overrides above. Formatter JSON is authored against SharePoint's light
+   canvas and routinely hard-codes dark text colors (#000, #666, #a80000), so
+   the preview has to stay light in both themes or the rendered output is
+   unreadable. Uses its own class rather than `bg-white` so `.dark .bg-white`
+   above cannot repaint it. */
+.sp-preview-canvas {
+  background-color: #ffffff;
+  color: #000000;
+  border-color: #e5e7eb;
+  color-scheme: light;
+}
+
+.dark .sp-preview-canvas {
+  background-color: #ffffff;
+  color: #000000;
+  border-color: #d4d4d4 !important;
+}
+
+/* Azure resource diagram canvas. The diagram is drawn with its own light palette
+   (layer fills, dark text, gray links), so the canvas stays light in every theme.
+   Its own class, not `bg-white`, so `.dark .bg-white` above cannot repaint it. */
+.portal-diagram-canvas {
+  background-color: #ffffff;
+  color: #1f2937;
+  border-color: #d1d5db;
+  color-scheme: light;
+}
+
+.dark .portal-diagram-canvas {
+  background-color: #ffffff;
+  color: #1f2937;
+  border-color: #d4d4d4 !important;
+}
+
+/* Table header / sticky header cells sometimes retain light background before dark variant applies */
+.dark thead th,
+.dark thead td,
+.dark table thead tr { background-color: #111111 !important; }
+
+/* Neutralize pale borders that appear as light bands in dark screenshots */
+.dark .border-gray-100,
+.dark .border-gray-200,
+.dark .border-neutral-100,
+.dark .border-neutral-200,
+.dark .border-zinc-100,
+.dark .border-zinc-200 { border-color: #262626 !important; }
+
+/* Ensure any direct child layout wrappers without explicit background get a dark one */
+html.dark body > div#__next > *:not([class*="bg-"]) {
+  background-color: #0a0a0a;
+}
+
+/* Legacy neutral text utilities without a dark counterpart remain readable on
+   dark surfaces. Explicit dark variants at shade 500+ are also raised to the
+   same WCAG 2.2 AA-safe foreground pairings. */
+.dark .text-gray-500,
+.dark .text-gray-600,
+.dark .text-slate-500,
+.dark .text-slate-600,
+.dark .text-neutral-500,
+.dark .text-neutral-600,
+.dark .dark\:text-gray-500,
+.dark .dark\:text-gray-600,
+.dark .dark\:text-slate-500,
+.dark .dark\:text-slate-600,
+.dark .dark\:text-neutral-500,
+.dark .dark\:text-neutral-600 {
+  color: #d1d5db !important;
+}
+
+.dark .text-gray-700,
+.dark .text-gray-800,
+.dark .text-gray-900,
+.dark .text-slate-700,
+.dark .text-slate-800,
+.dark .text-slate-900,
+.dark .text-neutral-700,
+.dark .text-neutral-800,
+.dark .text-neutral-900,
+.dark .dark\:text-gray-700,
+.dark .dark\:text-gray-800,
+.dark .dark\:text-gray-900,
+.dark .dark\:text-slate-700,
+.dark .dark\:text-slate-800,
+.dark .dark\:text-slate-900,
+.dark .dark\:text-neutral-700,
+.dark .dark\:text-neutral-800,
+.dark .dark\:text-neutral-900 {
+  color: #f3f4f6 !important;
+}
+
+/* Smooth scrolling for better UX */
+html {
+  scroll-behavior: smooth;
+}
+button,
+a {
+  touch-action: manipulation;
+}
+
+.portal-theme-selector {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0.125rem;
+  padding: 0.125rem;
+  border: 1px solid var(--portal-control-border);
+  border-radius: 0.625rem;
+  background: var(--portal-control-surface);
+  color: var(--portal-control-text);
+}
+
+.portal-theme-mode-button {
+  position: relative;
+  display: inline-flex;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  padding: 0.2rem 0.25rem;
+  border: 2px solid transparent;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--portal-control-text);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.portal-theme-mode-button:hover {
+  background: var(--portal-control-surface-hover);
+}
+
+.portal-theme-mode-button:focus-visible {
+  outline: 3px solid var(--portal-control-focus);
+  outline-offset: 2px;
+}
+
+.portal-theme-mode-button[aria-pressed="true"] {
+  border-color: var(--portal-control-selected);
+  font-weight: 700;
+}
+
+.portal-theme-mode-check {
+  display: none;
+  position: absolute;
+  top: 0.1rem;
+  right: 0.1rem;
+  width: 0.7rem;
+  height: 0.7rem;
+  stroke-width: 3;
+}
+
+.portal-theme-mode-button[aria-pressed="true"] .portal-theme-mode-check {
+  display: block;
+}
+
+@media (forced-colors: active) {
+  .portal-theme-selector {
+    border-color: ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+
+  .portal-theme-mode-button {
+    color: ButtonText;
+  }
+
+  .portal-theme-mode-button:focus-visible {
+    outline-color: Highlight;
+  }
+
+  .portal-theme-mode-button[aria-pressed="true"] {
+    border-color: Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Mobile-first responsive improvements */
+@media (max-width: 768px) {
+  /* Improve touch targets on mobile */
+  button, a {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  
+  /* Ensure text doesn't get too small on mobile */
+  body {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  
+  /* Better spacing for form elements */
+  input, select, textarea {
+    font-size: 16px; /* Prevents zoom on iOS */
+  }
+}
+
+/* Enhanced animations for better UX */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulse-glow {
+  0%, 100% {
+    box-shadow: 0 0 5px rgba(59, 130, 246, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(59, 130, 246, 0.8);
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in 0.6s ease-out;
+}
+
+.shadow-3xl {
+  box-shadow: 0 35px 60px -12px rgba(0, 0, 0, 0.25);
+}
+
+/* Ensure dark mode backgrounds are applied - fallback for Tailwind dark mode classes */
+.dark aside {
+  background-color: rgb(23, 23, 23) !important; /* neutral-900 */
+  border-color: rgb(38, 38, 38) !important; /* neutral-800 */
+}
+
+.dark aside button:hover {
+  background-color: rgb(38, 38, 38) !important; /* neutral-800 */
+}
+
+/* Focus improvements for accessibility */
+*:focus-visible {
+  outline: 2px solid rgb(59, 130, 246);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Enhanced focus for table rows and interactive elements */
+.table-row:focus-within {
+  outline: 2px solid rgb(59, 130, 246);
+  outline-offset: -2px;
+  background-color: rgba(59, 130, 246, 0.05);
+}
+
+.dark .table-row:focus-within {
+  background-color: rgba(59, 130, 246, 0.1);
+}
+
+/* Focus indicators for buttons and links */
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--portal-standard-focus);
+  outline-offset: 2px;
+}
+
+/* Skip to main content link (for screen readers) */
+.skip-link {
+  position: absolute;
+  top: -40px;
+  left: 6px;
+  /* Reuse the existing accessible blue/white pairing from
+     --portal-metric-blue/--portal-metric-text (already used elsewhere with
+     white text, ~6.7:1 contrast) instead of the prior rgb(59, 130, 246),
+     which only reached ~3.68:1 against white and failed WCAG AA. Neither
+     token is overridden per-theme, so contrast stays constant in light and
+     dark. */
+  background: var(--portal-metric-blue);
+  color: var(--portal-metric-text);
+  padding: 8px;
+  text-decoration: none;
+  border-radius: 4px;
+  z-index: 1000;
+}
+
+.skip-link:focus {
+  top: 6px;
+}
+
+/* Improved loading spinner animation */
+@keyframes spin-smooth {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-smooth {
+  animation: spin-smooth 1s linear infinite;
+}
+
+/* Better transitions for interactive elements */
+.transition-enhanced {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Scrollbars follow the standard tokens. The standard properties cover Firefox
+   and current Chromium; the WebKit rules keep older engines consistent. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--portal-scrollbar-thumb) var(--portal-scrollbar-track);
+}
+
+::-webkit-scrollbar {
+  width: var(--portal-scrollbar-size);
+  height: var(--portal-scrollbar-size);
+}
+
+::-webkit-scrollbar-track {
+  background: var(--portal-scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--portal-scrollbar-thumb);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--portal-scrollbar-thumb-hover);
+}
+
+@media (forced-colors: active) {
+  * {
+    scrollbar-color: auto;
+  }
+}
+
+/* Force app surface background to match theme */
+.force-app-surface {
+  background-color: #f9fafb !important;
+  color: #1f2937;
+}
+
+.dark .force-app-surface {
+  background-color: #0a0a0a !important;
+  color: #ededed;
+}
+
+/* Right pane background: light in light mode, dark in dark mode */
+.app-gradient {
+  background: #f3f4f6;
+  position: relative;
+}
+
+.dark .app-gradient {
+  background: #0d1117;
+}
+
+/* Portal theme surface matches the login gradients for primary pages */
+/* Page background: the flat standard surface in both themes. */
+.portal-surface {
+  background: var(--portal-standard-surface);
+}
+
+.portal-card {
+  background: var(--portal-standard-panel);
+  border-color: var(--portal-standard-border);
+  border-radius: var(--portal-radius-card);
+  box-shadow: var(--portal-elevation-1);
+}
+
+/* The translucent dark card blends into the page, so Needs attention cards get a visible hairline. */
+.dark .portal-attention-card {
+  border-color: rgba(148, 163, 184, 0.28);
+}
+
+/* Home panels share the Menu tiles' darker, translucent surface in dark mode.
+   Overriding the tokens here also darkens the tiles nested inside a panel. */
+.dark .portal-home-panel {
+  --portal-standard-panel: rgba(10, 10, 10, 0.55);
+  --portal-standard-surface: rgba(0, 0, 0, 0.35);
+  --portal-standard-border: rgba(115, 115, 115, 0.38);
+  backdrop-filter: blur(4px);
+}
+
+/* A queue with items to review gets a warm outline; the warning icon and the
+   item count carry the same signal for people who cannot rely on color. */
+.portal-attention-card.portal-attention-card-action,
+.dark .portal-attention-card.portal-attention-card-action {
+  border-color: color-mix(in srgb, var(--portal-standard-warning-text) 45%, transparent);
+}
+
+/* Completed checks stay visible without taking a full attention card. */
+.portal-attention-chip {
+  align-items: center;
+  background: var(--portal-standard-surface);
+  border: 1px solid var(--portal-standard-border);
+  border-radius: 0.75rem;
+  color: var(--portal-standard-text);
+  display: flex;
+  font-size: 0.75rem;
+  gap: 0.25rem;
+  line-height: 1.25;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.portal-attention-chip-clear {
+  background: var(--portal-standard-surface);
+}
+
+.portal-attention-chip-link {
+  align-items: center;
+  border-radius: 0.75rem;
+  display: flex;
+  flex: 1;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.5rem 0.625rem;
+}
+
+.portal-attention-chip-link:hover .portal-attention-chip-name {
+  text-decoration: underline;
+}
+
+.portal-attention-chip-link:focus-visible {
+  outline: 2px solid var(--portal-standard-focus);
+  outline-offset: 2px;
+}
+
+.portal-home-link:focus-visible {
+  outline: 2px solid var(--portal-standard-focus);
+  outline-offset: 3px;
+}
+
+.portal-home-kpi {
+  background: var(--portal-standard-surface);
+  border-color: var(--portal-standard-border);
+}
+
+.portal-home-kpi:hover,
+.portal-home-service:hover {
+  background: color-mix(in srgb, var(--portal-standard-focus) 8%, var(--portal-standard-surface));
+  border-color: var(--portal-standard-focus);
+}
+
+.portal-home-status {
+  border: 1px solid currentColor;
+  border-radius: 0.375rem;
+  padding: 0.125rem 0.375rem;
+}
+
+.portal-home-kpi-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.portal-home-service-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.portal-home-service {
+  align-items: center;
+  background: var(--portal-standard-surface);
+  border: 1px solid var(--portal-standard-border);
+  border-radius: 0.5rem;
+  color: var(--portal-standard-text);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 0.75rem;
+}
+
+.portal-home-service-count {
+  color: var(--portal-standard-warning-text);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.portal-home-service[data-tone="danger"] .portal-home-service-count {
+  color: var(--portal-standard-danger-text);
+}
+
+@container pulse (min-width: 42rem) {
+  .portal-home-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@container pulse (min-width: 80rem) {
+  .portal-home-kpi-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+
+@container health (min-width: 30rem) {
+  .portal-home-service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container health (min-width: 50rem) {
+  .portal-home-service-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (forced-colors: active) {
+  .portal-attention-chip,
+  .portal-home-kpi,
+  .portal-home-service,
+  .portal-home-status {
+    border-color: ButtonText;
+  }
+
+  .portal-attention-chip-link:focus-visible,
+  .portal-home-link:focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+.portal-metric-card {
+  background: var(--portal-metric-blue);
+  color: var(--portal-metric-text);
+  border: 1px solid transparent;
+}
+
+.portal-metric-card[data-tone="green"] { background: var(--portal-metric-green); }
+.portal-metric-card[data-tone="orange"] { background: var(--portal-metric-orange); }
+.portal-metric-card[data-tone="cyan"] { background: var(--portal-metric-cyan); }
+.portal-metric-icon { background: color-mix(in srgb, currentColor 15%, transparent); }
+
+.portal-auth-card {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(255, 255, 255, 0.6);
+  box-shadow: 0 30px 80px -40px rgba(15, 23, 42, 0.55);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+}
+
+/* ---------------------------------------------------------------------------
+   Chart tooltip tokens
+   Recharts renders its built-in tooltip with an inline `backgroundColor: #fff`
+   and `border: 1px solid #ccc`, so any <Tooltip> that does not pass a themed
+   `contentStyle` paints a white card in dark mode — the label and series text
+   then sit at ~1.5:1 contrast and are unreadable. Charts across the app were
+   each patching that inline, and several either missed it or referenced
+   variables that were never defined (e.g. `var(--tooltip-bg, white)`).
+
+   These rules theme the default tooltip once, from the --portal-chart-tooltip-*
+   tokens, so both themes stay correct without per-chart styling. `!important`
+   is required because Recharts writes contentStyle as an inline style, which
+   otherwise outranks any stylesheet rule.
+
+   Only color is forced. Radius, padding, and font size stay with the component
+   so charts keep their own density, and custom `content={<Foo />}` tooltips are
+   untouched because they never render .recharts-default-tooltip.
+   --------------------------------------------------------------------------- */
+
+.recharts-default-tooltip {
+  background-color: var(--portal-chart-tooltip-bg) !important;
+  border-color: var(--portal-chart-tooltip-border) !important;
+  color: var(--portal-chart-tooltip-text) !important;
+}
+
+.recharts-default-tooltip .recharts-tooltip-label {
+  color: var(--portal-chart-tooltip-label) !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Data table tokens
+   Shared by <DataTable>. Defined here so table chrome is themed in one place
+   instead of being hard-coded per page. Light bodies reveal the enclosing
+   page/card; dark bodies use the directory fill defined below. Header, text,
+   border and hover colors use the --portal-standard-* palette.
+   --------------------------------------------------------------------------- */
+
+.portal-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--portal-standard-border);
+  border-radius: 0.75rem;
+  background: transparent;
+}
+
+/* The mirrored scrollbar below the table drives horizontal scrolling instead,
+   so the native bar under the last row is hidden to avoid showing two. */
+.portal-table-wrap-synced {
+  scrollbar-width: none;
+}
+
+.portal-table-wrap-synced::-webkit-scrollbar {
+  display: none;
+}
+
+/* Sticks to the bottom of the scrolling area while the table is on screen, so
+   a wide table can be scrolled sideways without reaching its last row first. */
+.portal-table-hscroll {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  overflow-x: auto;
+  overflow-y: hidden;
+  height: 0.75rem;
+  margin-top: 0.25rem;
+  scrollbar-width: thin;
+}
+
+.portal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  color: var(--portal-standard-text);
+}
+
+.portal-table caption {
+  text-align: left;
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+  color: var(--portal-standard-text);
+}
+
+.portal-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--portal-standard-surface);
+  border-bottom: 1px solid var(--portal-standard-border);
+  padding: 0.625rem 1rem;
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--portal-standard-muted);
+  white-space: nowrap;
+}
+
+.portal-table tbody td,
+.portal-table tbody th[scope="row"] {
+  padding: 0.625rem 1rem;
+  border-bottom: 1px solid var(--portal-standard-border);
+  vertical-align: middle;
+}
+
+/* Row headers are <th>, which browsers center by default. */
+.portal-table tbody th[scope="row"] {
+  text-align: left;
+  font-weight: inherit;
+}
+
+.portal-table tbody tr:last-child td,
+.portal-table tbody tr:last-child th[scope="row"] {
+  border-bottom: 0;
+}
+
+.portal-table tbody tr:hover {
+  background: color-mix(in srgb, var(--portal-standard-accent) 8%, transparent);
+}
+
+/* Full-width detail row rendered by DataTable `expandable`. */
+.portal-table tbody td.portal-table-expanded-cell {
+  padding: 0.75rem 1rem 1rem 3rem;
+  vertical-align: top;
+  background: color-mix(in srgb, var(--portal-standard-panel) 60%, transparent);
+}
+
+/* Opt-in modifier for tables whose cells hold multi-line/structured content
+   (e.g. Power Platform inventory reports), where middle alignment would leave
+   short cells floating against tall neighbours. */
+.portal-table-top tbody td,
+.portal-table-top tbody th[scope="row"] {
+  vertical-align: top;
+}
+
+/* Sort control lives inside the <th> so the header keeps its scope="col"
+   semantics while the button carries the interactive role. */
+.portal-table-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.portal-table-sort:hover {
+  color: var(--portal-standard-accent);
+}
+
+.portal-table-sort:focus-visible {
+  outline: 2px solid var(--portal-standard-accent);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+
+.portal-table-sort-indicator {
+  font-size: 0.625rem;
+  line-height: 1;
+  opacity: 0.65;
+}
+
+.portal-table-numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.portal-table-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--portal-standard-border);
+  color: var(--portal-standard-muted);
+  font-size: 0.8125rem;
+}
+
+/* Column heading row for flex-based ARIA tables (role="table") that keep their
+   own row layout; mirrors the .portal-table thead th treatment. */
+.portal-grid-header {
+  background: var(--portal-standard-surface);
+  border-bottom: 1px solid var(--portal-standard-border);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--portal-standard-muted);
+  white-space: nowrap;
+}
+
+.dark .portal-grid-header {
+  border-color: var(--portal-directory-border);
+}
+
+/* In dark theme a transparent body shows the blue-tinted page gradient and the
+   slate standard border reads as grey, so shared tables use the /users neutral
+   directory body and dividers. The wrapper stays transparent. */
+.dark .portal-table-wrap,
+.dark .portal-table thead th,
+.dark .portal-table tbody td,
+.dark .portal-table-pagination {
+  border-color: var(--portal-directory-border);
+}
+
+.dark .portal-table tbody {
+  background: var(--portal-directory-body-bg);
+}
+
+/* Directory list tables (/users, /groups) have a filled body and neutral chrome;
+   shared tables reuse the dark values above. The dark values reproduce the
+   /users table so directory lists look identical, and the light values stay legible. */
+:root {
+  --portal-directory-border: #e5e5e5;
+  --portal-directory-head-bg: rgba(245, 245, 245, 0.8);
+  --portal-directory-body-bg: rgba(255, 255, 255, 0.6);
+  --portal-directory-row-hover: rgba(245, 245, 245, 0.9);
+  --portal-directory-row-selected: rgba(229, 229, 229, 0.8);
+  --portal-directory-head-text: #404040;
+  --portal-directory-head-text-active: #171717;
+  --portal-directory-text: #262626;
+  --portal-directory-strong: #171717;
+  --portal-directory-link-hover: #0369a1;
+}
+
+:root.dark {
+  --portal-directory-border: #262626;
+  --portal-directory-head-bg: rgba(23, 23, 23, 0.6);
+  --portal-directory-body-bg: rgba(23, 23, 23, 0.4);
+  --portal-directory-row-hover: rgba(23, 23, 23, 0.5);
+  --portal-directory-row-selected: rgba(23, 23, 23, 0.6);
+  --portal-directory-head-text: #d4d4d4;
+  --portal-directory-head-text-active: #f5f5f5;
+  --portal-directory-text: #e5e5e5;
+  --portal-directory-strong: #f5f5f5;
+  --portal-directory-link-hover: #7dd3fc;
+}
+
+.portal-auth-card:hover {
+  box-shadow: 0 45px 100px -50px rgba(15, 23, 42, 0.7);
+}
+
+.dark .portal-auth-card {
+  background: rgba(15, 23, 42, 0.55);
+  border-color: rgba(203, 213, 225, 0.2);
+  box-shadow: 0 35px 90px -55px rgba(15, 23, 42, 0.72);
+}
+
+.dark .portal-auth-card:hover {
+  box-shadow: 0 45px 100px -50px rgba(15, 23, 42, 0.82);
+}
+
+.portal-header {
+  background: var(--portal-standard-panel);
+  border-color: var(--portal-standard-border);
+}
+
+/* Separate the pinned breadcrumb from scrolling content without stacked gaps. */
+.portal-breadcrumb-bar {
+  border-bottom: 1px solid var(--portal-standard-border);
+}
+
+/* Pills, tiles and tile icons follow the active theme and set their own
+   foreground, so inherited page text stays legible on them (#813). They live in
+   the components layer so explicit utilities on a consumer (bg-*, border-*,
+   text-*) still win; unlayered rules would silently override those. */
+@layer components {
+  /* The strip stays dark in both themes (many consumers are designed for a
+     dark banner), but it sets its own foreground so inherited text is legible. */
+  .portal-strip {
+    background: rgba(15, 23, 42, 0.78);
+    border-color: rgba(148, 163, 184, 0.16);
+    color: #e2e8f0;
+    -webkit-backdrop-filter: blur(14px) saturate(130%);
+    backdrop-filter: blur(14px) saturate(130%);
+  }
+
+  .dark .portal-strip {
+    background: rgba(12, 16, 24, 0.82);
+    border-color: rgba(148, 163, 184, 0.14);
+  }
+
+  .portal-pill {
+    background: rgba(241, 245, 249, 0.95);
+    border-color: rgba(100, 116, 139, 0.35);
+    color: var(--portal-standard-text);
+  }
+
+  .dark .portal-pill {
+    background: rgba(12, 16, 24, 0.9);
+    border-color: rgba(148, 163, 184, 0.14);
+    color: #e2e8f0;
+  }
+
+  .portal-tile {
+    background: rgba(255, 255, 255, 0.9);
+    border-color: rgba(148, 163, 184, 0.45);
+    color: #0f172a;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    -webkit-backdrop-filter: blur(12px) saturate(130%);
+    backdrop-filter: blur(12px) saturate(130%);
+    transition: border-color 150ms ease, box-shadow 150ms ease, translate 200ms ease;
+  }
+
+  /* Tiles are focusable when rendered as buttons/links. The global
+     `*:focus-visible { border-radius: 4px }` would square off a rounded tile,
+     so restate the ring here with a tile-sized radius. The light-mode ring uses
+     a darker cyan to keep 3:1 against a white tile. */
+  .portal-tile:focus-visible {
+    outline: 2px solid #0e7490;
+    outline-offset: 2px;
+    border-radius: 0.75rem;
+  }
+
+  .dark .portal-tile:focus-visible {
+    outline-color: rgba(34, 211, 238, 0.85);
+  }
+
+  .portal-tile:hover {
+    border-color: rgba(100, 116, 139, 0.6);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+  }
+
+  .dark .portal-tile {
+    background: rgba(22, 32, 54, 0.88);
+    border-color: rgba(148, 163, 184, 0.26);
+    color: #e2e8f0;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.04);
+  }
+
+  .dark .portal-tile:hover {
+    border-color: rgba(148, 163, 184, 0.60);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.07);
+  }
+
+  .portal-tile-icon {
+    background: rgba(224, 242, 254, 0.9);
+    border-color: rgba(56, 189, 248, 0.45);
+    color: #075985;
+  }
+
+  .dark .portal-tile-icon {
+    background: rgba(20, 28, 48, 0.96);
+    border-color: rgba(148, 163, 184, 0.28);
+    color: #67e8f9;
+  }
+}
+
+/* Selected state for interactive .portal-tile buttons (report pickers, filter
+   chips). Lives here because .portal-tile sets border-color/box-shadow
+   directly, which would otherwise beat utility-layer ring/border classes.
+   Declared after the .dark rules so it wins in both themes. The light theme
+   uses cyan-700 because bright cyan is under 3:1 against the white tile. */
+.portal-tile-selected,
+.portal-tile-selected:hover {
+  border-color: #0e7490;
+  box-shadow:
+    0 0 0 2px #0e7490,
+    0 8px 24px -10px rgba(14, 116, 144, 0.45);
+}
+
+.dark .portal-tile-selected,
+.dark .portal-tile-selected:hover {
+  border-color: rgba(34, 211, 238, 0.75);
+  box-shadow:
+    0 0 0 2px rgba(34, 211, 238, 0.35),
+    0 8px 24px -10px rgba(34, 211, 238, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+/* Selectable rows inside a .portal-card — radio/checkbox choices and per-item
+   result lines, with a hover and focus-within treatment that tiles lack. */
+.portal-choice-row {
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #0f172a;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.portal-choice-row:hover {
+  border-color: rgba(100, 116, 139, 0.6);
+  background: rgba(255, 255, 255, 0.95);
+}
+
+.dark .portal-choice-row {
+  background: rgba(22, 32, 54, 0.88);
+  border-color: rgba(148, 163, 184, 0.26);
+  color: #e2e8f0;
+}
+
+.dark .portal-choice-row:hover {
+  border-color: rgba(148, 163, 184, 0.6);
+  background: rgba(28, 40, 66, 0.92);
+}
+
+.portal-choice-row:focus-within {
+  outline: 2px solid rgba(34, 211, 238, 0.85);
+  outline-offset: 2px;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   Conversational surfaces (Tenant Health Briefer and other chat panels).
+   Companion tokens for the transcript, bubbles and composer, so chat pages
+   share one theme-aware treatment instead of inventing their own colors.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Scrollable transcript container */
+.portal-chat-log {
+  background: rgba(255, 255, 255, 0.55);
+  border-color: rgba(15, 23, 42, 0.10);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+}
+
+.dark .portal-chat-log {
+  background: rgba(8, 12, 18, 0.55);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+/* Admin's own message — uses the portal accent so it matches portal-btn-primary */
+.portal-chat-bubble-user {
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.92) 0%, rgba(37, 99, 235, 0.92) 100%);
+  border: 1px solid rgba(6, 182, 212, 0.45);
+  color: #ffffff;
+  box-shadow: 0 10px 26px -18px rgba(37, 99, 235, 0.95);
+}
+
+/* Inline deep link inside an assistant reply */
+.portal-chat-link {
+  color: #0e7490;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  transition: color 150ms ease;
+}
+
+.portal-chat-link:hover {
+  color: #155e75;
+}
+
+.dark .portal-chat-link {
+  color: rgb(103, 232, 249);
+}
+
+.dark .portal-chat-link:hover {
+  color: rgb(165, 243, 252);
+}
+
+/* Sanitized provider HTML (Service Health summaries, Defender remediation steps).
+   Preflight strips list and heading styles, so restore readable defaults here. */
+.portal-rich-text {
+  overflow-wrap: anywhere;
+}
+
+.portal-rich-text > * + * {
+  margin-top: 0.5rem;
+}
+
+.portal-rich-text :where(ul) {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+
+.portal-rich-text :where(ol) {
+  list-style: decimal;
+  padding-left: 1.25rem;
+}
+
+.portal-rich-text :where(li + li) {
+  margin-top: 0.25rem;
+}
+
+.portal-rich-text :where(b, strong, h1, h2, h3, h4, h5, h6, th) {
+  font-weight: 600;
+}
+
+.portal-rich-text :where(code, pre) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.875em;
+}
+
+.portal-rich-text :where(pre) {
+  white-space: pre-wrap;
+}
+
+.portal-rich-text :where(td, th) {
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.portal-rich-text :where(a[href]) {
+  color: #0e7490;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dark .portal-rich-text :where(a[href]) {
+  color: rgb(103, 232, 249);
+}
+
+/* Composer row that wraps the prompt input and its actions */
+.portal-chat-composer {
+  background: rgba(255, 255, 255, 0.7);
+  border-color: rgba(15, 23, 42, 0.10);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+}
+
+.dark .portal-chat-composer {
+  background: rgba(12, 16, 24, 0.7);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+/* Text input used inside portal panels */
+.portal-input {
+  border-radius: var(--portal-radius-control);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+/* Surface, border and text defaults sit in a layer so consumer utilities
+   (for example a red validation border) override them. */
+@layer components {
+  .portal-input {
+    background: var(--portal-standard-panel);
+    border: 1px solid var(--portal-standard-border);
+    color: var(--portal-standard-text);
+  }
+
+  .portal-input:focus {
+    border-color: var(--portal-standard-focus);
+  }
+}
+
+.portal-input::placeholder {
+  color: var(--portal-standard-muted);
+  opacity: 1;
+}
+
+.portal-input:focus {
+  outline: 2px solid var(--portal-standard-focus);
+  outline-offset: 1px;
+}
+
+.portal-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Native popups do not share the page's backdrop. Translucent fields and
+   unstyled options can therefore render as gray OS surfaces on Windows. */
+@layer base {
+  select,
+  select option,
+  select optgroup {
+    background-color: var(--portal-control-surface);
+    color: var(--portal-control-text);
+  }
+
+  select option:disabled,
+  select optgroup:disabled {
+    color: GrayText;
+  }
+}
+
+select.portal-input,
+.dark select.portal-input {
+  background-color: var(--portal-control-surface);
+  color: var(--portal-control-text);
+}
+
+@media (forced-colors: active) {
+  .portal-input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+/* Group heading above a band of tiles (e.g. "Platform", "Governance & Security"
+   on the home grid). Deliberately high-contrast: the previous 11px slate-500
+   treatment was hard to pick out against the tiles it labels. */
+.portal-section-title {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #0f172a;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.dark .portal-section-title {
+  color: #f8fafc;
+  text-shadow: 0 0 18px rgba(148, 163, 184, 0.25);
+}
+
+/* Colored marker that pairs with .portal-section-title. The glow comes from the
+   marker's own background color, so each group keeps its accent hue. */
+.portal-section-marker {
+  box-shadow: 0 0 10px 0 currentColor;
+}
+
+/* Shared type scale. Components layer, so an explicit utility on a consumer still wins. */
+@layer components {
+  .portal-page-title {
+    font-size: var(--portal-text-heading-1);
+    line-height: 2rem;
+    font-weight: 700;
+    color: var(--portal-standard-text);
+  }
+
+  .portal-heading {
+    font-size: var(--portal-text-heading-2);
+    line-height: 1.75rem;
+    font-weight: 600;
+    color: var(--portal-standard-text);
+  }
+
+  .portal-subheading {
+    font-size: var(--portal-text-heading-3);
+    line-height: 1.75rem;
+    font-weight: 600;
+    color: var(--portal-standard-text);
+  }
+
+  .portal-body {
+    font-size: var(--portal-text-body);
+    line-height: 1.25rem;
+  }
+
+  .portal-caption {
+    font-size: var(--portal-text-caption);
+    line-height: 1rem;
+    color: var(--portal-standard-muted);
+  }
+}
+
+/* Portal modal panel — aligns exactly with the visible page content card
+   (`portal-card`) so the panel covers the card edge-to-edge without leaving
+   gaps above or to the side. Offsets match the page layout in
+   `ClientLayout.tsx`:
+     • AppHeader: h-14 (sm-) / h-16 (sm+)
+     • Outer wrapper: px-4 sm:px-8, py-6 md:py-10
+     • Sidebar (lg+): width tracked via `--portal-sidebar-width`
+   Uses `position: fixed` with explicit insets and overrides Tailwind sizing
+   utilities via !important. */
+.portal-modal-panel {
+  position: fixed !important;
+  top: 5rem !important;              /* 56 (h-14) + 24 (py-6) */
+  bottom: 1.5rem !important;         /* 24 (py-6) */
+  left: 1rem !important;             /* 16 (px-4) */
+  right: 1rem !important;            /* 16 (px-4) */
+  width: auto !important;
+  max-width: none !important;
+  transform: none !important;
+  /* Tailwind v4 translate utilities use the standalone `translate` property,
+     which `transform: none` does not reset (e.g. DialogContent's centering). */
+  translate: none !important;
+  height: auto !important;
+  max-height: none !important;
+}
+
+/* sm+ : header becomes h-16, outer padding becomes px-8 */
+@media (min-width: 640px) {
+  .portal-modal-panel {
+    top: 5.5rem !important;          /* 64 (h-16) + 24 (py-6) */
+    left: 2rem !important;
+    right: 2rem !important;
+  }
+}
+
+/* md+ : outer vertical padding grows to py-10 */
+@media (min-width: 768px) {
+  .portal-modal-panel {
+    top: 6.5rem !important;          /* 64 (h-16) + 40 (py-10) */
+    bottom: 2.5rem !important;       /* 40 (py-10) */
+  }
+}
+
+/* lg+ : left sidebar becomes visible — push the panel right by its width */
+@media (min-width: 1024px) {
+  .portal-modal-panel {
+    left: calc(var(--portal-sidebar-width, 0px) + 2rem) !important;
+  }
+}
+
+/* Wide variant — for data-grid modals that need every available pixel of
+   horizontal space (e.g. Power Platform inventory reports, whose tables carry
+   15+ columns). Keeps the vertical page alignment of `portal-modal-panel` but
+   spans the full viewport width instead of starting after the sidebar.
+   The doubled class selector wins over `.portal-modal-panel` on specificity,
+   so it overrides the sidebar offset regardless of rule order. */
+.portal-modal-panel.portal-modal-panel-wide {
+  left: 1rem !important;
+  right: 1rem !important;
+}
+
+@media (min-width: 640px) {
+  .portal-modal-panel.portal-modal-panel-wide {
+    left: 2rem !important;
+    right: 2rem !important;
+  }
+}
+
+/* Flow Diagram canvas — dotted grid background with dark mode support */
+.diagram-canvas {
+  background-color: #f9fafb;
+  background-image: radial-gradient(circle, #d1d5db 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.dark .diagram-canvas {
+  background-color: #111827;
+  background-image: radial-gradient(circle, #374151 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Portal Button Design System
+   
+   Base:       portal-btn  (always add this first)
+   Variants:   portal-btn-secondary | portal-btn-primary | portal-btn-danger
+               portal-btn-success   | portal-btn-ghost
+   Sizes:      portal-btn-sm | portal-btn-xs | portal-btn-lg
+   Modifier:   portal-btn-icon  (square icon-only button)
+   
+   Example:
+     <button class="portal-btn portal-btn-primary portal-btn-sm">Save</button>
+     <button class="portal-btn portal-btn-danger">Delete</button>
+     <button class="portal-btn portal-btn-secondary portal-btn-icon">…</button>
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.portal-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: 0.4375rem 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.25;
+  border-radius: 0.5rem;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: color 150ms, background-color 150ms, border-color 150ms,
+              box-shadow 150ms, transform 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
+  text-decoration: none;
+  letter-spacing: 0.01em;
+  vertical-align: middle;
+}
+
+.portal-btn:focus-visible {
+  outline: 2px solid var(--portal-standard-focus);
+  outline-offset: 2px;
+}
+
+.portal-btn-wrap {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.portal-btn:disabled,
+.portal-btn[aria-disabled="true"] {
+  opacity: 0.42;
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+.portal-btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+  transition-duration: 50ms;
+}
+
+/* ── Secondary / Default — theme-aware glass ────────────────────────────── */
+.portal-btn-secondary {
+  background: var(--portal-btn-secondary-bg);
+  border-color: var(--portal-btn-secondary-border);
+  color: var(--portal-btn-secondary-text);
+  box-shadow: var(--portal-btn-secondary-shadow);
+}
+
+.portal-btn-secondary:hover {
+  background: var(--portal-btn-secondary-bg-hover);
+  border-color: var(--portal-btn-secondary-border-hover);
+  color: var(--portal-btn-secondary-text-hover);
+  box-shadow: var(--portal-btn-secondary-shadow-hover);
+}
+
+/* ── Primary — the single Azure action color ───────────────────────────── */
+.portal-btn-primary {
+  background: var(--portal-btn-primary-bg);
+  border-color: var(--portal-btn-primary-border);
+  color: var(--portal-btn-primary-text);
+  font-weight: 600;
+  box-shadow: var(--portal-btn-primary-shadow);
+}
+
+.portal-btn-primary:hover {
+  background: var(--portal-btn-primary-bg-hover);
+  border-color: var(--portal-btn-primary-border-hover);
+  box-shadow: var(--portal-btn-primary-shadow-hover);
+}
+
+/* ── Danger — destructive / red ─────────────────────────────────────────── */
+.portal-btn-danger {
+  background: var(--portal-btn-danger-bg);
+  border-color: var(--portal-btn-danger-border);
+  color: var(--portal-btn-danger-text);
+  box-shadow: var(--portal-btn-danger-shadow);
+}
+
+.portal-btn-danger:hover {
+  background: var(--portal-btn-danger-bg-hover);
+  border-color: var(--portal-btn-danger-border-hover);
+  color: var(--portal-btn-danger-text-hover);
+  box-shadow: var(--portal-btn-danger-shadow-hover);
+}
+
+/* ── Success — affirmative / green ──────────────────────────────────────── */
+.portal-btn-success {
+  background: var(--portal-btn-success-bg);
+  border-color: var(--portal-btn-success-border);
+  color: var(--portal-btn-success-text);
+  box-shadow: var(--portal-btn-success-shadow);
+}
+
+.portal-btn-success:hover {
+  background: var(--portal-btn-success-bg-hover);
+  border-color: var(--portal-btn-success-border-hover);
+  color: var(--portal-btn-success-text-hover);
+  box-shadow: var(--portal-btn-success-shadow-hover);
+}
+
+/* ── Ghost — transparent, minimal ───────────────────────────────────────── */
+.portal-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--portal-btn-ghost-text);
+  box-shadow: none;
+}
+
+.portal-btn-ghost:hover {
+  background: var(--portal-btn-ghost-bg-hover);
+  border-color: var(--portal-btn-ghost-border-hover);
+  color: var(--portal-btn-ghost-text-hover);
+}
+
+/* ── Size: large ─────────────────────────────────────────────────────────── */
+.portal-btn-lg {
+  padding: 0.5625rem 1.25rem;
+  font-size: 0.9375rem;
+  border-radius: 0.625rem;
+}
+
+/* ── Size: small ─────────────────────────────────────────────────────────── */
+.portal-btn-sm {
+  padding: 0.3125rem 0.6875rem;
+  font-size: 0.75rem;
+  border-radius: 0.4375rem;
+  gap: 0.25rem;
+}
+
+/* ── Size: extra-small ───────────────────────────────────────────────────── */
+.portal-btn-xs {
+  padding: 0.1875rem 0.5625rem;
+  font-size: 0.6875rem;
+  border-radius: 0.3125rem;
+  gap: 0.1875rem;
+}
+
+/* ── Icon-only: square, centered ─────────────────────────────────────────── */
+.portal-btn-icon {
+  padding: 0.4375rem;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  gap: 0;
+}
+
+.portal-btn-icon.portal-btn-sm {
+  padding: 0.3125rem;
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.portal-btn-icon.portal-btn-xs {
+  padding: 0.1875rem;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+/* Proposed standard Portal 360 components. These intentionally remain scoped
+   until the preview is approved, so existing pages retain their current UI. */
+.portal-standard-surface {
+  background: var(--portal-standard-surface);
+  color: var(--portal-standard-text);
+}
+
+.portal-standard-header,
+.portal-standard-card {
+  background: var(--portal-standard-panel);
+  border: 1px solid var(--portal-standard-border);
+  border-radius: 0.75rem;
+}
+
+.portal-standard-header {
+  border-radius: 1rem;
+}
+
+.portal-standard-card {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.dark .portal-standard-card {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+}
+
+.portal-standard-eyebrow {
+  color: var(--portal-standard-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.portal-standard-muted {
+  color: var(--portal-standard-muted);
+}
+
+.portal-standard-button {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.875rem;
+  font-weight: 600;
+  gap: 0.5rem;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.625rem 1rem;
+  text-decoration: none;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.portal-standard-button:focus-visible,
+.portal-standard-input:focus-visible {
+  outline: 3px solid var(--portal-standard-focus);
+  outline-offset: 2px;
+}
+
+.portal-standard-button-primary {
+  background: var(--portal-standard-action);
+  color: #ffffff;
+}
+
+.portal-standard-button-primary:hover {
+  background: var(--portal-standard-action-hover);
+}
+
+.portal-standard-button-secondary {
+  background: var(--portal-standard-panel);
+  border-color: var(--portal-standard-border);
+  color: var(--portal-standard-text);
+}
+
+.portal-standard-button-secondary:hover {
+  background: var(--portal-standard-surface);
+}
+
+.portal-standard-input {
+  background: var(--portal-standard-panel);
+  border: 1px solid var(--portal-standard-border);
+  border-radius: 0.5rem;
+  color: var(--portal-standard-text);
+  min-height: 2.75rem;
+  padding: 0.625rem 0.75rem;
+}
+
+.portal-standard-input::placeholder {
+  color: var(--portal-standard-muted);
+  opacity: 1;
+}
+
+.portal-standard-status {
+  align-items: center;
+  border-radius: 9999px;
+  display: inline-flex;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+}
+
+.portal-standard-status-success {
+  background: var(--portal-standard-success-bg);
+  color: var(--portal-standard-success-text);
+}
+
+.portal-standard-status-warning {
+  background: var(--portal-standard-warning-bg);
+  color: var(--portal-standard-warning-text);
+}
+
+.portal-standard-status-danger {
+  background: var(--portal-standard-danger-bg);
+  color: var(--portal-standard-danger-text);
+}
+
+.portal-standard-status-info {
+  background: var(--portal-standard-info-bg);
+  color: var(--portal-standard-info-text);
+}
+
+.portal-standard-status-icon {
+  height: 1rem;
+  width: 1rem;
+}
+
+/* Entity type badges (Canvas / Model-Driven and similar taxonomy pills). */
+.portal-badge {
+  align-items: center;
+  border-radius: 9999px;
+  border-style: solid;
+  border-width: 1px;
+  display: inline-flex;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  gap: 0.375rem;
+  justify-content: center;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  padding: 0.3125rem 0.625rem;
+  white-space: nowrap;
+}
+
+.portal-badge::before {
+  background: currentColor;
+  border-radius: 9999px;
+  content: '';
+  flex: none;
+  height: 0.375rem;
+  opacity: 0.85;
+  width: 0.375rem;
+}
+
+.portal-badge-plain::before {
+  content: none;
+}
+
+.portal-badge-canvas {
+  background: var(--portal-badge-canvas-bg);
+  border-color: var(--portal-badge-canvas-border);
+  color: var(--portal-badge-canvas-text);
+}
+
+.portal-badge-model {
+  background: var(--portal-badge-model-bg);
+  border-color: var(--portal-badge-model-border);
+  color: var(--portal-badge-model-text);
+}
+
+.portal-badge-neutral {
+  background: var(--portal-badge-neutral-bg);
+  border-color: var(--portal-badge-neutral-border);
+  color: var(--portal-badge-neutral-text);
+}
+
+.portal-badge-success {
+  background: var(--portal-badge-success-bg);
+  border-color: var(--portal-badge-success-border);
+  color: var(--portal-badge-success-text);
+}
+
+.portal-badge-danger {
+  background: var(--portal-badge-danger-bg);
+  border-color: var(--portal-badge-danger-border);
+  color: var(--portal-badge-danger-text);
+}
+
+/* Severity. Set one `portal-severity-<level>` class on the element, then use
+   `portal-severity-badge` (compact pill) or `portal-severity-surface` (callout
+   or card with a thick leading edge). Keep an icon and text label inside. */
+@layer components {
+  .portal-severity-critical { --portal-sev-bg: var(--portal-severity-critical-bg); --portal-sev-border: var(--portal-severity-critical-border); --portal-sev-text: var(--portal-severity-critical-text); }
+  .portal-severity-warning { --portal-sev-bg: var(--portal-severity-warning-bg); --portal-sev-border: var(--portal-severity-warning-border); --portal-sev-text: var(--portal-severity-warning-text); }
+  .portal-severity-unknown { --portal-sev-bg: var(--portal-severity-unknown-bg); --portal-sev-border: var(--portal-severity-unknown-border); --portal-sev-text: var(--portal-severity-unknown-text); }
+  .portal-severity-info { --portal-sev-bg: var(--portal-severity-info-bg); --portal-sev-border: var(--portal-severity-info-border); --portal-sev-text: var(--portal-severity-info-text); }
+  .portal-severity-ok { --portal-sev-bg: var(--portal-severity-ok-bg); --portal-sev-border: var(--portal-severity-ok-border); --portal-sev-text: var(--portal-severity-ok-text); }
+
+  .portal-severity-badge {
+    align-items: center;
+    background: var(--portal-sev-bg);
+    border: 1px solid var(--portal-sev-border);
+    border-radius: 9999px;
+    color: var(--portal-sev-text);
+    display: inline-flex;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    gap: 0.375rem;
+    line-height: 1.25;
+    max-width: 100%;
+    padding: 0.25rem 0.625rem;
+  }
+
+  .portal-severity-surface {
+    background: var(--portal-sev-bg);
+    border: 1px solid var(--portal-sev-border);
+    border-inline-start-width: 0.375rem;
+    border-radius: 0.75rem;
+    color: var(--portal-sev-text);
+  }
+
+  .portal-severity-icon {
+    flex: none;
+    height: 1rem;
+    width: 1rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .portal-severity-badge,
+  .portal-severity-surface {
+    background: Canvas;
+    border-color: CanvasText;
+    color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .portal-severity-critical.portal-severity-surface {
+    border-style: double;
+    border-inline-start-width: 0.5rem;
+  }
+
+  .portal-severity-critical.portal-severity-badge {
+    border-style: double;
+    border-width: 3px;
+  }
+}
+
+.portal-standard-list-item + .portal-standard-list-item,
+.portal-standard-divider {
+  border-color: var(--portal-standard-border);
+}
+
+.portal-standard-list-item + .portal-standard-list-item {
+  border-top-style: solid;
+  border-top-width: 1px;
+}
+
+.portal-standard-divider {
+  border-bottom-style: solid;
+  border-bottom-width: 1px;
+}
+
+@media (forced-colors: active) {
+  .portal-standard-header,
+  .portal-standard-card,
+  .portal-standard-button-secondary,
+  .portal-standard-input {
+    border-color: ButtonText;
+  }
+
+  .portal-standard-button-primary {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .portal-standard-button:focus-visible,
+  .portal-standard-input:focus-visible {
+    outline-color: Highlight;
+  }
+
+  .portal-badge {
+    border-color: ButtonText;
+    color: ButtonText;
+  }
+}
+
+/* Pin targets on the home "Needs attention" row: the empty "Add PIN" slot
+   (.portal-pin-add), the picker options (.portal-pin-option), and the focusable
+   wrapper around a pinned card (.portal-pin-slot). They share the standard
+   theme variables so light, dark, and forced-colors modes stay consistent. */
+.portal-pin-add,
+.portal-pin-option {
+  background: transparent;
+  border: 1px solid var(--portal-standard-border);
+  color: var(--portal-standard-text);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.portal-pin-add {
+  border-radius: 9999px;
+  border-style: dashed;
+  color: var(--portal-standard-muted);
+}
+
+.portal-pin-option {
+  border-radius: 0.75rem;
+}
+
+.portal-pin-add:hover,
+.portal-pin-option:hover {
+  background: var(--portal-standard-surface);
+  border-color: var(--portal-standard-accent);
+  color: var(--portal-standard-text);
+}
+
+.portal-pin-slot {
+  border-radius: 1rem;
+}
+
+.portal-pin-add:focus-visible,
+.portal-pin-option:focus-visible,
+.portal-pin-slot:focus-visible {
+  outline: 2px solid var(--portal-standard-focus);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .portal-pin-add,
+  .portal-pin-option {
+    border-color: ButtonText;
+    color: ButtonText;
+  }
+
+  .portal-pin-add:hover,
+  .portal-pin-option:hover {
+    border-color: Highlight;
+  }
+
+  .portal-pin-add:focus-visible,
+  .portal-pin-option:focus-visible,
+  .portal-pin-slot:focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+/* Consistent table checkbox styling */
+table input[type="checkbox"] {
+  appearance: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 0.375rem;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.06);
+  position: relative;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+table input[type="checkbox"]:checked {
+  background: #10b981;
+  border-color: #6ee7b7;
+}
+
+table input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0.25rem;
+  height: 0.5rem;
+  border-right: 2px solid #ffffff;
+  border-bottom: 2px solid #ffffff;
+  transform: translate(-50%, -55%) rotate(45deg);
+}
+
+table input[type="checkbox"]:focus-visible {
+  outline: 2px solid rgba(16, 185, 129, 0.4);
+  outline-offset: 2px;
+}
+
+.dark table input[type="checkbox"] {
+  border-color: rgba(255, 255, 255, 0.15);
+  background: rgba(2, 6, 23, 0.6);
+}
+
+/* Home route depth effect: controlled via data-route="home" on main in runtime */
+.app-gradient.home-depth {
+  background:
+  radial-gradient(1000px 500px at 50% -10%, rgba(59,130,246,0.15), transparent 60%),
+  radial-gradient(900px 450px at 85% 8%, rgba(147,51,234,0.12), transparent 62%),
+    linear-gradient(to bottom, #f9fafb 0%, #e5e7eb 100%);
+  box-shadow: inset 0 -40px 80px -60px rgba(0,0,0,0.1);
+}
+
+.dark .app-gradient.home-depth {
+  background:
+  radial-gradient(1000px 500px at 50% -10%, rgba(29,78,216,0.33), transparent 60%),
+  radial-gradient(900px 450px at 85% 8%, rgba(99,102,241,0.22), transparent 62%),
+    linear-gradient(to bottom, #0d1117 0%, #050607 100%);
+  box-shadow: inset 0 -40px 80px -60px rgba(0,0,0,0.6);
+}
+
+/* Keep overlays off so we don’t reintroduce stripe artifacts */
+.app-gradient:before { content: none !important; }
+
+.app-gradient > * { position: relative; z-index: 1; }
+
+/* Utility for subtle glass effect cards (if needed later) */
+.glass-surface {
+  background: rgba(10,10,10,0.65);
+  -webkit-backdrop-filter: blur(8px) saturate(130%);
+  backdrop-filter: blur(8px) saturate(130%);
+}
+
+/* LeftNav uses `bg-white dark:bg-neutral-950` to follow the active theme.
+   Text/icon colors are handled by Tailwind dark: utilities in the component itself. */
+
+/* Toast animations */
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-slide-in {
+  animation: slide-in 0.3s ease-out;
+}
+
+/* Shimmer effect for futuristic dashboard cards */
+@keyframes shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.animate-shimmer {
+  animation: shimmer 3s infinite;
+}
+
+/* Pulse effect for critical indicators */
+@keyframes pulse-slow {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+.animate-pulse-slow {
+  animation: pulse-slow 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* Glow effect for dashboard elements */
+@keyframes glow {
+  0%, 100% {
+    box-shadow: 0 0 5px rgba(59, 130, 246, 0.3), 0 0 10px rgba(59, 130, 246, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(59, 130, 246, 0.5), 0 0 40px rgba(59, 130, 246, 0.3);
+  }
+}
+
+.animate-glow {
+  animation: glow 3s ease-in-out infinite;
+}
+
+/* Result dialog (success / error / warning / info) entrance animations */
+@keyframes result-backdrop-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes result-panel-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-result-fade {
+  animation: result-backdrop-fade 160ms ease-out;
+}
+
+.animate-result-pop {
+  animation: result-panel-pop 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* PageHeader accents. Each family supplies a tile tint and a text color that
+   meets contrast on its theme; PageHeader selects one with .portal-accent-<name>. */
+.portal-accent-purple {
+  --portal-accent-base: #a855f7;
+  --portal-accent-text: #7e22ce;
+}
+:root.dark .portal-accent-purple {
+  --portal-accent-text: #d8b4fe;
+}
+.portal-accent-cyan {
+  --portal-accent-base: #06b6d4;
+  --portal-accent-text: #0e7490;
+}
+:root.dark .portal-accent-cyan {
+  --portal-accent-text: #67e8f9;
+}
+.portal-accent-teal {
+  --portal-accent-base: #14b8a6;
+  --portal-accent-text: #0f766e;
+}
+:root.dark .portal-accent-teal {
+  --portal-accent-text: #5eead4;
+}
+.portal-accent-blue {
+  --portal-accent-base: #3b82f6;
+  --portal-accent-text: #1d4ed8;
+}
+:root.dark .portal-accent-blue {
+  --portal-accent-text: #93c5fd;
+}
+.portal-accent-emerald {
+  --portal-accent-base: #10b981;
+  --portal-accent-text: #047857;
+}
+:root.dark .portal-accent-emerald {
+  --portal-accent-text: #6ee7b7;
+}
+.portal-accent-amber {
+  --portal-accent-base: #f59e0b;
+  --portal-accent-text: #b45309;
+}
+:root.dark .portal-accent-amber {
+  --portal-accent-text: #fcd34d;
+}
+.portal-accent-rose {
+  --portal-accent-base: #f43f5e;
+  --portal-accent-text: #be123c;
+}
+:root.dark .portal-accent-rose {
+  --portal-accent-text: #fda4af;
+}
+.portal-accent-slate {
+  --portal-accent-base: #64748b;
+  --portal-accent-text: #334155;
+}
+:root.dark .portal-accent-slate {
+  --portal-accent-text: #cbd5e1;
+}
+.portal-accent-tile {
+  background-color: color-mix(in srgb, var(--portal-accent-base) 10%, transparent);
+  border-color: color-mix(in srgb, var(--portal-accent-base) 30%, transparent);
+}
+.portal-accent-text {
+  color: var(--portal-accent-text);
+}
+
+/* Accent families: purple, indigo, violet, teal, and cyan carry meaning (chart series,
+   category badges, product-area identifiers). Each family has theme-aware roles
+   (fg, bg, border, chart) plus solid and solid-hover fills that keep white text at 4.5:1
+   in both themes. The -on-dark roles are constants for surfaces that stay dark in both
+   themes. Use the Tailwind utilities (text-portal-accent-purple-fg, bg-portal-accent-purple-bg,
+   border-portal-accent-purple-border) or the .portal-accent-<name> helper classes. Decorative
+   color uses neutral and brand tokens instead. Contrast is guarded by portalAccentTokens.test.ts. */
+:root {
+  --portal-accent-purple-fg: #7e22ce;
+  --portal-accent-purple-bg: #f3e8ff;
+  --portal-accent-purple-border: #d8b4fe;
+  --portal-accent-purple-solid: #9333ea;
+  --portal-accent-purple-solid-hover: #7e22ce;
+  --portal-accent-purple-chart: #9333ea;
+  --portal-accent-purple-fg-on-dark: #d8b4fe;
+  --portal-accent-purple-bg-on-dark: rgba(168, 85, 247, 0.15);
+  --portal-accent-purple-border-on-dark: rgba(168, 85, 247, 0.3);
+  --portal-accent-purple-chart-on-dark: #c084fc;
+  --portal-accent-indigo-fg: #4338ca;
+  --portal-accent-indigo-bg: #e0e7ff;
+  --portal-accent-indigo-border: #a5b4fc;
+  --portal-accent-indigo-solid: #4f46e5;
+  --portal-accent-indigo-solid-hover: #4338ca;
+  --portal-accent-indigo-chart: #4f46e5;
+  --portal-accent-indigo-fg-on-dark: #a5b4fc;
+  --portal-accent-indigo-bg-on-dark: rgba(99, 102, 241, 0.15);
+  --portal-accent-indigo-border-on-dark: rgba(99, 102, 241, 0.3);
+  --portal-accent-indigo-chart-on-dark: #818cf8;
+  --portal-accent-violet-fg: #6d28d9;
+  --portal-accent-violet-bg: #ede9fe;
+  --portal-accent-violet-border: #c4b5fd;
+  --portal-accent-violet-solid: #7c3aed;
+  --portal-accent-violet-solid-hover: #6d28d9;
+  --portal-accent-violet-chart: #7c3aed;
+  --portal-accent-violet-fg-on-dark: #c4b5fd;
+  --portal-accent-violet-bg-on-dark: rgba(139, 92, 246, 0.15);
+  --portal-accent-violet-border-on-dark: rgba(139, 92, 246, 0.3);
+  --portal-accent-violet-chart-on-dark: #a78bfa;
+  --portal-accent-teal-fg: #0f766e;
+  --portal-accent-teal-bg: #ccfbf1;
+  --portal-accent-teal-border: #5eead4;
+  --portal-accent-teal-solid: #0f766e;
+  --portal-accent-teal-solid-hover: #115e59;
+  --portal-accent-teal-chart: #0d9488;
+  --portal-accent-teal-fg-on-dark: #5eead4;
+  --portal-accent-teal-bg-on-dark: rgba(20, 184, 166, 0.15);
+  --portal-accent-teal-border-on-dark: rgba(20, 184, 166, 0.3);
+  --portal-accent-teal-chart-on-dark: #2dd4bf;
+  --portal-accent-cyan-fg: #0e7490;
+  --portal-accent-cyan-bg: #cffafe;
+  --portal-accent-cyan-border: #67e8f9;
+  --portal-accent-cyan-solid: #0e7490;
+  --portal-accent-cyan-solid-hover: #155e75;
+  --portal-accent-cyan-chart: #0891b2;
+  --portal-accent-cyan-fg-on-dark: #67e8f9;
+  --portal-accent-cyan-bg-on-dark: rgba(6, 182, 212, 0.15);
+  --portal-accent-cyan-border-on-dark: rgba(6, 182, 212, 0.3);
+  --portal-accent-cyan-chart-on-dark: #22d3ee;
+}
+:root.dark {
+  --portal-accent-purple-fg: #d8b4fe;
+  --portal-accent-purple-bg: rgba(88, 28, 135, 0.4);
+  --portal-accent-purple-border: #7e22ce;
+  --portal-accent-purple-solid: #9333ea;
+  --portal-accent-purple-solid-hover: #7e22ce;
+  --portal-accent-purple-chart: #c084fc;
+  --portal-accent-purple-fg-on-dark: #d8b4fe;
+  --portal-accent-purple-bg-on-dark: rgba(168, 85, 247, 0.15);
+  --portal-accent-purple-border-on-dark: rgba(168, 85, 247, 0.3);
+  --portal-accent-purple-chart-on-dark: #c084fc;
+  --portal-accent-indigo-fg: #a5b4fc;
+  --portal-accent-indigo-bg: rgba(49, 46, 129, 0.4);
+  --portal-accent-indigo-border: #4338ca;
+  --portal-accent-indigo-solid: #4f46e5;
+  --portal-accent-indigo-solid-hover: #4338ca;
+  --portal-accent-indigo-chart: #818cf8;
+  --portal-accent-indigo-fg-on-dark: #a5b4fc;
+  --portal-accent-indigo-bg-on-dark: rgba(99, 102, 241, 0.15);
+  --portal-accent-indigo-border-on-dark: rgba(99, 102, 241, 0.3);
+  --portal-accent-indigo-chart-on-dark: #818cf8;
+  --portal-accent-violet-fg: #c4b5fd;
+  --portal-accent-violet-bg: rgba(76, 29, 149, 0.4);
+  --portal-accent-violet-border: #6d28d9;
+  --portal-accent-violet-solid: #7c3aed;
+  --portal-accent-violet-solid-hover: #6d28d9;
+  --portal-accent-violet-chart: #a78bfa;
+  --portal-accent-violet-fg-on-dark: #c4b5fd;
+  --portal-accent-violet-bg-on-dark: rgba(139, 92, 246, 0.15);
+  --portal-accent-violet-border-on-dark: rgba(139, 92, 246, 0.3);
+  --portal-accent-violet-chart-on-dark: #a78bfa;
+  --portal-accent-teal-fg: #5eead4;
+  --portal-accent-teal-bg: rgba(19, 78, 74, 0.4);
+  --portal-accent-teal-border: #0f766e;
+  --portal-accent-teal-solid: #0f766e;
+  --portal-accent-teal-solid-hover: #115e59;
+  --portal-accent-teal-chart: #2dd4bf;
+  --portal-accent-teal-fg-on-dark: #5eead4;
+  --portal-accent-teal-bg-on-dark: rgba(20, 184, 166, 0.15);
+  --portal-accent-teal-border-on-dark: rgba(20, 184, 166, 0.3);
+  --portal-accent-teal-chart-on-dark: #2dd4bf;
+  --portal-accent-cyan-fg: #67e8f9;
+  --portal-accent-cyan-bg: rgba(22, 78, 99, 0.4);
+  --portal-accent-cyan-border: #0e7490;
+  --portal-accent-cyan-solid: #0e7490;
+  --portal-accent-cyan-solid-hover: #155e75;
+  --portal-accent-cyan-chart: #22d3ee;
+  --portal-accent-cyan-fg-on-dark: #67e8f9;
+  --portal-accent-cyan-bg-on-dark: rgba(6, 182, 212, 0.15);
+  --portal-accent-cyan-border-on-dark: rgba(6, 182, 212, 0.3);
+  --portal-accent-cyan-chart-on-dark: #22d3ee;
+}
+@media (forced-colors: active) {
+  :root,
+  :root.dark {
+    --portal-accent-purple-fg: CanvasText;
+    --portal-accent-purple-border: CanvasText;
+    --portal-accent-purple-fg-on-dark: CanvasText;
+    --portal-accent-purple-border-on-dark: CanvasText;
+    --portal-accent-purple-bg: Canvas;
+    --portal-accent-purple-bg-on-dark: Canvas;
+    --portal-accent-purple-solid: Highlight;
+    --portal-accent-purple-solid-hover: Highlight;
+    --portal-accent-purple-chart: LinkText;
+    --portal-accent-purple-chart-on-dark: LinkText;
+    --portal-accent-indigo-fg: CanvasText;
+    --portal-accent-indigo-border: CanvasText;
+    --portal-accent-indigo-fg-on-dark: CanvasText;
+    --portal-accent-indigo-border-on-dark: CanvasText;
+    --portal-accent-indigo-bg: Canvas;
+    --portal-accent-indigo-bg-on-dark: Canvas;
+    --portal-accent-indigo-solid: Highlight;
+    --portal-accent-indigo-solid-hover: Highlight;
+    --portal-accent-indigo-chart: VisitedText;
+    --portal-accent-indigo-chart-on-dark: VisitedText;
+    --portal-accent-violet-fg: CanvasText;
+    --portal-accent-violet-border: CanvasText;
+    --portal-accent-violet-fg-on-dark: CanvasText;
+    --portal-accent-violet-border-on-dark: CanvasText;
+    --portal-accent-violet-bg: Canvas;
+    --portal-accent-violet-bg-on-dark: Canvas;
+    --portal-accent-violet-solid: Highlight;
+    --portal-accent-violet-solid-hover: Highlight;
+    --portal-accent-violet-chart: ActiveText;
+    --portal-accent-violet-chart-on-dark: ActiveText;
+    --portal-accent-teal-fg: CanvasText;
+    --portal-accent-teal-border: CanvasText;
+    --portal-accent-teal-fg-on-dark: CanvasText;
+    --portal-accent-teal-border-on-dark: CanvasText;
+    --portal-accent-teal-bg: Canvas;
+    --portal-accent-teal-bg-on-dark: Canvas;
+    --portal-accent-teal-solid: Highlight;
+    --portal-accent-teal-solid-hover: Highlight;
+    --portal-accent-teal-chart: Highlight;
+    --portal-accent-teal-chart-on-dark: Highlight;
+    --portal-accent-cyan-fg: CanvasText;
+    --portal-accent-cyan-border: CanvasText;
+    --portal-accent-cyan-fg-on-dark: CanvasText;
+    --portal-accent-cyan-border-on-dark: CanvasText;
+    --portal-accent-cyan-bg: Canvas;
+    --portal-accent-cyan-bg-on-dark: Canvas;
+    --portal-accent-cyan-solid: Highlight;
+    --portal-accent-cyan-solid-hover: Highlight;
+    --portal-accent-cyan-chart: ButtonText;
+    --portal-accent-cyan-chart-on-dark: ButtonText;
+  }
+  /* Solid fills become Highlight, but forced colors still repaints their authored white text
+     as CanvasText. Pair the fill with HighlightText so labels stay readable. */
+  [class*='bg-portal-accent-'][class*='-solid']:not(:disabled):not([aria-disabled='true']) {
+    color: HighlightText;
+  }
+  /* Forced colors drops gradient backgrounds, so authored white icons sit on Canvas and vanish.
+     Icons inside a gradient header fall back to CanvasText; the header text already does. */
+  [class*='bg-gradient-to-'] svg {
+    color: CanvasText;
+  }
+}
+@theme inline {
+  --color-portal-accent-purple-fg: var(--portal-accent-purple-fg);
+  --color-portal-accent-purple-bg: var(--portal-accent-purple-bg);
+  --color-portal-accent-purple-border: var(--portal-accent-purple-border);
+  --color-portal-accent-purple-solid: var(--portal-accent-purple-solid);
+  --color-portal-accent-purple-solid-hover: var(--portal-accent-purple-solid-hover);
+  --color-portal-accent-purple-chart: var(--portal-accent-purple-chart);
+  --color-portal-accent-purple-fg-on-dark: var(--portal-accent-purple-fg-on-dark);
+  --color-portal-accent-purple-bg-on-dark: var(--portal-accent-purple-bg-on-dark);
+  --color-portal-accent-purple-border-on-dark: var(--portal-accent-purple-border-on-dark);
+  --color-portal-accent-purple-chart-on-dark: var(--portal-accent-purple-chart-on-dark);
+  --color-portal-accent-indigo-fg: var(--portal-accent-indigo-fg);
+  --color-portal-accent-indigo-bg: var(--portal-accent-indigo-bg);
+  --color-portal-accent-indigo-border: var(--portal-accent-indigo-border);
+  --color-portal-accent-indigo-solid: var(--portal-accent-indigo-solid);
+  --color-portal-accent-indigo-solid-hover: var(--portal-accent-indigo-solid-hover);
+  --color-portal-accent-indigo-chart: var(--portal-accent-indigo-chart);
+  --color-portal-accent-indigo-fg-on-dark: var(--portal-accent-indigo-fg-on-dark);
+  --color-portal-accent-indigo-bg-on-dark: var(--portal-accent-indigo-bg-on-dark);
+  --color-portal-accent-indigo-border-on-dark: var(--portal-accent-indigo-border-on-dark);
+  --color-portal-accent-indigo-chart-on-dark: var(--portal-accent-indigo-chart-on-dark);
+  --color-portal-accent-violet-fg: var(--portal-accent-violet-fg);
+  --color-portal-accent-violet-bg: var(--portal-accent-violet-bg);
+  --color-portal-accent-violet-border: var(--portal-accent-violet-border);
+  --color-portal-accent-violet-solid: var(--portal-accent-violet-solid);
+  --color-portal-accent-violet-solid-hover: var(--portal-accent-violet-solid-hover);
+  --color-portal-accent-violet-chart: var(--portal-accent-violet-chart);
+  --color-portal-accent-violet-fg-on-dark: var(--portal-accent-violet-fg-on-dark);
+  --color-portal-accent-violet-bg-on-dark: var(--portal-accent-violet-bg-on-dark);
+  --color-portal-accent-violet-border-on-dark: var(--portal-accent-violet-border-on-dark);
+  --color-portal-accent-violet-chart-on-dark: var(--portal-accent-violet-chart-on-dark);
+  --color-portal-accent-teal-fg: var(--portal-accent-teal-fg);
+  --color-portal-accent-teal-bg: var(--portal-accent-teal-bg);
+  --color-portal-accent-teal-border: var(--portal-accent-teal-border);
+  --color-portal-accent-teal-solid: var(--portal-accent-teal-solid);
+  --color-portal-accent-teal-solid-hover: var(--portal-accent-teal-solid-hover);
+  --color-portal-accent-teal-chart: var(--portal-accent-teal-chart);
+  --color-portal-accent-teal-fg-on-dark: var(--portal-accent-teal-fg-on-dark);
+  --color-portal-accent-teal-bg-on-dark: var(--portal-accent-teal-bg-on-dark);
+  --color-portal-accent-teal-border-on-dark: var(--portal-accent-teal-border-on-dark);
+  --color-portal-accent-teal-chart-on-dark: var(--portal-accent-teal-chart-on-dark);
+  --color-portal-accent-cyan-fg: var(--portal-accent-cyan-fg);
+  --color-portal-accent-cyan-bg: var(--portal-accent-cyan-bg);
+  --color-portal-accent-cyan-border: var(--portal-accent-cyan-border);
+  --color-portal-accent-cyan-solid: var(--portal-accent-cyan-solid);
+  --color-portal-accent-cyan-solid-hover: var(--portal-accent-cyan-solid-hover);
+  --color-portal-accent-cyan-chart: var(--portal-accent-cyan-chart);
+  --color-portal-accent-cyan-fg-on-dark: var(--portal-accent-cyan-fg-on-dark);
+  --color-portal-accent-cyan-bg-on-dark: var(--portal-accent-cyan-bg-on-dark);
+  --color-portal-accent-cyan-border-on-dark: var(--portal-accent-cyan-border-on-dark);
+  --color-portal-accent-cyan-chart-on-dark: var(--portal-accent-cyan-chart-on-dark);
+}
+.portal-accent-purple {
+  --portal-accent-fg: var(--portal-accent-purple-fg);
+  --portal-accent-bg: var(--portal-accent-purple-bg);
+  --portal-accent-border: var(--portal-accent-purple-border);
+  --portal-accent-solid: var(--portal-accent-purple-solid);
+  --portal-accent-chart: var(--portal-accent-purple-chart);
+}
+.portal-accent-indigo {
+  --portal-accent-fg: var(--portal-accent-indigo-fg);
+  --portal-accent-bg: var(--portal-accent-indigo-bg);
+  --portal-accent-border: var(--portal-accent-indigo-border);
+  --portal-accent-solid: var(--portal-accent-indigo-solid);
+  --portal-accent-chart: var(--portal-accent-indigo-chart);
+}
+.portal-accent-violet {
+  --portal-accent-fg: var(--portal-accent-violet-fg);
+  --portal-accent-bg: var(--portal-accent-violet-bg);
+  --portal-accent-border: var(--portal-accent-violet-border);
+  --portal-accent-solid: var(--portal-accent-violet-solid);
+  --portal-accent-chart: var(--portal-accent-violet-chart);
+}
+.portal-accent-teal {
+  --portal-accent-fg: var(--portal-accent-teal-fg);
+  --portal-accent-bg: var(--portal-accent-teal-bg);
+  --portal-accent-border: var(--portal-accent-teal-border);
+  --portal-accent-solid: var(--portal-accent-teal-solid);
+  --portal-accent-chart: var(--portal-accent-teal-chart);
+}
+.portal-accent-cyan {
+  --portal-accent-fg: var(--portal-accent-cyan-fg);
+  --portal-accent-bg: var(--portal-accent-cyan-bg);
+  --portal-accent-border: var(--portal-accent-cyan-border);
+  --portal-accent-solid: var(--portal-accent-cyan-solid);
+  --portal-accent-chart: var(--portal-accent-cyan-chart);
+}
+.portal-accent-badge {
+  background-color: var(--portal-accent-bg);
+  border-color: var(--portal-accent-border);
+  color: var(--portal-accent-fg);
+}
+.portal-accent-solid {
+  background-color: var(--portal-accent-solid);
+  color: #ffffff;
+}
+
+/* ChipList chips wrap long values instead of overflowing their table cell. */
+.portal-chip-list .portal-badge {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}

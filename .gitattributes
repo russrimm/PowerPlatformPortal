@@ -1,0 +1,11 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+# Shell hooks must never be checked out with CRLF: core.autocrlf=true would
+# otherwise hand /bin/sh a script with a stray CR on every line.
+.githooks/** text eol=lf
+# Scripts that ship in the App Service package run on Linux. A CRLF copy of
+# startup.sh makes the container fail with exit code 127 when packaged on Windows.
+*.sh text eol=lf
+*.job text eol=lf
+# Unified patches require a single-space context marker on blank lines.
+patches/*.patch whitespace=-blank-at-eol
