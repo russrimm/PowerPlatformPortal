@@ -1,512 +1,75 @@
-# Power Platform & Copilot Studio portal
+# Power Platform & Copilot Studio Portal
 
-A standalone extraction of the Power Platform functionality in
-[PortalofPortals](https://github.com/russrimm/PortalofPortals), retaining its
-original page implementations, visuals, responsive shell, light/dark/system
-themes, Entra sign-in, authorization, and live service clients. The original
-repository is not a runtime dependency and has not been modified.
+**One portal to see, govern, and control your Power Platform environments and Copilot Studio agents.**
 
-All **64 original page routes and 255 Power Platform API routes** are preserved.
-The new `/power-platform` overview is also the signed-in home experience.
-Standalone additions are recorded separately in `extraction-manifest.json`
-(`standaloneAdditions`), so the original baseline is never rewritten: the
-[Admin activity](#admin-activity-alerts-and-tenant-posture) and Alerts pages,
-their APIs, and the home page's tenant posture panel.
-Navigation, workspace tabs, search, route catalog, and the optional assistant
-are scoped to Power Platform and Copilot Studio. Supporting identity/profile,
-tenant selection and registration, directory lookup, Azure subscription lookup
-for billing, audit queries, human review, and Managed Apps endpoints remain;
-there are no unrelated Microsoft 365, Intune, Azure, Foundry, Fabric, or DevOps
-product pages. Shared Graph/Azure token helpers are integration dependencies,
-not additional product surfaces.
+![Environments overview: capacity, resources, storage, and managed-environment coverage at a glance](docs/images/environments.png)
 
-Navigation is organized by task: **Agents**, **Environments**, **Apps & flows**,
-**Data & access**, **Governance**, and **Costs & usage**, in that order. Each menu
-has at most five destinations; opening a menu closes the other menus. Related
-reports and advanced tools appear in workspace tabs instead of long sidebar
-lists. The home page uses the same order, with less-used tools behind **More**.
-Menu search still finds individual reports, and saved page favorites remain
-direct links.
+Power Platform administration is spread across the admin center, Power Apps, Power Automate, Copilot Studio, Dataverse, and Azure. This portal brings it into one task-first workspace. It signs in with your own Microsoft Entra account and acts with your own permissions, so it never sees more than you are allowed to see.
 
-## Local setup
+## Why teams use it
 
-Use **Node 24.16.0** (`.nvmrc`) and **pnpm 10.34.5** (`packageManager`).
-The supported Node ranges are `^22.22.3 || ^24.15.0 || >=26.0.0`;
-Node 23 and 25 are not supported. Local readiness checks used Node 26.13.0.
-Install Node and pnpm before running these commands; Corepack is not bundled
-with every supported Node release.
+| | |
+| --- | --- |
+| **See everything** | Environments, apps, flows, and agents across your tenants in one place, with 80+ ready-made inventory reports you can search and export. |
+| **Know what needs attention** | A tenant posture panel on the home page flags drift, capacity pressure, pending reviews, and failed admin actions. Each tile loads on its own, so one unavailable source never hides the rest. |
+| **Govern before you enforce** | See which apps and flows a data policy would break before you turn it on. Risky Copilot Studio connector requests wait for a human decision. |
+| **Keep AI spend in check** | Set Copilot credit allocations and overage controls, and cap pay-as-you-go spend with automatic guardrails. |
+| **Prove who changed what** | A searchable audit trail of every sensitive action, plus change freeze windows that flag changes made while a freeze is active. |
+| **Hear about it first** | Opt-in Teams or webhook alerts for drift, failed admin actions, and pending reviews, so nobody has to keep the portal open. |
+| **Safe by design** | Entra sign-in, role-based access, CSRF protection, tenant scoping, audited writes, and approval before sensitive changes. Missing consent or access is shown, never hidden. |
 
-**Dependency-feed prerequisite:** the checked-in lockfile currently resolves
-tarballs through `ms-feed-25.pkgs.visualstudio.com`. A fresh frozen install
-requires network access and any organization-approved authentication for that
-feed. No feed credentials are included. Ask the feed owner for approved setup
-if installation returns 401/403; do not put credentials in the lockfile or
-disable TLS. Existing dependencies were exercised locally, but a fresh install
-was **not** executed or independently verified.
+## A look inside
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/home-posture.png" alt="Home page with a task-first menu and the tenant posture panel"></td>
+    <td width="50%"><img src="docs/images/agent-monitoring.png" alt="Copilot Studio monitoring dashboard with agent distribution charts"></td>
+  </tr>
+  <tr>
+    <td><b>Start from the task.</b> Six task groups replace long menus, and the posture panel shows what needs attention. A tile that cannot be read says so instead of showing zero.</td>
+    <td><b>Monitor every agent.</b> Counts, publishing status, classic versus modern, and solution management across all environments.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/usage-trends.png" alt="Power Automate usage trend chart"></td>
+    <td width="50%"><img src="docs/images/environments-dark.png" alt="Environments overview in the dark theme"></td>
+  </tr>
+  <tr>
+    <td><b>Track adoption.</b> Power Apps, Power Automate, and Copilot Studio usage trends with CSV export.</td>
+    <td><b>Light, dark, or system theme.</b> The whole portal follows your preference.</td>
+  </tr>
+</table>
+
+<sub>Screenshots come from a development tenant, with the signed-in user's name and tenant ID blurred. Tiles and banners that read "Unavailable" or ask you to sign in again are real states, shown as they appear when a source cannot be read.</sub>
+
+## What you can do
+
+| Task | Highlights |
+| --- | --- |
+| **Agents** | Monitor all agents, step through a conversation in the debugger, review an agent against ten design anti-patterns, and create classic or modern agents. |
+| **Environments** | Manage environments and groups, request new ones, check solutions for deployment readiness, and plan for upcoming releases. |
+| **Apps & flows** | Inventory of apps, cloud, desktop, and agent flows, and code apps; run logs; and a managed app builder with a review-and-approve step. |
+| **Data & access** | Dataverse admin and analytics, security roles, user access, relationship diagrams, and service principal access. |
+| **Governance** | Data policies and impact analysis, connector policies, human review, tenant settings, roles, admin activity, and alerts. |
+| **Costs & usage** | Billing plans, pay-as-you-go guardrails, capacity and storage, adoption trends, tenant drift against an approved baseline, and recommendations. |
+
+## Quick start
 
 ```powershell
-Set-Location D:\repos\PowerPlatformPortal
 pnpm install --frozen-lockfile
-if (!(Test-Path .env.local)) { Copy-Item .env.example .env.local }
-node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
-# Set AUTH_SECRET to the generated value and fill in the Entra settings.
-pnpm dev
+Copy-Item .env.example .env.local   # then fill in your Entra app registration settings
+pnpm dev                            # http://localhost:3100
 ```
 
-Open `http://localhost:3100`. This is a separate application and port, not the
-source portal's development server. To use a different port, configure the same
-origin in `AUTH_URL`, the Entra redirect URI, and `pnpm exec next dev --port N`.
-Do not run two apps on the same origin with the same auth cookie namespace.
-Set both `AUTH_COOKIE_NAMESPACE` and `NEXT_PUBLIC_AUTH_COOKIE_NAMESPACE` to
-the same app-specific value. Authentication and active-tenant cookies share
-that namespace, since browsers share cookies across localhost ports. The
-standalone portal ignores the original portal's unnamespaced tenant cookies;
-it never imports or clears them. Development and production each read their
-own cookie variant so an old secure cookie cannot override a local selection.
-Saved selections are also isolated by verified account and organization; an
-old account's selection cannot become a new account's default.
+You need Node 24 (see `.nvmrc`), pnpm 10, and a dedicated Entra web app registration. The lockfile resolves packages through an Azure Artifacts feed, so installation needs access to that feed. Full setup, permissions, and optional services (Redis, Cosmos DB, the assistant) are in the [reference](docs/REFERENCE.md#local-setup).
 
-Create a **dedicated Entra web app registration** and client credential using
-the [permissions and registration guide](docs/power-platform-api-permissions.md).
-Register `http://localhost:3100/api/auth/callback/azure-ad` as a Web redirect URI
-(and the corresponding HTTPS URI for deployment). Also register the canonical
-root, `http://localhost:3100/`, for federated logout return. Configure `AZURE_TENANT_ID`,
-`AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AUTH_URL`, and a fresh `AUTH_SECRET`.
-Credential precedence is `AUTH_MICROSOFT_ENTRA_ID_ID` /
-`AUTH_MICROSOFT_ENTRA_ID_SECRET`, then `AUTH_AZURE_AD_CLIENT_ID` /
-`AUTH_AZURE_AD_CLIENT_SECRET`, then `AZURE_CLIENT_ID` / `AZURE_CLIENT_SECRET`.
-Use one consistent pair; an old higher-priority alias can override a new value.
-No source credentials, browser sessions, tenant exports, runtime data, or
-environment files are included.
+## Learn more
 
-Sign-in defaults to Entra's **organizations** authority and an account chooser.
-Entra discovers the selected work/school account's organization; the portal
-verifies the ID-token signature, audience, issuer and tenant before using it.
-UPN/domain hints and browser tenant selections never grant tenant access.
-`AZURE_TENANT_ID`, `HOME_TENANT_ID`, and the legacy
-`AUTH_AZURE_AD_TENANT_ID` do not pin interactive sign-in. Set the separate
-`AUTH_SIGNIN_TENANT_ID` to an organization GUID only for an intentional
-single-organization restriction; otherwise leave it unset or `organizations`.
-The verified organization controls the default tenant, delegated resource
-tokens, refreshes, and account-scoped caches. Guest accounts use Entra's issued
-organization, not a tenant guessed from their UPN.
+- [Full reference](docs/REFERENCE.md): setup, prerequisites, reporting details, and validation status
+- [Environment variables](docs/ENVIRONMENT-VARIABLES.md)
+- [API permissions and app registration](docs/power-platform-api-permissions.md)
+- [Portal roles and Entra app roles](docs/rbac-entra-app-roles.md)
+- [Managed app builder](docs/managed-apps.md)
 
-Cross-organization sign-in requires a registration supporting **Accounts in any
-organizational directory**, plus admission/service-principal creation and any
-required administrator consent in the intended organization. Changing local
-authority does not convert a single-tenant registration or grant permissions.
-Existing sessions created before verified account binding must sign in once
-again. Choose the intended account; refresh cannot silently switch it back to
-the configured deployment tenant. Explicit registered resource selections still
-require per-tenant authorization. Unsupported secondary delegated inventory
-fails explicitly instead of returning the signed-in organization's data.
+The portal never grants access: you still need the Power Platform, Dataverse, and Copilot Studio roles for whatever you open. Local checks verify the code's contracts, not live tenant data, so confirm results against your own tenant before relying on them.
 
-Sign-in requests only OIDC, offline access, and delegated Graph `User.Read`.
-Additional integrations need administrator-approved delegated permissions for
-the feature being used: Graph directory/group reads for owner and user pickers,
-Graph audit-log queries for audit reports, Power Platform API, Power Apps
-Service/BAP, Power Automate, Dataverse `user_impersonation`, and Azure Resource
-Manager for billing/subscription/cost operations. Grant only the permissions
-needed for your chosen features. The user must independently hold the required
-Power Platform, environment, Dataverse, billing, and Copilot Studio roles.
-Custom connectors, premium features, analytics/transcript access, tenant
-settings, and preview APIs may need additional licenses or tenant enablement.
-Authentication does not create these grants, install solutions, or enable
-features. Errors from missing consent or configuration are not simulated away.
-The current authority and resource-host validators support the commercial
-public cloud only, not sovereign clouds or personal Microsoft accounts.
-
-If Copilot Studio reports that Power Platform denied agent inventory access,
-the inventory service returned HTTP 403 rather than a temporary outage. Verify
-the selected tenant and the signed-in user's active Power Platform Administrator
-role (including PIM activation when required), then sign out and back in to
-refresh claims. If access remains denied, have an Entra administrator review
-the app's delegated Power Platform permissions and consent. The standalone
-agent-list API preserves this denial as HTTP 403; it does not bypass permissions
-or substitute an empty agent list.
-
-`reauth_required` does not by itself mean the portal session expired. The
-observed agents failure was **AADSTS65001** during Power Apps Service/BAP
-environment discovery (`https://service.powerapps.com/.default`, delegated
-`user_impersonation`), requiring consent in the signed-in organization. This is
-distinct from ResourceQuery permissions and from the observed M365 agent-flows
-failure: **AADSTS50076** nested in **S2S33107** during an ARM OBO/PFT exchange,
-requiring interactive Azure MFA/Conditional Access in that same organization.
-The UI preserves safe consent/interaction guidance without automatically
-signing out an otherwise valid portal session. An authorized administrator/user
-must complete the indicated external action and retry; no grants, MFA bypass,
-or fallback data are provided.
-
-Portal RBAC defaults to **viewer**. Use the existing `PortalAdmin`,
-`PortalOperator`, or `PortalViewer` app roles, or explicit `RBAC_*` mappings
-described in [the app-role guide](docs/rbac-entra-app-roles.md).
-API authorization, CSRF, nonce-based CSP, tenant scoping, audit logging, and
-approval-before-write remain enforced. The new Power Platform layout also
-requires an authenticated session for every Power Platform page.
-Tenant registrations and per-tenant roles are managed by a portal administrator
-at `/multi-tenant/admin`, accessible through the tenant switcher.
-
-## Feature prerequisites and persistence
-
-- **Redis:** production human review requires Redis and returns an explicit
-  unavailable error without it. Redis also persists sessions/tokens and shared
-  rate-limit state. Configure `REDIS_URL` or the supported Azure Redis/Entra
-  settings; set `PORTAL360_REQUIRE_REDIS=1` to require configuration at startup.
-  This checks configuration presence, not connectivity or durability. Monitor
-  Redis health and test restart behavior separately; token/rate-limit paths can
-  fall back to process memory on runtime Redis failures.
-  Development human-review memory storage is ephemeral and logs a warning.
-- **Cosmos DB:** optional durable audit/preferences/drift/pay-as-you-go stores.
-  Configure `COSMOS_DB_ENDPOINT`, `COSMOS_DB_DATABASE_ID`, and the runtime
-  identity's Cosmos data-plane role; use `PORTAL360_REQUIRE_COSMOS=1` to require
-  configuration at startup, not connectivity. **Saved user settings require
-  Cosmos DB** and return an error when it is unavailable. Audit write failures
-  are logged but do not necessarily block the sensitive action; this is not
-  sufficient for compliance-critical operation without health monitoring.
-- **Local state:** tenant registrations, role overrides, and file-backed stores
-  create a new private `App_Data` directory here when used. Mount durable,
-  access-controlled storage for single-instance deployment. Never copy the
-  source portal's runtime files or use this file store as shared multi-node
-  coordination.
-  Redis does not make the file-backed tenant registry or per-tenant RBAC safe
-  for concurrent multi-instance writes. Do not deploy this extraction as
-  multiple writers without implementing shared transactional storage first.
-- **Human review:** configure a new `PORTAL360_HITL_CONNECTOR_SECRET`, register
-  the custom connector against this app's origin, and configure its callbacks
-  and Redis. Existing requests and external flow subscriptions are not migrated.
-- **Assistant:** `AZURE_ENDPOINT` and `AZURE_AI_DEPLOYMENT` enable the optional
-  live assistant; its identity needs inference access. Tools are limited to
-  Power Platform and Dataverse; Dataverse writes still require explicit approval.
-- **Managed App Builder:** the included
-  [worker runbook](docs/managed-apps-worker.md) and
-  [portal configuration](docs/managed-apps.md) document a separately enrolled,
-  dedicated worker, pinned Managed Apps CLI, private HTTPS transport, Docker
-  Linux-container build image, and environment enablement. Source lives in
-  `tools\managed-apps`. This worker is **not** started by `pnpm dev`, and no
-  login, deployment, or environment change is performed automatically.
-- **Readiness/agent handoffs:** generated PAC/CLI commands and agent workspaces
-  still require the operator's installed tooling, authenticated context,
-  approved permissions, and downstream deployment/evaluation services.
-  Solution and agent analysis code, downloads, reports, and review flows are
-  preserved, not replaced with sample results.
-
-`docs\ENVIRONMENT-VARIABLES.md` documents the standalone environment settings.
-Optional browser/server Application Insights telemetry is configured using
-`APPLICATIONINSIGHTS_CONNECTION_STRING`.
-
-## Commands
-
-```powershell
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm start
-```
-
-For a production check alongside a running development server, set
-`$env:PORTAL360_ISOLATED_BUILD='1'` for `pnpm build` to use the dedicated
-`.next-production-check` directory. Keep that setting for `pnpm exec next start
---port 3197` if testing this output, use a matching `AUTH_URL` and registered
-callback for authenticated tests, then remove the override afterward:
-
-```powershell
-$env:PORTAL360_ISOLATED_BUILD='1'
-pnpm build
-# Do not start a second server on an occupied port.
-# In a separate shell with the same flag, set AUTH_URL for the test origin
-# and run: pnpm exec next start --port 3197
-Remove-Item Env:\PORTAL360_ISOLATED_BUILD
-```
-
-The default build/start directory remains `.next`.
-
-Production build/start require a valid `AUTH_URL` and `AUTH_SECRET`; production
-startup fails closed if they are missing. Configure credentials separately for
-live sign-in. `pnpm start` listens on port 3100. For another production port,
-use `pnpm exec next start --port N` with matching canonical auth settings.
-This project uses the standard Next.js Node server; a packaged deployment must
-include its production dependencies, build output, static assets, and configured
-private persistent storage.
-Require HTTPS and configure the canonical origin and proxy before deployment.
-No remote, push, deployment, or source repository worktree is configured.
-
-Focused tests check the original route lists and SHA-256 hashes, allowed
-supporting endpoints, scoped navigation/search/assistant tools, theme assets,
-and unauthenticated page protection. `extraction-manifest.json` records the
-source commit and coverage baseline without requiring access to the source;
-`standaloneHashes` records intentional tenant-routing, account-boundary,
-report-scoping, transport and diagnostic changes separately from the unchanged
-source baseline.
-Local checks cannot certify tenant permissions, data accuracy, external CLI
-enrollment, or live writes without fresh credentials and explicit operator
-configuration.
-
-## Operator diagnostics and report sorting
-
-Consolidated inventory resource drilldowns support keyboard-accessible sorting
-by resource, environment, region, owner/creator, Managed Environment state,
-reported usage, and creation date. Sorting applies to **all matching loaded
-records before pagination**, not just the visible page; changing the sort resets
-to page one. Missing/inapplicable values and invalid dates sort last in either
-direction. CSV and JSON exports follow the same order and retain applied
-filters, sort metadata, tenant, retrieval time, and partial-coverage information.
-Sorting is local to the report view and is not included in filter links.
-Resource consent and interactive MFA challenges remain distinct from portal
-session expiry; completing a resource challenge does not require automatically
-signing out of the portal.
-
-`/api/auth/check` remains a minimal **liveness** response for signed-out callers,
-non-admin users, or when `ENABLE_DEBUG_ENDPOINTS` is not `1`. Admin diagnostics
-are uncached and distinguish Redis configuration, runtime enablement, current
-connection readiness, and a connection observed earlier in this process.
-These are passive observations, not connectivity probes or persistence tests;
-even a ready connection does not prove an individual operation succeeded.
-Production fallback and development's disabled Redis mode are labeled explicitly.
-Cookie names/diagnostic hints are limited to this app's namespace (including
-session chunks), never cookie values or other applications' cookies. A legitimate
-active-tenant `__Host-` cookie is not mistaken for broken auth configuration;
-recovery guidance never recommends clearing all browser cookies.
-
-The shared Microsoft API retry helper respects numeric and HTTP-date
-`Retry-After` windows. If the provider's wait exceeds the helper's configured
-retry budget (60 seconds by default), it returns the throttling/error response
-with its body and header instead of retrying early. A zero-second window is
-honored, and leaving a report cancels retry waits through its existing signal.
-This does not grant permissions, retry non-idempotent credit submissions, or
-replace unavailable provider data.
-
-## Readiness validation evidence and remaining gates
-
-The local readiness run passed **197 tests in 23 files**, `pnpm typecheck`,
-`pnpm lint` (143 existing warnings, zero errors), and an isolated production
-`pnpm build`. Historical extraction/theme hashes remain unchanged; intentional
-standalone source repairs are recorded separately.
-
-The subsequent bounded operator-improvement pass passed **213 tests in 25
-files**, typecheck, lint (the same 143 warnings, zero errors), and the isolated
-production build. An isolated Edge component fixture verified sorting across
-pages, keyboard controls, ordered CSV/JSON exports with coverage metadata,
-and desktop/mobile accessibility (zero automated WCAG violations or uncaught
-errors). Signed-out production checks confirmed minimal uncached diagnostics,
-all three consolidated APIs denying access, cross-origin recovery rejection,
-nonce CSP/security headers, and mobile sign-in redirects. Integration clients
-and telemetry were disabled for this production check; the original development
-listener stayed responsive and the helper was stopped. Existing build-time
-`DYNAMIC_SERVER_USAGE` diagnostics and Node `DEP0205` deprecation warnings remain;
-the build completed successfully. These checks do not resolve the live gates below.
-
-An isolated production server without live integration credentials exercised
-all **366 explicitly exported non-auth API methods**: 364 returned 401, the
-disabled Copilot debug GET returned 404, and the POST-only guardrail evaluator's
-GET returned 405. All **65 Power Platform pages** returned a streamed sign-in
-redirect, also confirmed in an isolated Edge browser. Recovery POSTs rejected
-cross-origin forwarding, CSRF/auth cookies remained namespaced, production
-security headers/nonces were checked, and the limiter returned 429 with
-`Retry-After` using isolated test budgets. Desktop/mobile setup rendered without
-horizontal overflow or console errors. Browser off-origin requests were
-intercepted for safety; telemetry ingestion was not live tested.
-
-Repairs cover Dataverse debug token disclosure, unsafe continuation URLs,
-malformed upstream success responses, cross-portal cookie/CSRF isolation,
-canonical-origin recovery, signature-bound logout cleanup, registry
-corruption/permission-error handling, and optional telemetry's blocked remote
-configuration/deprecated unload hooks. The existing page design was preserved.
-
-These are **local contract and negative-access results, not full live acceptance**.
-Remaining gates, in priority order:
-
-1. **High, live acceptance:** an authorized operator must configure the dedicated
-   registration and minimal feature permissions, complete consent/MFA in the
-   intended organization, then verify real sign-in/account switching/refresh,
-   account-scoped tenant persistence, inventory/environments/agents, consolidated
-   and specialized report data/exports, and Copilot Credit
-   submit/status/resume/download/coverage against actual provider results.
-   Settings, approvals, governance/provider writes, assistant inference, and the
-   enrolled Managed Apps worker/deploy remain unverified live; exercise writes
-   only in an explicitly approved disposable environment.
-2. **High, production operation:** verify Redis/Cosmos connectivity, roles,
-   restart persistence, callback delivery, audit retention and failure alerts.
-   Local development bypasses Redis; the production build observed Redis
-   `ENOTFOUND` fallback warnings, not a healthy durable backend. Do not treat
-   startup presence checks as health checks or deploy multiple file-store
-   writers.
-3. **Medium, fresh installation:** obtain approved feed access, then run
-   `pnpm install --frozen-lockfile` and the documented commands in a new private
-   directory. No dependency installation was performed during this run.
-   A secret-free source-copy build using an existing dependency junction failed
-   because the cross-drive junction could not be resolved by the bundlers;
-   the in-folder isolated production build passed.
-
-No cloud permissions, tenant resources, consent grants, or deployments were
-changed. This folder remains independent of the original source repository.
-
-## Admin activity, alerts, and tenant posture
-
-Three additions build on data the portal already collects. None of them adds a
-Microsoft API permission, consent grant, or app-only identity.
-
-**Admin activity** (`/power-platform/governance/admin-activity`, Governance >
-Tenant settings & roles) shows the portal's own sensitive-action audit trail:
-who changed what, when, from which address, and whether it succeeded. Filter by
-time range, actor, result, or target; use **Before an incident** to see what
-changed in the hours leading up to a given time; search and export the loaded
-rows. Requires the Portal Operator or Admin role (`audit.view`) and Cosmos DB
-(`COSMOS_DB_ENDPOINT`); without Cosmos the page says so instead of showing an
-empty trail. Results are tenant-scoped and loaded 50 at a time, and totals and
-exports cover only the loaded records. **Change freeze windows** can be declared
-and removed on the same page (writes need `portal.write` and are audited).
-Windows **do not block changes**: an action taken inside one is flagged as an
-override in the activity trail. Windows from `CHANGE_FREEZE_WINDOWS_JSON` are
-configuration-managed and cannot be removed in the UI. Without Cosmos, declared
-windows live in memory and are lost on restart. Removal can only ever delete a
-window document, never an audit record.
-
-**Tenant posture** is a panel at the top of the home page. It lists what needs
-attention (high-severity drift, capacity at or above 85%, failed admin actions,
-change-freeze overrides, pending human reviews, unmanaged production or default
-environments) and shows environment, capacity, drift, review, and activity
-tiles. Each tile loads independently and reports its own unavailable or
-not-permitted state; an absent value is never shown as zero. Environments and
-capacity use your delegated token and are cached for five minutes. Drift reads
-the **latest stored snapshot** and never triggers a live collection, so it is
-only as current as the last time someone opened the drift report.
-
-**Alerts** (`/power-platform/governance/alerts`) sends a Teams or webhook
-notification for drift, failed admin actions, and pending reviews. It is off for
-every tenant until an operator turns it on, and does nothing without a webhook.
-
-- Configure the destination in the environment, never in the UI:
-  `PORTAL360_ALERT_WEBHOOK_URL` (HTTPS, a public DNS name on `webhook.office.com`,
-  `logic.azure.com`, `powerplatform.com`, or `hooks.slack.com`, or a domain you add
-  to `PORTAL360_ALERT_WEBHOOK_ALLOWED_HOSTS`), and optionally
-  `PORTAL360_ALERT_WEBHOOK_FORMAT` (`teams` Adaptive Card, the default, or
-  `generic` JSON). The full URL is a secret and is never shown or logged.
-- Schedule `POST /api/power-platform/alerts/run` with the `PORTAL360_CRON_SECRET`
-  header (`x-portal360-cron-secret` or a Bearer token) every 15 to 60 minutes.
-  It runs every registered tenant that enabled alerts. An admin can also use
-  **Run now** and **Send test notification** on the page.
-- A scheduled run has no signed-in user and uses **no Microsoft tokens**. It reads
-  only portal-owned data: the latest stored drift snapshot, pending human
-  reviews, and admin activity. Environment and capacity checks therefore appear
-  on the home page only. Scheduled runs do **not** capture new drift snapshots;
-  that still requires a signed-in admin.
-- Each open alert is sent once, then repeated at the configured interval until it
-  clears. A failed delivery is retried on the next run. If a source cannot be
-  read, its open alerts are held rather than cleared, so an outage does not cause
-  a duplicate notification on recovery. Overlapping runs cannot notify twice.
-- Notifications contain counts and fixed text only, never user names or the names
-  of portal objects. Each notification and test is recorded in Admin activity.
-
-Local checks cover the contracts above (268 tests in 30 files, typecheck, lint with
-the same 143 existing warnings and zero errors, and an isolated production build;
-signed-out API calls returned 401 and the new pages produced only the sign-in
-redirect). They do not verify live Teams delivery, Cosmos behavior, or tenant data.
-
-## Copilot Credit reporting
-
-Credit Governance at `/power-platform/copilot-studio/credit-governance` follows
-Microsoft's [Copilot Credit report tutorial](https://learn.microsoft.com/en-us/power-platform/admin/programmability-tutorial-download-copilot-credit-usage-reports?tabs=power-automate)
-and its linked Power Platform REST references (`api-version=2024-10-01`).
-Choose **FeatureDetailsPerResource** for resource/feature billed and nonbilled
-credits or **BillingDetailsPerEnvironment** for capacity-pack and pay-as-you-go
-funding. These classifications are different; the portal does not invent a
-reconciliation between their totals or sum allocated capacity as consumption.
-Existing billing visuals remain available. Feature analysis counts distinct
-environment/resource pairs and applies the high-usage threshold to each report
-row independently, as in the tutorial.
-
-The report form defaults to Feature/Summary/CSV for the previous 14 complete
-UTC days. Both Daily/Summary and CSV/JSON are supported with explicit inclusive
-dates; Daily keeps its date column, while Summary covers the whole requested
-period. Microsoft's preview service determines allowed lookback and availability
-(currently 30 days); recent results can change with late arrivals/corrections.
-The primary tutorial documents JSON and HTTP gzip transfer encoding even though
-some generated REST references still describe only gzip CSV.
-
-Submission is asynchronous: HTTP 202 supplies an operation `Location`; HTTP 200
-while polling can still mean `Running`. The portal preserves the returned URL,
-uses the provider's numeric `Retry-After`, and stops automatic polling when that
-header is missing/invalid. Retain the operation URL and use **Resume existing
-report** to check it later without creating another job. A rejected/429
-submission is never automatically resubmitted. Successful results use the
-returned download location, validated against the exact report and trusted API
-host. HTTP-decoded CSV/JSON downloads have their corresponding extensions;
-legacy raw gzip downloads remain archives. Preview handles both forms and
-preserves source decimal text; unsafe chart quantities are not rounded into
-misleading totals. Preview limits are 8 MiB for raw gzip, 32 MiB decoded,
-50,000 rows, and 256 columns; a preview limit does not remove the download.
-
-PAYG Guardrails imports the feature CSV (or compatible legacy per-agent export),
-not the billing-funding report. Both billed/nonbilled columns and actual report
-dates are required. Malformed quantities, ambiguous headers, and misaligned CSV
-rows fail explicitly. Import/upload time is not consumption time. Undated,
-cross-month, or invalid/future coverage cannot enforce current-month budgets;
-matched values cover only the supplied dates. Missing environment coverage is
-unavailable, not zero. Imports are snapshots, not near-real-time feeds.
-
-Existing Entitlement Insight snapshots and regional agent-billing integrations
-remain separate sources, not replacements for these exports. Entitlement
-Insight is deprecated in the current official reference, and regional gateway
-data is directional; absent coverage/totals remain unreported. Selected-tenant
-authorization is enforced before delegated reads/imports, without home-tenant
-fallback.
-
-**Live prerequisites:** this public-preview report API requires an authorized
-delegated user with Global Administrator, Power Platform Administrator, or
-Dynamics 365 Administrator privileges, the app's approved Power Platform
-delegated permissions/consent, and portal reporting RBAC. Service principals
-and sovereign clouds are unsupported. Local regression/HTTP-transfer checks
-verify contracts, not tenant access or live data accuracy. Fresh authorized
-submission, status, and download acceptance remains unverified; an operator
-must resolve any provider consent or interactive-auth/MFA challenge and complete
-that flow. No permissions, roles, cloud resources, or deployment were changed.
-
-## Consolidated inventory reports
-
-The seven overlapping **Counts and distribution** choices are combined into:
-
-- **Resource Landscape:** total inventory records and primary resources (usage
-  telemetry counted separately), distinct types, type composition, reported
-  quarantine, creation and usage coverage, and an expandable resource inventory.
-- **Environment & Regional Footprint:** environment names, types, groups and
-  explicitly known managed state; resource-region and type/region comparisons.
-  Resource region and environment region remain separate, not a residency guarantee.
-- **Ownership & Maker Activity:** reported-owner and creator distributions with
-  resource mix, environment/region reach, recent creation, usage coverage, and
-  explicit missing/inapplicable attribution. Flow owner metadata is labeled as a
-  creator proxy, not verified current ownership. Missing owners are not proven
-  orphaned assets, and missing usage is not inactivity.
-
-All reported `PowerPlatformResources` types are scanned, including newly
-observed types, environment records and usage telemetry. Records are deduplicated
-by inventory identity; usage timestamps are matched separately without multiplying
-resource counts. Ambiguous usage and unresolved environments stay unknown.
-Names reported in inventory are retained; otherwise principal IDs stay visible.
-No new directory or external data source is implied. Dataverse-only desktop flows
-and other specialized reports remain available separately.
-
-Filters cross-filter the loaded scan, and group links open its resource drilldown.
-Shareable report/view/filter URLs, full filtered-summary/resource CSV, filtered
-JSON snapshots and executed KQL are available. CSV/JSON include coverage metadata;
-CSV export is not limited to the visible table page. All seven original report
-links resolve to the corresponding consolidated view; their original API endpoints
-remain available unchanged for compatibility.
-
-The three new report APIs use the existing inventory-reports route and accept
-the authorized `tenant` scope. UI filters are applied after reconciliation, not
-passed off as server-side KQL filters. The scan follows continuations, with a
-100-second request deadline and a safety bound of 25 pages of up to 1,000 records.
-Page-cap, provider-truncated and unreported-completeness responses are prominently
-labeled **loaded records only**, never complete tenant totals. Local filtering
-cannot recover unloaded data. Provider access or later-page failures fail the
-report instead of returning empty or partial-success counts. A 403 requires the
-operator to resolve tenant/role/consent access; the portal does not grant it.
-
-The extraction manifest retains original source hashes and separately records
-intentional standalone changes: account-native tenant routing, scoped agent and
-M365 inventory, actionable consent/MFA/access-denied handling, and the
-consolidated inventory catalog, entry/link handling, API dispatch and report
-surface. Focused tests cover these changes without altering the source baseline.
-
-The original license is retained in [LICENSE](LICENSE).
+Licensed under the terms in [LICENSE](LICENSE).
