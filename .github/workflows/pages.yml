@@ -1,0 +1,49 @@
+name: Publish public page
+
+# Publishes ONLY the files assembled into _site below (site/index.html and the
+# screenshots in docs/images). Nothing else in this private repository is
+# uploaded. Do not switch Pages to "deploy from a branch": that would publish
+# repository files, not just this page.
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - docs/images/**
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Assemble the public site
+        run: |
+          mkdir _site
+          cp site/index.html _site/index.html
+          cp -r docs/images _site/images
+          touch _site/.nojekyll
+          find _site -type f | sort
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v5

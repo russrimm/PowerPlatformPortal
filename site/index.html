@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Power Platform &amp; Copilot Studio Portal</title>
+  <meta name="description" content="One portal to see, govern, and control your Power Platform environments and Copilot Studio agents, using your own Microsoft Entra permissions.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Power Platform &amp; Copilot Studio Portal">
+  <meta property="og:description" content="See, govern, and control your Power Platform environments and Copilot Studio agents from one task-first workspace.">
+  <meta property="og:image" content="https://russrimm.github.io/PowerPlatformPortal/images/environments.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --accent: #0e7490;
+      --shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px rgb(15 23 42 / 0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1120;
+        --surface: #111a2e;
+        --text: #e2e8f0;
+        --muted: #94a3b8;
+        --border: #24304a;
+        --accent: #22b8d6;
+        --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
+      }
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.6;
+      color: var(--text);
+      background: var(--bg);
+    }
+    a { color: var(--accent); }
+    a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+    .wrap { width: min(1100px, 100% - 2rem); margin-inline: auto; }
+    header.hero { padding: 4rem 0 2.5rem; text-align: center; }
+    .eyebrow {
+      margin: 0 0 0.75rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    h1 { margin: 0 auto; max-width: 20ch; font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.12; letter-spacing: -0.02em; }
+    .lede { margin: 1.25rem auto 0; max-width: 62ch; font-size: 1.15rem; color: var(--muted); }
+    .shot {
+      display: block;
+      margin: 0;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+    .shot img { display: block; width: 100%; height: auto; }
+    .hero-shot { margin-top: 2.5rem; }
+    section { padding: 2.5rem 0; }
+    h2 { margin: 0 0 0.5rem; font-size: clamp(1.5rem, 3vw, 2rem); letter-spacing: -0.01em; }
+    .section-intro { margin: 0 0 1.75rem; max-width: 65ch; color: var(--muted); }
+    .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+    .card { padding: 1.25rem 1.35rem; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+    .card h3 { margin: 0 0 0.35rem; font-size: 1.05rem; }
+    .card p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .card.wide { grid-column: 1 / -1; }
+    .gallery { display: grid; gap: 1.75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
+    .gallery figure { margin: 0; }
+    .gallery .shot { aspect-ratio: 3 / 2; }
+    .gallery .shot img { height: 100%; object-fit: cover; object-position: top left; }
+    figcaption { margin-top: 0.75rem; font-size: 0.95rem; color: var(--muted); }
+    figcaption strong { color: var(--text); }
+    .note { margin-top: 1.5rem; font-size: 0.85rem; color: var(--muted); }
+    footer { margin-top: 2rem; padding: 2rem 0 3rem; border-top: 1px solid var(--border); font-size: 0.9rem; color: var(--muted); }
+    footer p { margin: 0 0 0.5rem; max-width: 75ch; }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="wrap">
+      <p class="eyebrow">Power Platform &amp; Copilot Studio</p>
+      <h1>One portal to see, govern, and control your Power Platform</h1>
+      <p class="lede">
+        Power Platform administration is spread across the admin center, Power Apps, Power Automate, Copilot Studio,
+        Dataverse, and Azure. This portal brings it into one task-first workspace. It signs in with your own Microsoft
+        Entra account and acts with your own permissions, so it never sees more than you are allowed to see.
+      </p>
+      <a class="shot hero-shot" href="images/environments.png">
+        <img src="images/environments.png" width="1440" height="940"
+             alt="Environments overview showing capacity, resources, storage, and managed-environment coverage at a glance">
+      </a>
+    </div>
+  </header>
+
+  <main>
+    <section aria-labelledby="why">
+      <div class="wrap">
+        <h2 id="why">Why teams use it</h2>
+        <p class="section-intro">Less hunting across consoles, more confidence about what is happening in your tenant.</p>
+        <div class="grid">
+          <article class="card">
+            <h3>See everything</h3>
+            <p>Environments, apps, flows, and agents across your tenants in one place, with 80+ ready-made inventory reports you can search and export.</p>
+          </article>
+          <article class="card">
+            <h3>Know what needs attention</h3>
+            <p>A tenant posture panel on the home page flags drift, capacity pressure, pending reviews, and failed admin actions. Each tile loads on its own, so one unavailable source never hides the rest.</p>
+          </article>
+          <article class="card">
+            <h3>Govern before you enforce</h3>
+            <p>See which apps and flows a data policy would break before you turn it on. Risky Copilot Studio connector requests wait for a human decision.</p>
+          </article>
+          <article class="card">
+            <h3>Keep AI spend in check</h3>
+            <p>Set Copilot credit allocations and overage controls, and cap pay-as-you-go spend with automatic guardrails.</p>
+          </article>
+          <article class="card">
+            <h3>Prove who changed what</h3>
+            <p>A searchable audit trail of every sensitive action, plus change freeze windows that flag changes made while a freeze is active.</p>
+          </article>
+          <article class="card">
+            <h3>Hear about it first</h3>
+            <p>Opt-in Teams or webhook alerts for drift, failed admin actions, and pending reviews, so nobody has to keep the portal open.</p>
+          </article>
+          <article class="card wide">
+            <h3>Safe by design</h3>
+            <p>Entra sign-in, role-based access, CSRF protection, tenant scoping, audited writes, and approval before sensitive changes. Missing consent or access is shown, never hidden.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="inside">
+      <div class="wrap">
+        <h2 id="inside">A look inside</h2>
+        <p class="section-intro">Select any screenshot to see it full size.</p>
+        <div class="gallery">
+          <figure>
+            <a class="shot" href="images/home-posture.png">
+              <img src="images/home-posture.png" width="1440" height="1000" loading="lazy"
+                   alt="Home page with a task-first menu and the tenant posture panel">
+            </a>
+            <figcaption><strong>Start from the task.</strong> Six task groups replace long menus, and the posture panel shows what needs attention. A tile that cannot be read says so instead of showing zero.</figcaption>
+          </figure>
+          <figure>
+            <a class="shot" href="images/agent-monitoring.png">
+              <img src="images/agent-monitoring.png" width="1440" height="1500" loading="lazy"
+                   alt="Copilot Studio monitoring dashboard with agent distribution charts">
+            </a>
+            <figcaption><strong>Monitor every agent.</strong> Counts, publishing status, classic versus modern, and solution management across all environments.</figcaption>
+          </figure>
+          <figure>
+            <a class="shot" href="images/usage-trends.png">
+              <img src="images/usage-trends.png" width="1440" height="1100" loading="lazy"
+                   alt="Power Automate usage trend chart">
+            </a>
+            <figcaption><strong>Track adoption.</strong> Power Apps, Power Automate, and Copilot Studio usage trends with CSV export.</figcaption>
+          </figure>
+          <figure>
+            <a class="shot" href="images/environments-dark.png">
+              <img src="images/environments-dark.png" width="1440" height="940" loading="lazy"
+                   alt="Environments overview in the dark theme">
+            </a>
+            <figcaption><strong>Light, dark, or system theme.</strong> The whole portal follows your preference.</figcaption>
+          </figure>
+        </div>
+        <p class="note">
+          Screenshots come from a development tenant, with the signed-in user's name and tenant ID blurred. Tiles and
+          banners that read "Unavailable" or ask you to sign in again are real states, shown as they appear when a source
+          cannot be read.
+        </p>
+      </div>
+    </section>
+
+    <section aria-labelledby="do">
+      <div class="wrap">
+        <h2 id="do">What you can do</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>Agents</h3>
+            <p>Monitor all agents, step through a conversation in the debugger, review an agent against ten design anti-patterns, and create classic or modern agents.</p>
+          </article>
+          <article class="card">
+            <h3>Environments</h3>
+            <p>Manage environments and groups, request new ones, check solutions for deployment readiness, and plan for upcoming releases.</p>
+          </article>
+          <article class="card">
+            <h3>Apps &amp; flows</h3>
+            <p>Inventory of apps, cloud, desktop, and agent flows, and code apps; run logs; and a managed app builder with a review-and-approve step.</p>
+          </article>
+          <article class="card">
+            <h3>Data &amp; access</h3>
+            <p>Dataverse admin and analytics, security roles, user access, relationship diagrams, and service principal access.</p>
+          </article>
+          <article class="card">
+            <h3>Governance</h3>
+            <p>Data policies and impact analysis, connector policies, human review, tenant settings, roles, admin activity, and alerts.</p>
+          </article>
+          <article class="card">
+            <h3>Costs &amp; usage</h3>
+            <p>Billing plans, pay-as-you-go guardrails, capacity and storage, adoption trends, tenant drift against an approved baseline, and recommendations.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p>The portal never grants access: you still need the Power Platform, Dataverse, and Copilot Studio roles for whatever you open.</p>
+      <p>The source code is in a private repository.</p>
+    </div>
+  </footer>
+</body>
+</html>
