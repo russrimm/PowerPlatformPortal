@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useEffect, useId, useMemo, useState } from 'react'
+import { classifyAuthFailure, recoverPortalSession } from '@/lib/clientAuthRecovery'
 
 type CspResponse = {
   enabled: boolean | null
@@ -226,14 +227,14 @@ export function CodeAppsCspSection({ environmentId }: { environmentId: string })
 
       try {
         const res = await fetch(apiUrl, { method: 'GET', credentials: 'include' })
-        if (res.status === 401) {
-          window.location.href = '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
-          return
-        }
-
-        const json = (await res.json()) as CspResponse & { message?: string }
+        const json = (await res.json().catch(() => ({}))) as CspResponse & { message?: string }
         if (!res.ok) {
-          throw new Error(json?.message || 'Failed to load CSP settings')
+          const authFailure = classifyAuthFailure(res.status, json, 'CSP settings')
+          if (authFailure?.kind === 'session') {
+            recoverPortalSession()
+            return
+          }
+          throw new Error(authFailure?.message || json?.message || 'Failed to load CSP settings')
         }
 
         if (!alive) return
@@ -326,14 +327,14 @@ export function CodeAppsCspSection({ environmentId }: { environmentId: string })
         body: JSON.stringify(payload),
       })
 
-      if (res.status === 401) {
-        window.location.href = '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
-        return
-      }
-
       const json = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
       if (!res.ok) {
-        throw new Error(json?.error || json?.message || 'Failed to save CSP settings')
+        const authFailure = classifyAuthFailure(res.status, json, 'CSP settings')
+        if (authFailure?.kind === 'session') {
+          recoverPortalSession()
+          return
+        }
+        throw new Error(authFailure?.message || json?.error || json?.message || 'Failed to save CSP settings')
       }
 
       setSuccess('Saved.')

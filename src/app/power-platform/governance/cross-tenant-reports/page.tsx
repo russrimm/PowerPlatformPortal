@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import PageHeader from '@/app/components/PageHeader'
 import { DataTable, type DataTableColumn, type DataTableState } from '@/components/ui/data-table'
 import { formatAbsoluteDateTime, formatCalendarDate } from '@/lib/time'
+import { recoverPortalSession } from '@/lib/clientAuthRecovery'
 
 function dateSortValue(value: string | undefined): number | null {
   const time = value ? Date.parse(value) : Number.NaN
@@ -248,7 +249,7 @@ export default function CrossTenantReportsPage() {
                 <p className="text-(--portal-standard-danger-text) font-semibold mb-2">{error}</p>
                 {error.includes('session') || error.includes('Authentication') || error.includes('sign in') ? (
                   <button
-                    onClick={() => window.location.href = '/api/auth/signin'}
+                    onClick={recoverPortalSession}
                     className="portal-btn portal-btn-danger portal-btn-sm"
                   >
                     <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">

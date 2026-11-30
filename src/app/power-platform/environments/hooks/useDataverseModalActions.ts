@@ -1,4 +1,5 @@
 import { useCallback } from 'react'
+import { classifyAuthFailure, describeFailureMessage, recoverPortalSession } from '@/lib/clientAuthRecovery'
 
 type ModalSetter<T> = React.Dispatch<React.SetStateAction<T>>
 
@@ -58,9 +59,19 @@ export function useDataverseModalActions({
       )
       const json = await response.json()
 
-      if (!response.ok && (response.status === 401 || json.requiresAuth)) {
-        window.location.href =
-          '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
+      if (!response.ok) {
+        if (classifyAuthFailure(response.status, json, 'environment variables')?.kind === 'session') {
+          recoverPortalSession()
+          return
+        }
+        setEnvironmentVariablesModal({
+          open: true,
+          items: [],
+          title: 'Environment Variables',
+          loading: false,
+          error: describeFailureMessage(response.status, json, 'environment variables'),
+          instanceUrl,
+        })
         return
       }
 

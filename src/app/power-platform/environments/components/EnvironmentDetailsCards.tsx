@@ -1,6 +1,7 @@
 import { EnvironmentCardNew } from './EnvironmentCardNew'
 import { EnvironmentDashboardCard } from './EnvironmentDashboardCard'
 import * as modalLoaders from '../services/modalLoaders'
+import { classifyAuthFailure, describeFailureMessage, recoverPortalSession } from '@/lib/clientAuthRecovery'
 import type React from 'react'
 import type {
   ApiCollectionResponse,
@@ -206,9 +207,8 @@ export default function EnvironmentDetailsCards({
                 `/api/power-platform/dataverse/bots?instanceUrl=${encodeURIComponent(String(apiInstanceUrl))}`
               )
               const botsJson = await response.json() as ApiCollectionResponse<unknown>
-              if (response.status === 401 || botsJson.requiresAuth) {
-                window.location.href =
-                  '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
+              if (classifyAuthFailure(response.status, botsJson, 'agents')?.kind === 'session') {
+                recoverPortalSession()
                 return
               }
               if (!response.ok) {
@@ -216,7 +216,7 @@ export default function EnvironmentDetailsCards({
                   ? 'The application is not a member of this Dataverse organization. Grant the app access in the environment admin settings.'
                   : botsJson.code === '0x8004a104'
                   ? 'This Dataverse organization is currently disabled or being restored. Try again once the environment is back online.'
-                  : botsJson.error || `Failed to fetch agents (${response.status})`
+                  : describeFailureMessage(response.status, botsJson, 'agents')
                 setBotsModal({ open: true, items: [], title: 'Copilot Studio Agents', error: errMsg, environmentId: envId })
                 return
               }
@@ -304,9 +304,20 @@ export default function EnvironmentDetailsCards({
               })
               const response = await fetchWithRefresh(`/api/power-platform/dataverse/query?${params.toString()}`)
               const json = await response.json()
-              if (!response.ok && (response.status === 401 || json.requiresAuth)) {
-                window.location.href =
-                  '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
+              if (!response.ok) {
+                if (classifyAuthFailure(response.status, json, 'Dataverse auditing')?.kind === 'session') {
+                  recoverPortalSession()
+                  return
+                }
+                setAuditModal({
+                  open: true,
+                  items: [],
+                  title: 'Dataverse Auditing',
+                  loading: false,
+                  error: describeFailureMessage(response.status, json, 'Dataverse auditing'),
+                  instanceUrl: props.linkedEnvironmentMetadata?.instanceUrl ?? null,
+                  nextToken: null,
+                })
                 return
               }
               const items = Array.isArray(json?.value) ? json.value : []

@@ -241,7 +241,8 @@ This project uses the standard Next.js Node server; a packaged deployment must
 include its production dependencies, build output, static assets, and configured
 private persistent storage.
 Require HTTPS and configure the canonical origin and proxy before deployment.
-No remote, push, deployment, or source repository worktree is configured.
+No deployment automation or scheduled jobs are included, and nothing here
+publishes or deploys the portal.
 
 Focused tests check the original route lists and SHA-256 hashes, allowed
 supporting endpoints, scoped navigation/search/assistant tools, theme assets,
@@ -288,6 +289,37 @@ honored, and leaving a report cancels retry waits through its existing signal.
 This does not grant permissions, retry non-idempotent credit submissions, or
 replace unavailable provider data.
 
+## Session recovery and unreadable states
+
+An expired portal session recovers the same way on every page: one shared
+recovery clears this app's stale cookies, signs in again (often silently through
+the existing Microsoft session), and returns to the page you were on. The
+environments drilldowns, Power Automate flows, threat protection, and
+cross-tenant report pages used to send the browser straight to the
+`/api/auth/signin` URL, which this app redirects to the home page and which
+raced the global recovery, or to `/api/auth/signout`, which opens the "Are you
+sure you want to sign out?" page whose button ends the whole Microsoft session.
+A 401 that carries a consent or interactive-authentication flag is a resource
+gap that signing in to the portal again cannot fix, so it shows that message
+instead of restarting sign-in or showing the raw `reauth_required` code.
+
+A value that could not be read is never shown as a healthy one. The agents modal
+shows an agent's quarantine state as **Unknown** (with no on/off switch) when the
+read failed or Copilot Studio does not track the agent, instead of "Active". The
+Dataverse auditing and environment-variables modals report the failed request
+instead of "0 records".
+
+Adaptive cards in the agent component list are shown as JSON on the page.
+Embedding the Adaptive Cards designer is not possible because the portal's
+Content-Security-Policy blocks third-party frames, and putting card content in a
+third-party link discloses it, so the designer is an explicit link that says it
+sends the card JSON.
+
+Environment storage trend history is kept per signed-in tenant, so one tenant
+never reads or overwrites another tenant's snapshots (see
+`PORTAL_STORAGE_HISTORY_DIR` in the environment reference). History written
+before this change cannot be attributed to a tenant and is not read.
+
 ## Readiness validation evidence and remaining gates
 
 The local readiness run passed **197 tests in 23 files**, `pnpm typecheck`,
@@ -307,6 +339,17 @@ and telemetry were disabled for this production check; the original development
 listener stayed responsive and the helper was stopped. Existing build-time
 `DYNAMIC_SERVER_USAGE` diagnostics and Node `DEP0205` deprecation warnings remain;
 the build completed successfully. These checks do not resolve the live gates below.
+
+The next pass (session recovery, unreadable states, and tenant-scoped storage
+history, described above) passed **289 tests in 33 files**, typecheck, lint (131
+warnings, zero errors; the 12 fewer warnings come from the files it replaced),
+and the isolated production build. A signed-out isolated production server
+returned 401 for the storage history API, kept the minimal `/api/auth/check`
+liveness response, sent nonce CSP and security headers (no `frame-src`, so
+`default-src 'self'` applies to frames), and rejected a cross-origin
+force-signout with 403; the helper server was stopped afterward. These are
+fixture and negative-access checks: no signed-in modal, recovery redirect, or
+storage write was exercised against a live tenant.
 
 An isolated production server without live integration credentials exercised
 all **366 explicitly exported non-auth API methods**: 364 returned 401, the

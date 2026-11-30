@@ -6,6 +6,7 @@ import { ShieldCheckIcon } from '@heroicons/react/24/outline'
 import PageHeader from '@/app/components/PageHeader'
 import { useConfirm } from '@/components/ui/use-confirm'
 import { getClientCsrfToken } from '@/lib/clientCsrf'
+import { classifyAuthFailure, recoverPortalSession } from '@/lib/clientAuthRecovery'
 
 import EnvironmentSelectList from './components/EnvironmentSelectList'
 import type { BulkResult, EnvironmentOption, ThreatDetectionStatus } from './types'
@@ -34,9 +35,16 @@ interface RawEnvironment {
   properties?: { displayName?: string }
 }
 
-async function readError(response: Response, fallback: string): Promise<string> {
+async function readFailure(
+  response: Response,
+  fallback: string
+): Promise<{ sessionExpired: boolean; message: string }> {
   const body = (await response.json().catch(() => null)) as { error?: string } | null
-  return body?.error || `${fallback} (HTTP ${response.status})`
+  const authFailure = classifyAuthFailure(response.status, body, 'threat protection')
+  return {
+    sessionExpired: authFailure?.kind === 'session',
+    message: authFailure?.message ?? body?.error ?? `${fallback} (HTTP ${response.status})`,
+  }
 }
 
 function toEnvironmentOption(environment: RawEnvironment): EnvironmentOption | null {
@@ -92,13 +100,14 @@ export default function ThreatProtectionClient() {
         const response = await fetch('/api/power-platform/environments', {
           credentials: 'include',
         })
-        if (response.status === 401) {
-          window.location.href = `/api/auth/signin?callbackUrl=${encodeURIComponent(
-            window.location.pathname
-          )}`
-          return
+        if (!response.ok) {
+          const failure = await readFailure(response, 'Unable to load environments')
+          if (failure.sessionExpired) {
+            recoverPortalSession()
+            return
+          }
+          throw new Error(failure.message)
         }
-        if (!response.ok) throw new Error(await readError(response, 'Unable to load environments'))
 
         const body = (await response.json()) as { value?: RawEnvironment[] }
         const options = (body.value ?? [])
@@ -175,14 +184,13 @@ export default function ThreatProtectionClient() {
     try {
       const query = new URLSearchParams({ environmentIds: Array.from(selectedIds).join(',') })
       const response = await fetch(`${BULK_API}?${query.toString()}`, { credentials: 'include' })
-      if (response.status === 401) {
-        window.location.href = `/api/auth/signin?callbackUrl=${encodeURIComponent(
-          window.location.pathname
-        )}`
-        return
-      }
       if (!response.ok) {
-        throw new Error(await readError(response, 'Unable to read threat protection status'))
+        const failure = await readFailure(response, 'Unable to read threat protection status')
+        if (failure.sessionExpired) {
+          recoverPortalSession()
+          return
+        }
+        throw new Error(failure.message)
       }
 
       const body = (await response.json()) as { results?: BulkResult[] }
@@ -251,14 +259,13 @@ export default function ThreatProtectionClient() {
         ),
       })
 
-      if (response.status === 401) {
-        window.location.href = `/api/auth/signin?callbackUrl=${encodeURIComponent(
-          window.location.pathname
-        )}`
-        return
-      }
       if (!response.ok) {
-        throw new Error(await readError(response, 'Unable to update threat protection'))
+        const failure = await readFailure(response, 'Unable to update threat protection')
+        if (failure.sessionExpired) {
+          recoverPortalSession()
+          return
+        }
+        throw new Error(failure.message)
       }
 
       const body = (await response.json()) as {

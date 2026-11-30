@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import type { Bot, QuarantineStatus, ConsentBypassStatus } from '../types/botTypes'
 import { useConfirm } from '@/components/ui/use-confirm'
+import { classifyAuthFailure, recoverPortalSession } from '@/lib/clientAuthRecovery'
 
 type QuarantineStatuses = Record<string, QuarantineStatus>
 type ConsentBypassStatuses = Record<string, ConsentBypassStatus>
@@ -57,13 +58,14 @@ export function useQuarantineStatus(
         )
         if (cancelled) return
         const data = await res.json().catch(() => null)
+        const known = res.ok && typeof data?.isQuarantined === 'boolean' && data?.quarantineStatusUnavailable !== true
         setQuarantineStatuses((prev) => ({
           ...prev,
-          [botId]: { isQuarantined: res.ok ? data?.isQuarantined || false : false, loading: false },
+          [botId]: { isQuarantined: known ? data.isQuarantined : false, loading: false, unknown: !known },
         }))
       } catch {
         if (!cancelled) {
-          setQuarantineStatuses((prev) => ({ ...prev, [botId]: { isQuarantined: false, loading: false } }))
+          setQuarantineStatuses((prev) => ({ ...prev, [botId]: { isQuarantined: false, loading: false, unknown: true } }))
         }
       }
     }
@@ -103,27 +105,27 @@ export function useQuarantineStatus(
         const data = await response.json().catch(() => null)
 
         if (!response.ok) {
-          if ((response.status === 401 || response.status === 403) && data?.requiresAuth) {
-            window.location.href =
-              '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
+          if (classifyAuthFailure(response.status, data, 'quarantine status')?.kind === 'session') {
+            recoverPortalSession()
             return
           }
           setQuarantineStatuses((prev) => ({
             ...prev,
-            [selectedBotId]: { isQuarantined: false, loading: false },
+            [selectedBotId]: { isQuarantined: false, loading: false, unknown: true },
           }))
           return
         }
 
+        const known = typeof data?.isQuarantined === 'boolean' && data?.quarantineStatusUnavailable !== true
         setQuarantineStatuses((prev) => ({
           ...prev,
-          [selectedBotId]: { isQuarantined: data.isQuarantined || false, loading: false },
+          [selectedBotId]: { isQuarantined: known ? data.isQuarantined : false, loading: false, unknown: !known },
         }))
       } catch (err: any) {
         if (err?.name === 'AbortError') return
         setQuarantineStatuses((prev) => ({
           ...prev,
-          [selectedBotId]: { isQuarantined: false, loading: false },
+          [selectedBotId]: { isQuarantined: false, loading: false, unknown: true },
         }))
       }
     }

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import DateTime from '@/app/components/DateTime';
+import { recoverPortalSession } from '@/lib/clientAuthRecovery';
 import CreateCloudFlowModal from '../../flows/components/CreateCloudFlowModal';
 import { ConnectorBadgeStrip, connectorCatalogToMap, flowToConnectorBadges } from '../utils/connectorBadges';
 import FlowTriggerBadge from '../../flows/components/FlowTriggerBadge';
@@ -156,13 +157,10 @@ export default function FlowsModal({
   onFlowClick,
 }: FlowsModalProps) {
   const [showCreateCloudFlow, setShowCreateCloudFlow] = useState(false);
-  // Auto sign out when authentication is required
+  // Start the shared sign-in recovery when authentication is required.
   // Must be called before any conditional returns (Rules of Hooks)
   useEffect(() => {
-    if (open && requiresAuth) {
-      console.log('[FlowsModal] Authentication required, automatically signing out...')
-      window.location.href = '/api/auth/signout?callbackUrl=' + encodeURIComponent(window.location.pathname)
-    }
+    if (open && requiresAuth) recoverPortalSession()
   }, [open, requiresAuth])
 
   // Must be called before the conditional return below (Rules of Hooks)
@@ -273,12 +271,13 @@ export default function FlowsModal({
                 </div>
               ) : requiresAuth ? (
                 <div className="mt-3">
-                  <a
-                    href="/api/auth/signin"
+                  <button
+                    type="button"
+                    onClick={recoverPortalSession}
                     className="inline-block px-4 py-2 bg-(--portal-standard-action) hover:bg-(--portal-standard-action-hover) text-white rounded text-sm font-medium"
                   >
                     Sign in to Microsoft
-                  </a>
+                  </button>
                   <div className="text-xs opacity-80 mt-2">You need to sign in with your Microsoft account to access Power Automate flows.</div>
                 </div>
               ) : (

@@ -4,6 +4,7 @@
  */
 
 import { showResultDialog } from '@/app/components/Toast'
+import { classifyAuthFailure, describeFailureMessage, recoverPortalSession } from '@/lib/clientAuthRecovery'
 
 /**
  * Track if we're currently refreshing the session to prevent multiple refresh attempts
@@ -97,7 +98,7 @@ export async function loadFlowsModal(
     const connectorsJson = await connectorsResponse.json()
     
     if (!flowsResponse.ok) {
-      if (flowsJson.requiresAuth) {
+      if (classifyAuthFailure(flowsResponse.status, flowsJson, 'flows')?.kind === 'session') {
         setFlowsModal({ 
           open: false, 
           items: [], 
@@ -108,7 +109,7 @@ export async function loadFlowsModal(
           environmentId, 
           connectors: [] 
         })
-        window.location.href = '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
+        recoverPortalSession()
       } else if (flowsJson.isDisabledEnvironment) {
         setFlowsModal({ 
           open: true, 
@@ -129,7 +130,7 @@ export async function loadFlowsModal(
           items: [], 
           title: 'Flows', 
           loading: false, 
-          error: flowsJson.error || 'Failed to fetch flows', 
+          error: describeFailureMessage(flowsResponse.status, flowsJson, 'flows'), 
           requiresAuth: false, 
           environmentId, 
           connectors: [] 
@@ -202,7 +203,7 @@ export async function loadFlowsLegacyModal(
     const connectorsJson = await connectorsResponse.json()
     
     if (!flowsResponse.ok) {
-      if (flowsJson.requiresAuth) {
+      if (classifyAuthFailure(flowsResponse.status, flowsJson, 'flows')?.kind === 'session') {
         setFlowsModal({ 
           open: false, 
           items: [], 
@@ -214,7 +215,7 @@ export async function loadFlowsLegacyModal(
           connectors: [],
           isLegacy: true
         })
-        window.location.href = '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
+        recoverPortalSession()
       } else if (flowsJson.isDisabledEnvironment) {
         setFlowsModal({ 
           open: true, 
@@ -236,7 +237,7 @@ export async function loadFlowsLegacyModal(
           items: [], 
           title: 'Flows (Legacy)', 
           loading: false, 
-          error: flowsJson.error || 'Failed to fetch flows', 
+          error: describeFailureMessage(flowsResponse.status, flowsJson, 'flows'), 
           requiresAuth: false, 
           environmentId, 
           connectors: [],
@@ -308,7 +309,7 @@ export async function loadDesktopFlowsModal(
     const desktopFlowsJson = await desktopFlowsResponse.json()
 
     if (!desktopFlowsResponse.ok) {
-      if (desktopFlowsJson.requiresAuth) {
+      if (classifyAuthFailure(desktopFlowsResponse.status, desktopFlowsJson, 'desktop flows')?.kind === 'session') {
         setFlowsModal({
           open: false,
           items: [],
@@ -320,9 +321,7 @@ export async function loadDesktopFlowsModal(
           connectors: [],
           isDesktop: true,
         })
-        window.location.href =
-          '/api/auth/signin?callbackUrl=' +
-          encodeURIComponent(window.location.pathname + window.location.search)
+        recoverPortalSession()
       } else if (desktopFlowsJson.isDisabledEnvironment) {
         setFlowsModal({
           open: true,
@@ -345,7 +344,7 @@ export async function loadDesktopFlowsModal(
           items: [],
           title: 'Desktop Flows',
           loading: false,
-          error: desktopFlowsJson.error || 'Failed to fetch desktop flows',
+          error: describeFailureMessage(desktopFlowsResponse.status, desktopFlowsJson, 'desktop flows'),
           requiresAuth: false,
           environmentId,
           connectors: [],
@@ -423,7 +422,7 @@ export async function loadAppsModal(
     const appsJson = await appsResponse.json()
     
     if (!appsResponse.ok) {
-      if (appsJson.requiresAuth) {
+      if (classifyAuthFailure(appsResponse.status, appsJson, 'apps')?.kind === 'session') {
         setAppsModal({ 
           open: false, 
           items: [], 
@@ -434,14 +433,14 @@ export async function loadAppsModal(
           environmentId, 
           users: {} 
         })
-        window.location.href = '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
+        recoverPortalSession()
       } else {
         setAppsModal({ 
           open: true, 
           items: [], 
           title: 'Power Apps', 
           loading: false, 
-          error: appsJson.error || 'Failed to fetch apps', 
+          error: describeFailureMessage(appsResponse.status, appsJson, 'apps'), 
           requiresAuth: false, 
           environmentId, 
           users: {} 
@@ -533,11 +532,11 @@ async function fetchAndFilterAppsModal(
     const appsJson = await appsResponse.json()
 
     if (!appsResponse.ok) {
-      if (appsJson.requiresAuth) {
+      if (classifyAuthFailure(appsResponse.status, appsJson, 'apps')?.kind === 'session') {
         setAppsModal({ open: false, items: [], title, loading: false, error: null, requiresAuth: false, environmentId, users: {} })
-        window.location.href = '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
+        recoverPortalSession()
       } else {
-        setAppsModal({ open: true, items: [], title, loading: false, error: appsJson.error || 'Failed to fetch apps', requiresAuth: false, environmentId, users: {} })
+        setAppsModal({ open: true, items: [], title, loading: false, error: describeFailureMessage(appsResponse.status, appsJson, 'apps'), requiresAuth: false, environmentId, users: {} })
       }
       return
     }
@@ -590,13 +589,13 @@ export async function loadModelDrivenAppsModal(
   try {
     const res = await fetchWithRefresh(`/api/power-platform/dataverse/model-driven-apps?environmentId=${encodeURIComponent(environmentId)}`)
     const json = await res.json()
-    if (res.status === 401 || json.requiresAuth) {
+    if (classifyAuthFailure(res.status, json, 'model-driven apps')?.kind === 'session') {
       setAppsModal({ open: false, items: [], title: 'Model-Driven Apps', loading: false, error: null, requiresAuth: false, environmentId, users: {} })
-      window.location.href = '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
+      recoverPortalSession()
       return
     }
     if (!res.ok) {
-      setAppsModal({ open: true, items: [], title: 'Model-Driven Apps', loading: false, error: json.error || `Failed to fetch model-driven apps (${res.status})`, requiresAuth: false, environmentId, users: {} })
+      setAppsModal({ open: true, items: [], title: 'Model-Driven Apps', loading: false, error: describeFailureMessage(res.status, json, 'model-driven apps'), requiresAuth: false, environmentId, users: {} })
       return
     }
     // Route already normalizes to AppsModal interface shape
@@ -647,8 +646,8 @@ export async function loadSolutionsModal(
     const json = await response.json()
     
     if (!response.ok) {
-      if (response.status === 401 || json.requiresAuth) {
-        window.location.href = '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
+      if (classifyAuthFailure(response.status, json, 'solutions')?.kind === 'session') {
+        recoverPortalSession()
         return
       }
       // The route now attempts a delegated (user) token first and falls back
@@ -656,7 +655,7 @@ export async function loadSolutionsModal(
       // "neither is a member" case. Just surface whatever the server sent.
       const friendly = json?.code === '0x8004a104'
         ? 'This Dataverse organization is currently disabled or being restored. Try again once the environment is back online.'
-        : (json?.error || `Failed to fetch solutions (${response.status})`)
+        : describeFailureMessage(response.status, json, 'solutions')
       throw new Error(friendly)
     }
     
@@ -718,7 +717,8 @@ export async function loadConnectorsModal(
     const json = await response.json()
     
     if (!response.ok) {
-      throw new Error(json.error || `Failed to fetch connectors: ${response.status}`)
+      if (classifyAuthFailure(response.status, json, 'connectors')?.kind === 'session') recoverPortalSession()
+      throw new Error(describeFailureMessage(response.status, json, 'connectors'))
     }
     
     const items = Array.isArray(json?.value) ? json.value : []
@@ -756,7 +756,10 @@ export async function loadConnectionsModal(
   try {
     const response = await fetchWithRefresh(`/api/power-platform/connections?environmentId=${encodeURIComponent(environmentId)}`)
     const json = await response.json()
-    if (!response.ok) throw new Error(json.error || `Failed to fetch connections: ${response.status}`)
+    if (!response.ok) {
+      if (classifyAuthFailure(response.status, json, 'connections')?.kind === 'session') recoverPortalSession()
+      throw new Error(describeFailureMessage(response.status, json, 'connections'))
+    }
     const items = Array.isArray(json?.value) ? json.value : []
     const sorted = [...items].sort((a, b) => {
       const aName = a?.properties?.displayName || a?.name || ''
@@ -790,9 +793,9 @@ export async function loadPowerPagesModal(
     const json = await response.json()
     
     if (!response.ok) {
-      if (response.status === 401 || json.requiresAuth) {
+      if (classifyAuthFailure(response.status, json, 'Power Pages sites')?.kind === 'session') {
         setPowerPagesModal({ open: false, items: [], title: 'Power Pages Sites', loading: false, error: null, environmentId })
-        window.location.href = '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
+        recoverPortalSession()
         return
       }
       setPowerPagesModal({ 
@@ -800,7 +803,7 @@ export async function loadPowerPagesModal(
         items: [], 
         title: 'Power Pages Sites', 
         loading: false, 
-        error: json.error || 'Failed to fetch Power Pages sites', 
+        error: describeFailureMessage(response.status, json, 'Power Pages sites'), 
         environmentId 
       })
       return

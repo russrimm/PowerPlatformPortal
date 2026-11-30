@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { getClientCsrfToken } from '@/lib/clientCsrf'
+import { classifyAuthFailure, recoverPortalSession } from '@/lib/clientAuthRecovery'
 
 const DOCS_URL = 'https://learn.microsoft.com/microsoft-copilot-studio/external-security-provider'
 
@@ -61,15 +62,15 @@ export function ThreatDetectionSection({ environmentId }: { environmentId: strin
 
       try {
         const res = await fetch(apiUrl, { method: 'GET', credentials: 'include' })
-        if (res.status === 401) {
-          window.location.href =
-            '/api/auth/signin?callbackUrl=' +
-            encodeURIComponent(window.location.pathname + window.location.search)
-          return
-        }
-
         const json = (await res.json().catch(() => ({}))) as ThreatDetectionSettings & ErrorBody
-        if (!res.ok) throw new Error(messageFrom(json, 'Failed to load threat detection settings'))
+        if (!res.ok) {
+          const authFailure = classifyAuthFailure(res.status, json, 'threat detection settings')
+          if (authFailure?.kind === 'session') {
+            recoverPortalSession()
+            return
+          }
+          throw new Error(authFailure?.message ?? messageFrom(json, 'Failed to load threat detection settings'))
+        }
         if (!alive) return
 
         applySettings(json)
@@ -127,15 +128,15 @@ export function ThreatDetectionSection({ environmentId }: { environmentId: strin
         ),
       })
 
-      if (res.status === 401) {
-        window.location.href =
-          '/api/auth/signin?callbackUrl=' +
-          encodeURIComponent(window.location.pathname + window.location.search)
-        return
-      }
-
       const json = (await res.json().catch(() => ({}))) as ThreatDetectionSettings & ErrorBody
-      if (!res.ok) throw new Error(messageFrom(json, 'Failed to save threat detection settings'))
+      if (!res.ok) {
+        const authFailure = classifyAuthFailure(res.status, json, 'threat detection settings')
+        if (authFailure?.kind === 'session') {
+          recoverPortalSession()
+          return
+        }
+        throw new Error(authFailure?.message ?? messageFrom(json, 'Failed to save threat detection settings'))
+      }
 
       applySettings(json)
       setSuccess(

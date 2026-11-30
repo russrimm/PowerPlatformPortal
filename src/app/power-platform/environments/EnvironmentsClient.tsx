@@ -575,7 +575,7 @@ function PowerPlatformEnvironmentsContent({ initialEnvironments }: EnvironmentsC
       if (!response.ok) {
         // Check if this is a session/token error that requires sign-out
         if (data.action === 'signout' && response.status === 401) {
-          const errorMessage = responseMessage || 'Session expired. Click to sign out and sign in again.'
+          const errorMessage = responseMessage || 'Session expired. Sign in again to retry.'
           setGrantSpnOps(prev => ({
             ...prev,
             [envId]: { loading: false, error: errorMessage, success: null, requiresSignout: true }

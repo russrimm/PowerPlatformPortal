@@ -247,18 +247,19 @@ interface QuarantineStatusCellProps {
   onQuarantineAction: (botId: string, quarantine: boolean) => Promise<void>
 }
 
-function QuarantineStatusCell({
+export function QuarantineStatusCell({
   botId,
   quarantineStatuses,
   quarantineActionLoading,
   onQuarantineAction,
 }: QuarantineStatusCellProps) {
   const qStatus = botId ? quarantineStatuses[botId] : undefined
+  const known = Boolean(qStatus) && !qStatus?.loading && !qStatus?.unknown
 
   return (
     <div
       className={`rounded-lg p-2 transition-colors ${
-        botId && qStatus && !qStatus.loading
+        botId && qStatus && known
           ? qStatus.isQuarantined
             ? 'bg-(--portal-standard-danger-bg) border-2 border-(--portal-standard-danger-text)'
             : 'bg-(--portal-standard-success-bg) border-2 border-(--portal-standard-success-text)'
@@ -271,6 +272,16 @@ function QuarantineStatusCell({
       <div className="flex flex-col items-center gap-2">
         {botId && qStatus?.loading ? (
           <span className="text-xs text-(--portal-standard-muted)">Loading...</span>
+        ) : botId && qStatus && !known ? (
+          <>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-(--portal-standard-border)/50 text-(--portal-standard-text)">
+              <span className="inline-block w-2 h-2 rounded-full bg-gray-400 dark:bg-gray-500" />
+              Unknown
+            </span>
+            <span className="text-[11px] text-(--portal-standard-muted) text-center">
+              Could not read the current quarantine state
+            </span>
+          </>
         ) : botId && qStatus ? (
           <>
             <span

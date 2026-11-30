@@ -4,6 +4,7 @@
  */
 
 import { isDevelopment } from '../constants'
+import { classifyAuthFailure, recoverPortalSession } from '@/lib/clientAuthRecovery'
 
 let powerPlatformAuthUnavailable = false
 
@@ -74,8 +75,10 @@ export async function fetchJson(url: string, retryCount = 0): Promise<any> {
     throw new Error(`Non-JSON response (${res.status}): ${text.slice(0, 200)}`)
   }
   if (!res.ok) {
-    // Check for 401 Unauthorized - attempt token refresh first
-    if ((res.status === 401 || data?.requiresAuth) && retryCount === 0) {
+    const authFailure = classifyAuthFailure(res.status, data, 'this request')
+    // A 401 that carries a consent or interaction flag is not a portal session
+    // expiry, so it never triggers a refresh or sign-in.
+    if (authFailure?.kind === 'session' && retryCount === 0) {
       const refreshed = await attemptTokenRefresh()
       
       if (refreshed) {
@@ -83,13 +86,11 @@ export async function fetchJson(url: string, retryCount = 0): Promise<any> {
         return fetchJson(url, retryCount + 1)
       }
       
-      // Refresh failed, redirect to sign in
-      if (typeof window !== 'undefined') {
-        window.location.href = '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
-      }
+      // Refresh failed: the shared recovery signs in again and returns to this page
+      if (typeof window !== 'undefined') recoverPortalSession()
       throw new Error('Authentication required')
     }
-    const msg = data?.error || data?.message || `HTTP ${res.status}`
+    const msg = authFailure?.message || data?.error || data?.message || `HTTP ${res.status}`
     throw new Error(msg)
   }
   return data

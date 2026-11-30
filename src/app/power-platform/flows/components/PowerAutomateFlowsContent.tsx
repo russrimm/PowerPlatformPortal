@@ -7,6 +7,7 @@ import { useSearchParams } from 'next/navigation'
 import { signIn, useSession } from 'next-auth/react'
 import { BoltIcon } from '@heroicons/react/24/outline'
 import { useApiData } from '@/lib/apiClient'
+import { classifyAuthFailure, recoverPortalSession } from '@/lib/clientAuthRecovery'
 import PageHeader from '@/app/components/PageHeader'
 import EnvironmentSelector from './EnvironmentSelector'
 import FlowAuthState from './FlowAuthState'
@@ -54,10 +55,14 @@ export default function PowerAutomateFlowsContent() {
   const filteredFlows = useMemo(() => searchLower ? (flows as Flow[]).filter(flow => String(flow.properties?.displayName || flow.name || '').toLowerCase().includes(searchLower) || (flow.description && String(flow.description).toLowerCase().includes(searchLower))) : (flows as Flow[]), [flows, searchLower])
   const filteredDesktopFlows = useMemo(() => searchLower ? (flows as DesktopFlowListItem[]).filter(flow => (flow.name || '').toLowerCase().includes(searchLower)) : (flows as DesktopFlowListItem[]), [flows, searchLower])
 
-  const environmentsErrorMessage = environmentsError ? (environmentsError.status === 401 ? 'Authentication required. Redirecting to sign in...' : environmentsError.message || 'Failed to load environments') : (status === 'unauthenticated' ? 'You must be signed in to view flows.' : null)
-  const flowsErrorMessage = flowsError ? (flowsError.status === 401 ? 'Authentication failed. Redirecting to sign in...' : flowsError.details || flowsError.message || 'Failed to load flows') : null
+  const environmentsAuth = environmentsError ? classifyAuthFailure(environmentsError.status, environmentsError, 'environments') : null
+  const flowsAuth = flowsError ? classifyAuthFailure(flowsError.status, flowsError, 'flows') : null
+  const flowsSessionExpired = flowsAuth?.kind === 'session'
+  const environmentsErrorMessage = environmentsError ? (environmentsAuth?.kind === 'session' ? 'Your sign-in has expired. Signing you in again...' : environmentsAuth?.message || environmentsError.message || 'Failed to load environments') : (status === 'unauthenticated' ? 'You must be signed in to view flows.' : null)
+  const flowsErrorMessage = flowsError ? (flowsSessionExpired ? 'Your sign-in has expired. Signing you in again...' : flowsAuth?.message || flowsError.details || flowsError.message || 'Failed to load flows') : null
 
-  useEffect(() => { if (flowsError?.status === 401) window.location.href = '/api/auth/signout?callbackUrl=' + encodeURIComponent(window.location.pathname) }, [flowsError])
+  // The shared fetcher normally starts this already; the call is a no-op when it has.
+  useEffect(() => { if (flowsSessionExpired) recoverPortalSession() }, [flowsSessionExpired])
   useEffect(() => {
     if (environmentIdFromUrl && environments.length > 0 && !selectedEnvironment) {
       const exists = environments.some(env => env.name.split('/').pop() === environmentIdFromUrl)

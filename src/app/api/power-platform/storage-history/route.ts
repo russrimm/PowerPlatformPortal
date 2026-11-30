@@ -1,33 +1,44 @@
 import type { NextRequest } from 'next/server'
 /**
  * Storage History API
- * 
+ *
  * Tracks historical storage consumption data for Power Platform environments.
- * 
+ *
+ * History is kept per signed-in tenant. The file lives in a directory named for the
+ * tenant that `authorizeTenant` verified, so one tenant never reads or overwrites
+ * another tenant's snapshots. A history file written before tenant scoping existed
+ * cannot be attributed to a tenant and is not read.
+ *
  * IMPORTANT: In hosted environments, filesystem storage may be ephemeral.
  * The /tmp directory is ephemeral and cleared between deployments/cold starts.
- * For persistent storage, consider using:
+ * Set PORTAL_STORAGE_HISTORY_DIR to a persistent, private directory to keep history.
+ * For shared or multi-instance hosting, consider using:
  * - Azure Cache for Redis
  * - External database (PostgreSQL, MongoDB, etc.)
  * - External storage (Azure Blob, S3, etc.)
- * 
- * Current implementation stores data in /tmp (hosted) or ./tmp (local dev).
  */
 
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 import { verifyAuth, UNAUTHORIZED_RESPONSE, requirePermission } from '@/lib/api-auth'
+import { TenantAccessError, authorizeTenant } from '@/lib/dal/authorized-tenant'
 import { logSensitiveActionSuccess, logSensitiveActionFailure } from '@/lib/securityAudit'
 import { toClientErrorResponse } from '@/lib/api-errors'
 import { invalidBodyResponse } from '@/lib/invalidBodyResponse'
 import { StorageHistoryBodySchema } from '@/lib/schemas/power-platform-writes'
 
-const enableApiLogging = process.env.ENABLE_API_LOGGING === 'true';
+const MAX_DAYS = 365
+const DEFAULT_DAYS = 30
+const MAX_ENTRIES_PER_ENVIRONMENT = 90
+// Environment IDs become object keys; these would address built-in members instead.
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 // Persist outside the workspace to avoid dev file-watch refresh loops.
-const STORAGE_DIR = process.env.PORTAL_STORAGE_HISTORY_DIR || path.join(os.tmpdir(), 'portalofportals')
-const STORAGE_FILE = path.join(STORAGE_DIR, 'storage-history.json')
+function storageFileFor(tenantId: string): string {
+  const root = process.env.PORTAL_STORAGE_HISTORY_DIR || path.join(os.tmpdir(), 'power-platform-portal')
+  return path.join(root, tenantId.toLowerCase(), 'storage-history.json')
+}
 
 interface StorageEntry {
   date: string
@@ -41,84 +52,133 @@ interface StorageHistory {
   environments: Record<string, StorageEntry[]>
 }
 
-// Ensure tmp directory exists
-async function ensureDir() {
-  try {
-    await fs.mkdir(path.dirname(STORAGE_FILE), { recursive: true })
-  } catch (err) {
-    // Silently handle - /tmp exists in hosted environments, and we create it locally
-    if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') {
-      // console.error('[Storage API] Failed to create directory:', err)
-    }
-  }
+interface StorageSnapshot {
+  envId: string
+  envName?: string
+  database?: number | null
+  log?: number | null
+  file?: number | null
 }
 
 // Load existing storage history from file
-async function loadHistory(): Promise<StorageHistory> {
+async function loadHistory(file: string): Promise<StorageHistory> {
   try {
-    const content = await fs.readFile(STORAGE_FILE, 'utf8')
-    return JSON.parse(content) as StorageHistory
+    const parsed = JSON.parse(await fs.readFile(file, 'utf8')) as Partial<StorageHistory> | null
+    const environments = parsed && typeof parsed.environments === 'object' && parsed.environments ? parsed.environments : {}
+    return {
+      environments: Object.fromEntries(
+        Object.entries(environments).filter(([id, entries]) => !UNSAFE_KEYS.has(id) && Array.isArray(entries)),
+      ),
+    }
   } catch {
     // File doesn't exist or is invalid - return empty structure
     return { environments: {} }
   }
 }
 
-// Save storage history to file
-async function saveHistory(data: StorageHistory) {
-  await ensureDir()
-  const dataStr = JSON.stringify(data, null, 2)
-  if (enableApiLogging) {
-    // console.log('[Storage API] Saving to:', STORAGE_FILE)
-  }
-  await fs.writeFile(STORAGE_FILE, dataStr, 'utf8')
-  if (enableApiLogging) {
-    // console.log('[Storage API] File saved successfully')
-  }
+// Save storage history to file; the rename keeps a crash from leaving a truncated file.
+async function saveHistory(file: string, data: StorageHistory) {
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  const staging = `${file}.${process.pid}.tmp`
+  await fs.writeFile(staging, JSON.stringify(data, null, 2), 'utf8')
+  await fs.rename(staging, file)
 }
 
-// GET: Retrieve storage history for one or all environments
+// Serializes read-modify-write cycles in this process so concurrent snapshots are not lost.
+let writeQueue: Promise<unknown> = Promise.resolve()
+function serialized<T>(task: () => Promise<T>): Promise<T> {
+  const run = writeQueue.then(task, task)
+  writeQueue = run.catch(() => undefined)
+  return run
+}
+
+// Records today's snapshots and returns how many environments gained a new day.
+function applySnapshots(history: StorageHistory, snapshots: StorageSnapshot[], today: string): number {
+  let addedCount = 0
+
+  for (const { envId, envName, database, log, file } of snapshots) {
+    if (!envId || UNSAFE_KEYS.has(envId)) continue
+
+    const entries = Object.hasOwn(history.environments, envId) ? history.environments[envId] : []
+    const newEntry: StorageEntry = {
+      date: today,
+      envName: envName || 'Unknown',
+      database: database ?? null,
+      log: log ?? null,
+      file: file ?? null,
+    }
+
+    const existingIndex = entries.findIndex(entry => entry.date === today)
+    if (existingIndex >= 0) {
+      entries[existingIndex] = newEntry
+    } else {
+      entries.push(newEntry)
+      addedCount++
+    }
+
+    // Keep only the most recent days per environment to prevent file bloat
+    entries.sort((a, b) => b.date.localeCompare(a.date))
+    history.environments[envId] = entries.slice(0, MAX_ENTRIES_PER_ENVIRONMENT)
+  }
+
+  return addedCount
+}
+
+function tenantFailure(error: unknown): Response | null {
+  if (!(error instanceof TenantAccessError)) return null
+  return new Response(
+    JSON.stringify({ error: error.status === 401 ? 'Unauthorized' : 'You do not have access to this tenant.' }),
+    { status: error.status, headers: { 'Content-Type': 'application/json' } },
+  )
+}
+
+function parseDays(raw: string | null): number {
+  const days = Number.parseInt(raw || '', 10)
+  return Number.isFinite(days) ? Math.min(Math.max(days, 1), MAX_DAYS) : DEFAULT_DAYS
+}
+
+// GET: Retrieve this tenant's storage history for one or all environments
 export async function GET(req: NextRequest) {
   // Verify authentication
   const session = await verifyAuth()
   if (!session) return UNAUTHORIZED_RESPONSE()
 
   try {
+    const { tenantId } = await authorizeTenant('portal.read')
     const { searchParams } = new URL(req.url)
     const envId = searchParams.get('envId')
-    const days = parseInt(searchParams.get('days') || '30', 10)
+    const days = parseDays(searchParams.get('days'))
 
-    const history = await loadHistory()
+    const history = await loadHistory(storageFileFor(tenantId))
+
+    // Filter to requested days
+    const cutoffDate = new Date()
+    cutoffDate.setDate(cutoffDate.getDate() - days)
+    const inWindow = (entries: StorageEntry[]) => entries.filter(entry => new Date(entry.date) >= cutoffDate)
 
     if (envId) {
       // Return history for specific environment
-      const envHistory = history.environments[envId] || []
-      
-      // Filter to requested days
-      const cutoffDate = new Date()
-      cutoffDate.setDate(cutoffDate.getDate() - days)
-      const filtered = envHistory.filter(entry => new Date(entry.date) >= cutoffDate)
-      
-      return new Response(JSON.stringify({ envId, data: filtered }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' }
-      })
-    } else {
-      // Return history for all environments (filtered by days)
-      const cutoffDate = new Date()
-      cutoffDate.setDate(cutoffDate.getDate() - days)
-      
-      const filtered: Record<string, StorageEntry[]> = {}
-      for (const [id, entries] of Object.entries(history.environments)) {
-        filtered[id] = entries.filter(entry => new Date(entry.date) >= cutoffDate)
-      }
-      
-      return new Response(JSON.stringify({ environments: filtered }), {
+      const envHistory = Object.hasOwn(history.environments, envId) ? history.environments[envId] : []
+
+      return new Response(JSON.stringify({ envId, data: inWindow(envHistory) }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' }
       })
     }
+
+    // Return history for all environments (filtered by days)
+    const filtered: Record<string, StorageEntry[]> = {}
+    for (const [id, entries] of Object.entries(history.environments)) {
+      filtered[id] = inWindow(entries)
+    }
+
+    return new Response(JSON.stringify({ environments: filtered }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    })
   } catch (err) {
+    const denied = tenantFailure(err)
+    if (denied) return denied
     console.error('Error retrieving storage history:', err)
     return toClientErrorResponse(err, { fallback: "Request failed", status: 500 })
   }
@@ -143,77 +203,33 @@ export async function POST(req: NextRequest) {
   try {
     const parsedBody = StorageHistoryBodySchema.safeParse(await req.json().catch(() => null))
     if (!parsedBody.success) return invalidBodyResponse(parsedBody.error)
-    if (enableApiLogging) {
-      // console.log('[Storage API] Received POST request with body:', JSON.stringify(parsedBody.data, null, 2))
-    }
     const { snapshots } = parsedBody.data
-    if (enableApiLogging) {
-      // console.log('[Storage API] Processing', snapshots.length, 'snapshots')
-    }
 
-    const history = await loadHistory()
+    const { tenantId } = await authorizeTenant('portal.write')
+    const storageFile = storageFileFor(tenantId)
     const today = new Date().toISOString().split('T')[0] // YYYY-MM-DD
 
-    let addedCount = 0
-
-    for (const snapshot of snapshots) {
-      const { envId, envName, database, log, file } = snapshot
-      
-      if (!envId) continue
-
-      // Initialize array for this environment if needed
-      if (!history.environments[envId]) {
-        history.environments[envId] = []
+    const { addedCount, saveError } = await serialized(async () => {
+      const history = await loadHistory(storageFile)
+      const added = applySnapshots(history, snapshots, today)
+      try {
+        await saveHistory(storageFile, history)
+        return { addedCount: added, saveError: null }
+      } catch (error) {
+        return { addedCount: added, saveError: error }
       }
+    })
 
-      // Check if we already have an entry for today
-      const existingIndex = history.environments[envId].findIndex(
-        entry => entry.date === today
-      )
-
-      const newEntry: StorageEntry = {
-        date: today,
-        envName: envName || 'Unknown',
-        database: database ?? null,
-        log: log ?? null,
-        file: file ?? null
-      }
-
-      if (existingIndex >= 0) {
-        // Update existing entry for today
-        history.environments[envId][existingIndex] = newEntry
-      } else {
-        // Add new entry
-        history.environments[envId].push(newEntry)
-        addedCount++
-      }
-
-      // Keep only last 90 days of data per environment to prevent file bloat
-      history.environments[envId].sort((a, b) => b.date.localeCompare(a.date))
-      if (history.environments[envId].length > 90) {
-        history.environments[envId] = history.environments[envId].slice(0, 90)
-      }
-    }
-
-    // Attempt to save history (will succeed on /tmp in hosted environments, but data is ephemeral)
-    try {
-      await saveHistory(history);
-      if (enableApiLogging) {
-        // console.log('[Storage API] Successfully saved history to file')
-      }
-    } catch (saveErr) {
-      // If we can't save (e.g., read-only filesystem), log but don't fail the request
-      // This allows the API to still return success even if persistence fails
-      // console.warn('[Storage API] Could not persist history file (non-fatal):', saveErr.message)
-      // Partial success: the request returns 200 but nothing was durably written, so
-      // this must be audited as a failure rather than swallowed behind the 200.
+    if (saveError) {
+      // If we can't save (e.g., read-only filesystem), don't fail the request, but
+      // audit it as a failure: the request returns 200 although nothing was durably written.
       await logSensitiveActionFailure({
         ...auditBase,
-        error: saveErr,
+        error: saveError,
         details: { snapshotCount: snapshots.length, addedCount, persisted: false },
       })
-      return new Response(JSON.stringify({ 
-        success: true, 
+      return new Response(JSON.stringify({
+        success: true,
         message: `Logged ${snapshots.length} snapshot(s), ${addedCount} new entries added (persistence unavailable in this environment)`,
         warning: 'History data is not persisted and will be lost on restart'
       }), {
@@ -226,16 +242,16 @@ export async function POST(req: NextRequest) {
       ...auditBase,
       details: { snapshotCount: snapshots.length, addedCount, persisted: true },
     })
-    return new Response(JSON.stringify({ 
-      success: true, 
-      message: `Logged ${snapshots.length} snapshot(s), ${addedCount} new entries added` 
+    return new Response(JSON.stringify({
+      success: true,
+      message: `Logged ${snapshots.length} snapshot(s), ${addedCount} new entries added`
     }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' }
     })
   } catch (err) {
-    // console.error('[Storage API] Error logging storage history:', err)
-    // console.error('[Storage API] Error stack:', err.stack)
+    const tenantDenied = tenantFailure(err)
+    if (tenantDenied) return tenantDenied
     await logSensitiveActionFailure({ ...auditBase, error: err })
     return toClientErrorResponse(err, { fallback: "Request failed", status: 500 })
   }

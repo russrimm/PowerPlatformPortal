@@ -9,6 +9,7 @@ import { useConfirm } from '@/components/ui/use-confirm';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import DateTime from '@/app/components/DateTime';
+import { recoverPortalSession } from '@/lib/clientAuthRecovery';
 
 function getCsrfToken(): string | null {
   if (typeof document === 'undefined') return null;
@@ -680,12 +681,13 @@ export default function AppsModal({
               <div className="mb-1">{error}</div>
               {requiresAuth ? (
                 <div className="mt-3">
-                  <a
-                    href="/api/auth/signin"
+                  <button
+                    type="button"
+                    onClick={recoverPortalSession}
                     className="inline-block px-4 py-2 bg-(--portal-standard-action) hover:bg-(--portal-standard-action-hover) text-white rounded text-sm font-medium"
                   >
                     Sign in to Microsoft
-                  </a>
+                  </button>
                   <div className="text-xs opacity-80 mt-2">You need to sign in with your Microsoft account to access Power Apps.</div>
                 </div>
               ) : (

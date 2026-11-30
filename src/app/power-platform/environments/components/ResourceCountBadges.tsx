@@ -1,5 +1,6 @@
 import { fetchWithAuth, isAuthenticationError } from '@/lib/fetchWithAuth'
 import { fetcher } from '@/lib/apiClient'
+import { classifyAuthFailure, describeFailureMessage, recoverPortalSession } from '@/lib/clientAuthRecovery'
 import { useEffect } from 'react'
 import type { AppsModalState, BotsModalState, FlowCounts, FlowsModalState } from '../hooks/useModalStates'
 
@@ -87,9 +88,9 @@ export default function ResourceCountBadges({
       const connectorsJson = await connectorsResponse.json()
       
       if (!flowsResponse.ok) {
-        if (flowsJson.requiresAuth) {
+        if (classifyAuthFailure(flowsResponse.status, flowsJson, 'flows')?.kind === 'session') {
           setFlowsModal({ open: false, items: [], title: 'Flows', loading: false, error: null, requiresAuth: false, environmentId: envId, connectors: [], users: {} })
-          window.location.href = '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
+          recoverPortalSession()
         } else if (flowsJson.isDisabledEnvironment) {
           setFlowsModal({ 
             open: true, items: [], title: 'Flows', loading: false, 
@@ -98,7 +99,7 @@ export default function ResourceCountBadges({
             isDisabledEnvironment: true, requiresAuth: false, environmentId: envId, connectors: [], users: {} 
           })
         } else {
-          setFlowsModal({ open: true, items: [], title: 'Flows', loading: false, error: flowsJson.error || 'Failed to fetch flows', requiresAuth: false, environmentId: envId, connectors: [], users: {} })
+          setFlowsModal({ open: true, items: [], title: 'Flows', loading: false, error: describeFailureMessage(flowsResponse.status, flowsJson, 'flows'), requiresAuth: false, environmentId: envId, connectors: [], users: {} })
         }
         return
       }
@@ -128,9 +129,9 @@ export default function ResourceCountBadges({
       const connectorsJson = await connectorsResponse.json()
       
       if (!flowsResponse.ok) {
-        if (flowsJson.requiresAuth) {
+        if (classifyAuthFailure(flowsResponse.status, flowsJson, 'flows')?.kind === 'session') {
           setFlowsModal({ open: false, items: [], title: 'Flows (Legacy)', loading: false, error: null, requiresAuth: false, environmentId: envId, connectors: [], users: {} })
-          window.location.href = '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
+          recoverPortalSession()
         } else if (flowsJson.isDisabledEnvironment) {
           setFlowsModal({ 
             open: true, items: [], title: 'Flows (Legacy)', loading: false, 
@@ -139,7 +140,7 @@ export default function ResourceCountBadges({
             isDisabledEnvironment: true, requiresAuth: false, environmentId: envId, connectors: [], users: {} 
           })
         } else {
-          setFlowsModal({ open: true, items: [], title: 'Flows (Legacy)', loading: false, error: flowsJson.error || 'Failed to fetch flows', requiresAuth: false, environmentId: envId, connectors: [], users: {} })
+          setFlowsModal({ open: true, items: [], title: 'Flows (Legacy)', loading: false, error: describeFailureMessage(flowsResponse.status, flowsJson, 'flows'), requiresAuth: false, environmentId: envId, connectors: [], users: {} })
         }
         return
       }
@@ -163,11 +164,11 @@ export default function ResourceCountBadges({
       const appsResponse = await fetchWithAuth(`/api/power-platform/apps?environmentId=${encodeURIComponent(envId)}`)
       const appsJson = await appsResponse.json()
       if (!appsResponse.ok) {
-        if (appsJson.requiresAuth) {
+        if (classifyAuthFailure(appsResponse.status, appsJson, 'apps')?.kind === 'session') {
           setAppsModal({ open: false, items: [], title: 'Power Apps', loading: false, error: null, requiresAuth: false, environmentId: envId, users: {} })
-          window.location.href = '/api/auth/signin?callbackUrl=' + encodeURIComponent(window.location.pathname + window.location.search)
+          recoverPortalSession()
         } else {
-          setAppsModal({ open: true, items: [], title: 'Power Apps', loading: false, error: appsJson.error || 'Failed to fetch apps', requiresAuth: false, environmentId: envId, users: {} })
+          setAppsModal({ open: true, items: [], title: 'Power Apps', loading: false, error: describeFailureMessage(appsResponse.status, appsJson, 'apps'), requiresAuth: false, environmentId: envId, users: {} })
         }
         return
       }

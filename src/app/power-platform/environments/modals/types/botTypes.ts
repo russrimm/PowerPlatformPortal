@@ -120,6 +120,10 @@ export type ConversationPoint = {
 export type QuarantineStatus = {
   isQuarantined: boolean
   loading: boolean
+  // The current state could not be read (a failed request, a missing consent, or
+  // an agent Copilot Studio does not track). Showing "Active" in that case would
+  // assert a posture the portal has not confirmed, so the UI shows "Unknown".
+  unknown?: boolean
 }
 
 // Source: https://learn.microsoft.com/en-us/rest/api/power-platform/copilotstudio/bots/set-connector-consent-bypass

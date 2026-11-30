@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import { formatResourceType } from '@/lib/utils'
+import { recoverPortalSession } from '@/lib/clientAuthRecovery'
 import { EnvironmentTypeCard } from '../components/EnvironmentTypeCard'
 import { PIE_COLORS } from '../constants'
 import overviewStyles from '../environmentOverview.module.css'
@@ -287,12 +288,13 @@ export default function EnvironmentSummaryTab({
                             <div className="text-xs shrink-0">
                               <div className="flex flex-col gap-1 items-end">
                                 <span className="text-(--portal-standard-warning-text)">{grantOp.error}</span>
-                                <a 
-                                  href="/api/auth/signout"
+                                <button
+                                  type="button"
+                                  onClick={recoverPortalSession}
                                   className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-xs font-medium"
                                 >
-                                  Sign Out & Retry
-                                </a>
+                                  Sign in again
+                                </button>
                               </div>
                             </div>
                           </div>
