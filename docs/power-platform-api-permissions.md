@@ -60,7 +60,7 @@ Microsoft's service and the signed-in user's roles remain the final authority.
 | Audit reports | Microsoft Graph | Audit-query permissions for the particular Graph operation, appropriate audit roles, licensing, and retention; `AuditLog.Read.All` alone does not authorize every audit-query API |
 | Environment discovery, Power Apps management, legacy BAP | PowerApps Service, application ID `475226c6-020e-4fb2-8a90-7a972cbfc1d4`; `https://service.powerapps.com/.default` | Delegated `user_impersonation` and the user's environment/Power Platform roles |
 | Modern inventory, governance, licensing, Copilot Studio | Power Platform API, application ID `8578e004-a5c6-46e7-913e-12f58912df43`; `https://api.powerplatform.com/.default` | Granular scopes for the API namespace/operation, not `user_impersonation`; see below |
-| Power Automate flows | Microsoft Flow Service, `https://service.flow.microsoft.com/.default` | Delegated permissions exposed for the chosen flow operation and provider roles |
+| Power Automate flows | Microsoft Flow Service, application ID `7df0a125-d3be-4c96-aa54-591f83ff541c`; `https://service.flow.microsoft.com//.default` | Delegated `Flows.Read.All` to list and inspect flows and connectors; add `Flows.Manage.All` only to delete or share flows; see [Microsoft Flow Service consent](#microsoft-flow-service-consent) |
 | Dataverse tables, solutions, transcripts, security and ALM | Selected organization's root Dataverse URL with `/.default` | Delegated `user_impersonation`; the signed-in user's Dataverse table/security roles and solution privileges |
 | Subscriptions, billing, cost and ARM-backed reports | `https://management.azure.com/.default` | Azure Service Management delegated `user_impersonation` and appropriate subscription/billing RBAC |
 | Copilot Studio Application Insights queries | Azure Monitor Logs, `https://api.loganalytics.io/.default` | API's delegated data-read access and readable component/workspace resources; partial-access results are not complete evidence |
@@ -70,6 +70,43 @@ Microsoft's service and the signed-in user's roles remain the final authority.
 Match API application IDs when similar display names appear in Entra.
 `api.bap.microsoft.com` is a service endpoint, not a separate custom-client
 consent target: this app uses a PowerApps Service token there.
+
+### Microsoft Flow Service consent
+
+The Flows pages call `api.flow.microsoft.com` with a Microsoft Flow Service
+token. Microsoft's [flow widget guidance](https://learn.microsoft.com/power-automate/developer/embed-flow-dev#configure-your-client-application)
+describes the delegated permissions as read flows, manage flows, read
+activities, and read or manage approvals. Microsoft does not publish a
+per-endpoint scope table for this API and does not support it for general use,
+so the mapping below is the least privilege the portal asks an administrator
+to grant, not a Microsoft guarantee.
+
+| Portal operation | Delegated permission |
+| --- | --- |
+| List flows, inspect a flow definition, list connectors, list run-only users | `Flows.Read.All` |
+| Delete a flow, share a flow (change owners) | `Flows.Manage.All` |
+
+The portal shows "Admin consent required for the Microsoft Flow Service API"
+when Entra rejects the token request with `AADSTS65001` (consent not granted).
+Consent is evaluated in the organization the user signed in to, which is not
+necessarily the one that owns the app registration. To fix it:
+
+1. In the registration's home organization, confirm the permission is listed:
+   **App registrations** > the portal > **API permissions** > **Add a
+   permission** > **APIs my organization uses** > **Microsoft Flow Service** >
+   **Delegated permissions**. The API appears in that picker only after at
+   least one user in the organization has signed in to Power Automate.
+2. In each organization where users sign in, an administrator grants consent
+   under **Enterprise applications** > the portal > **Permissions** >
+   **Grant admin consent**. That button approves everything the registration
+   lists, so review the list first. To approve only the Flow permissions above,
+   create the tenant-wide delegated grant for Microsoft Flow Service through
+   Microsoft Graph (`oauth2PermissionGrants`) instead.
+
+The double slash in `https://service.flow.microsoft.com//.default` is
+intentional: the API's identifier URI is `https://service.flow.microsoft.com/`
+and Microsoft requires the audience to match exactly, trailing slash included.
+It does not cause consent errors.
 
 The portal does not use a privileged Dataverse application user as a fallback
 when a user's delegated read/write is denied. Configuring `DATAVERSE_*` does not

@@ -116,18 +116,30 @@ function isConsentError(message: string | null | undefined): boolean {
  *
  * `message` carries the raw AADSTS chain for operators and is never sent to the
  * browser. `clientDetail` is the short, safe version `toClientError` surfaces
- * as `details`.
+ * as `details`. Keep it under 300 characters: `describeClientApiError` drops
+ * longer details and shows a generic message instead.
+ *
+ * `permissions` optionally names the delegated permissions an admin must grant,
+ * so the message says what to approve instead of only which API is blocked.
+ * Consent is evaluated in the organization the user signed in to, which can
+ * differ from the one that owns the app registration, so the steps point at the
+ * enterprise application rather than the registration.
  */
 function consentRequiredError(
   resourceName: string,
   appId: string,
   errors: string[],
   scopes: string[],
+  permissions?: string,
 ): DelegatedAuthRequiredError {
-  const clientDetail =
-    `Admin consent required for the ${resourceName} API. ` +
-    `An Entra administrator must grant this app registration the delegated ` +
-    `permissions for application ${appId}.`;
+  const clientDetail = permissions
+    ? `Admin consent required for the ${resourceName} API. ` +
+      `An administrator of your organization must grant this portal the delegated ` +
+      `permission ${permissions} in Entra admin center > Enterprise applications > ` +
+      `this portal > Permissions.`
+    : `Admin consent required for the ${resourceName} API. ` +
+      `An Entra administrator must grant this app registration the delegated ` +
+      `permissions for application ${appId}.`;
   const err = new DelegatedAuthRequiredError(
     'consent_required',
     `${clientDetail} Errors: ${errors.join('; ')}`,
@@ -157,6 +169,10 @@ function isConsentOrGrantError(message: string | null | undefined): boolean {
 const POWERAPPS_SERVICE_APP_ID = '475226c6-020e-4fb2-8a90-7a972cbfc1d4';
 const POWER_PLATFORM_API_APP_ID = '8578e004-a5c6-46e7-913e-12f58912df43';
 const POWER_AUTOMATE_APP_ID = '7df0a125-d3be-4c96-aa54-591f83ff541c';
+// Microsoft Flow Service delegated permissions: Flows.Read.All covers listing and
+// inspecting flows; Flows.Manage.All is only needed for delete and share.
+// Microsoft does not publish a per-endpoint scope table for api.flow.microsoft.com.
+const POWER_AUTOMATE_CONSENT_PERMISSIONS = 'Flows.Read.All (Flows.Manage.All to delete or share flows)';
 const PVA_APP_ID = '96ff4394-9197-43aa-b393-6a41652e21f8';
 const DATAVERSE_APP_ID = '00000007-0000-0000-c000-000000000000';
 
@@ -572,11 +588,12 @@ export async function getPowerAppsServiceDelegatedToken({ userAccessToken, userI
 export async function getPowerAutomateDelegatedToken({ userAccessToken, userIdToken, refreshToken }: DelegatedTokenArguments) {
   // Power Automate (Flow) API uses a different resource endpoint
   // Reference: https://learn.microsoft.com/en-us/rest/api/power-platform/powerautomate/flow-runs/list-flow-run
-  // Requires audience: https://service.flow.microsoft.com/ (with trailing slash for HTTP triggers)
+  // Requires audience: https://service.flow.microsoft.com/ (the audience must match exactly, trailing slash included)
   // Required claims for HTTP trigger authentication: aud, iss, tid, oid
   // Reference: https://learn.microsoft.com/en-us/power-automate/oauth-authentication#choose-the-claims-for-your-http-request
   
-  // Try with trailing slash first (required for HTTP trigger OAuth)
+  // The registered identifier URI already ends in a slash, so `<identifier>/.default`
+  // is intentionally a double slash. It is not the cause of consent errors.
   const scopes = ['https://service.flow.microsoft.com//.default'];
   const app = await getCca();
   const errors = [];
@@ -613,7 +630,7 @@ export async function getPowerAutomateDelegatedToken({ userAccessToken, userIdTo
             console.error('[Power Automate Token] Refresh token failed after signature error:', errorMessage(refreshErr));
             errors.push(`Refresh token (after signature error): ${errorMessage(refreshErr)}`);
             if (isConsentError(errorMessage(refreshErr))) {
-              throw consentRequiredError('Microsoft Flow Service', POWER_AUTOMATE_APP_ID, errors, scopes);
+              throw consentRequiredError('Microsoft Flow Service', POWER_AUTOMATE_APP_ID, errors, scopes, POWER_AUTOMATE_CONSENT_PERMISSIONS);
             }
             throw new Error(`Signature validation error and refresh token failed: ${errorMessage(refreshErr)}`);
           }
@@ -647,7 +664,7 @@ export async function getPowerAutomateDelegatedToken({ userAccessToken, userIdTo
       console.error('[Power Automate Token] Refresh token exchange failed:', errorMessage(err));
       errors.push(`Refresh token: ${errorMessage(err)}`);
       if (isConsentError(errorMessage(err))) {
-        throw consentRequiredError('Microsoft Flow Service', POWER_AUTOMATE_APP_ID, errors, scopes);
+        throw consentRequiredError('Microsoft Flow Service', POWER_AUTOMATE_APP_ID, errors, scopes, POWER_AUTOMATE_CONSENT_PERMISSIONS);
       }
     }
   }
