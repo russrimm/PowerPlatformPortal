@@ -142,13 +142,13 @@ export default function InventoryChartPanel<T = any>({
                           const row = payload[0]?.payload
                           const value = payload[0]?.value
                           return (
-                            <div className="bg-neutral-900/98 border border-neutral-700 rounded-xl p-4 shadow-2xl max-w-xs">
-                              <p className="text-sm font-semibold text-neutral-200 break-words mb-2">{row?.name}</p>
+                            <div className="bg-(--portal-chart-tooltip-bg) border border-(--portal-chart-tooltip-border) rounded-xl p-4 shadow-2xl max-w-xs">
+                              <p className="text-sm font-semibold text-(--portal-chart-tooltip-text) break-words mb-2">{row?.name}</p>
                               <div className="flex items-baseline gap-2">
                                 <p className="text-2xl font-bold text-(--portal-standard-info-text)">
                                   {Number(value || 0).toLocaleString()}
                                 </p>
-                                <p className="text-xs text-(--portal-standard-muted)">count</p>
+                                <p className="text-xs text-(--portal-chart-tooltip-label)">count</p>
                               </div>
                             </div>
                           )

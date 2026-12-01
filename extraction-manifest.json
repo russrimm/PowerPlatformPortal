@@ -68,7 +68,13 @@
     "src/app/power-platform/environments/services/modalLoaders.ts": "a1cc70b0ebd6febd8d8384e416f05b367a418ab89ea58d61ceb54de69d6e45d6",
     "src/app/power-platform/environments/tabs/EnvironmentSummaryTab.tsx": "345c769348629cad0f69412273a814f3554e4aa151fef7c98c636a3316b6cef0",
     "src/app/power-platform/flows/components/PowerAutomateFlowsContent.tsx": "2573faaf34c02a377b2cf93df53183eca7c530b1081c2f0a4a6248eb5bf9cf8b",
-    "src/app/power-platform/governance/cross-tenant-reports/page.tsx": "89a749d76107758f3108cc76e0bcf57f202ec6db1c5951fbbfc9b248efdf9edc"
+    "src/app/power-platform/governance/cross-tenant-reports/page.tsx": "89a749d76107758f3108cc76e0bcf57f202ec6db1c5951fbbfc9b248efdf9edc",
+    "src/app/power-platform/environments/components/EnvironmentCapacityDonut.tsx": "d3b910296c50e83a8c57ef61cd0b0f005be944dd6c9a5b0130f74777de56e58d",
+    "src/app/power-platform/environments/components/CapacityPieChart.tsx": "1f20a53ef2fefe254790c98914c074a20a2c51abacaf4ad4f396b25060c1e261",
+    "src/app/power-platform/environments/components/InventoryBarChart.tsx": "94a11fd09335e525f4a34f56a98f07f9ea8980c9e09634fa3d0338f79a2e971a",
+    "src/app/power-platform/environments/components/InventoryChartPanel.tsx": "0f427403727030df4a444867b425ff1c3e8c244371af1949f3a23839f871b960",
+    "src/app/power-platform/dataverse-storage/components/StorageHorizontalBars.tsx": "7bdd2772c33438cb28578a6e27e58fefa10db3c24ad071b281ecad4394e1f35a",
+    "src/app/power-platform/copilot-studio/[agentId]/components/AgentAnalyticsPanel.tsx": "c54c76a77a5a6455549fd64af8ca03056e50fb26114a3f917c35df31b328323d"
   },
   "pages": [
     "/power-platform/apps",
@@ -1007,7 +1013,7 @@
     "src/app/power-platform/user-access/page.tsx": "8d982eb709f3b4ba65d3baf5313675177ff632647db7865d2c2aaf95eb044100"
   },
   "themeHashes": {
-    "src/app/globals.css": "a043c10414dbb8b3216e0d2abdcc175479b4ded2eb52b8f3380135ea07caae02",
+    "src/app/globals.css": "1e6c0eb8ef5636f417cb2612de2ce8985a7261212f0431e60d7ca0ea436f4ca1",
     "src/app/components/ThemeProvider.tsx": "95a689b9864e1bfb367c2db5990267737518e02a59886c9ccf12f7c635b7ced4",
     "src/app/components/ThemeSelector.tsx": "ac101feddc7714cfa8e8c6bce14389b3a60dc0a567f94842bb99267874606fe2"
   }

@@ -1312,6 +1312,14 @@ a:focus-visible {
   color: var(--portal-chart-tooltip-label) !important;
 }
 
+/* Each series row is an <li> with its own inline color (the series color, or
+   #000 when Recharts has none, as for Pie slices), so the wrapper's color never
+   reaches it. Without this rule dark mode shows black text on the dark card
+   (1.2:1) and light mode shows pale series colors on white. */
+.recharts-default-tooltip .recharts-tooltip-item {
+  color: var(--portal-chart-tooltip-text) !important;
+}
+
 /* ---------------------------------------------------------------------------
    Data table tokens
    Shared by <DataTable>. Defined here so table chrome is themed in one place

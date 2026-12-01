@@ -22,6 +22,19 @@ interface EnvironmentCapacityDonutProps {
   formatBytes: (bytes: number) => string
 }
 
+// Recharts colors each series row inline (a dark default for Pie slices), so
+// item text must be set explicitly alongside the card and label colors.
+const TOOLTIP_STYLES = {
+  contentStyle: {
+    background: 'var(--portal-chart-tooltip-bg)',
+    border: '1px solid var(--portal-chart-tooltip-border)',
+    borderRadius: 10,
+    color: 'var(--portal-chart-tooltip-text)',
+  },
+  labelStyle: { color: 'var(--portal-chart-tooltip-label)' },
+  itemStyle: { color: 'var(--portal-chart-tooltip-text)' },
+}
+
 export function EnvironmentCapacityDonut({
   dbActualMB,
   fileActualMB,
@@ -201,13 +214,9 @@ export function EnvironmentCapacityDonut({
                     const ratedText = rated > 0 ? ` / ${formatBytes(rated * 1024 * 1024)}` : ''
                     return [`${used}${ratedText}`, 'Used']
                   }}
-                  contentStyle={{
-                    background: '#0a0a0a',
-                    border: '1px solid #2a2a2a',
-                    borderRadius: 10,
-                    color: '#f5f5f5',
-                  }}
-                  labelStyle={{ color: '#d4d4d4' }}
+                  // Paint the tooltip above the absolutely positioned center label.
+                  wrapperStyle={{ zIndex: 20 }}
+                  {...TOOLTIP_STYLES}
                 />
               </PieChart>
             </ResponsiveContainer>
@@ -300,13 +309,7 @@ export function EnvironmentCapacityDonut({
                       return [`${pct} (${used})`, 'Used']
                     }}
                     labelFormatter={(label) => `Date: ${label}`}
-                    contentStyle={{
-                      background: '#0a0a0a',
-                      border: '1px solid #2a2a2a',
-                      borderRadius: 10,
-                      color: '#f5f5f5',
-                    }}
-                    labelStyle={{ color: '#d4d4d4' }}
+                    {...TOOLTIP_STYLES}
                   />
                   <Line type="monotone" dataKey="usedPct" stroke="#22d3ee" strokeWidth={2} dot={false} />
                   <Line type="monotone" dataKey="trendPct" stroke="#60a5fa" strokeWidth={2} strokeDasharray="4 3" dot={false} />

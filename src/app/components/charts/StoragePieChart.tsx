@@ -70,6 +70,8 @@ export default function StoragePieChart({
               borderRadius: '4px',
               padding: '8px'
             }}
+            labelStyle={{ color: 'var(--portal-chart-tooltip-label)' }}
+            itemStyle={{ color: 'var(--portal-chart-tooltip-text)' }}
             formatter={tooltipFormatter || ((value, name) => [value, name])}
           />
           {children}

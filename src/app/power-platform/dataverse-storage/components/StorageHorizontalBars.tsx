@@ -48,21 +48,21 @@ function CustomTooltip({ active, payload }: CustomTooltipProps) {
   const row = payload[0]?.payload
   if (!row) return null
   return (
-    <div className="rounded-lg border border-white/10 bg-neutral-950/95 p-3 shadow-xl backdrop-blur-sm">
-      <div className="mb-1 text-sm font-medium text-neutral-100">{row.name}</div>
+    <div className="rounded-lg border border-(--portal-chart-tooltip-border) bg-(--portal-chart-tooltip-bg) p-3 shadow-xl">
+      <div className="mb-1 text-sm font-medium text-(--portal-chart-tooltip-text)">{row.name}</div>
       <div className="space-y-0.5 text-xs">
         <div className="flex items-center justify-between gap-6">
-          <span className="text-(--portal-standard-muted)">Actual</span>
-          <span className="font-medium text-neutral-100 tabular-nums">{formatBytes(row.actual)}</span>
+          <span className="text-(--portal-chart-tooltip-label)">Actual</span>
+          <span className="font-medium text-(--portal-chart-tooltip-text) tabular-nums">{formatBytes(row.actual)}</span>
         </div>
         <div className="flex items-center justify-between gap-6">
-          <span className="text-(--portal-standard-muted)">Rated</span>
-          <span className="font-medium text-neutral-100 tabular-nums">{formatBytes(row.rated)}</span>
+          <span className="text-(--portal-chart-tooltip-label)">Rated</span>
+          <span className="font-medium text-(--portal-chart-tooltip-text) tabular-nums">{formatBytes(row.rated)}</span>
         </div>
         {row.overage > 0 && (
           <div className="flex items-center justify-between gap-6">
             <span className="text-(--portal-standard-warning-text)">Overage</span>
-            <span className="font-medium text-orange-200 tabular-nums">{formatBytes(row.overage)}</span>
+            <span className="font-medium text-(--portal-standard-warning-text) tabular-nums">{formatBytes(row.overage)}</span>
           </div>
         )}
       </div>

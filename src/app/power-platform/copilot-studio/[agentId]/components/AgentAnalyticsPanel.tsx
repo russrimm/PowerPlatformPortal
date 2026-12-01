@@ -133,24 +133,24 @@ function MetricChartTooltip({ active, payload, label, explanation }: ChartToolti
   if (!active || !payload?.length) return null
 
   return (
-    <div className="max-w-xs rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-200 shadow-xl">
-      {label != null && <p className="mb-1 text-(--portal-standard-muted)">{label}</p>}
+    <div className="max-w-xs rounded-lg border border-(--portal-chart-tooltip-border) bg-(--portal-chart-tooltip-bg) px-3 py-2 text-xs text-(--portal-chart-tooltip-text) shadow-xl">
+      {label != null && <p className="mb-1 text-(--portal-chart-tooltip-label)">{label}</p>}
       <div className="space-y-1">
         {payload.map((item, index) => {
           const name = item.name ?? String(item.dataKey ?? 'Value')
           const key = `${name}-${index}`
           return (
             <p key={key} className="flex items-center justify-between gap-4 font-medium">
-              <span className="flex items-center gap-1.5 text-slate-300">
+              <span className="flex items-center gap-1.5 text-(--portal-chart-tooltip-label)">
                 <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color ?? '#94a3b8' }} />
                 {name}
               </span>
-              <span className="text-white">{formatTooltipValue(item.value)}</span>
+              <span className="text-(--portal-chart-tooltip-text)">{formatTooltipValue(item.value)}</span>
             </p>
           )
         })}
       </div>
-      <p className="mt-2 border-t border-slate-700/80 pt-2 leading-relaxed text-(--portal-standard-muted)">{explanation}</p>
+      <p className="mt-2 border-t border-(--portal-chart-tooltip-border) pt-2 leading-relaxed text-(--portal-chart-tooltip-label)">{explanation}</p>
     </div>
   )
 }

@@ -61,19 +61,22 @@ export function CapacityPieChart({ totalDatabase, totalLog, totalFile, formatByt
       const percentage = ((payload[0].value / totalCapacity) * 100).toFixed(1)
       const item = payload[0].payload
       return (
-        <div className="bg-neutral-900/98 backdrop-blur-sm border border-neutral-700 rounded-xl p-4 shadow-2xl min-w-[180px]">
+        <div className="bg-(--portal-chart-tooltip-bg) border border-(--portal-chart-tooltip-border) rounded-xl p-4 shadow-2xl min-w-[180px]">
           <div className="flex items-center gap-2.5 mb-2">
             <span className="text-2xl">{item.icon}</span>
             <div>
-              <p className="text-xs font-medium text-(--portal-standard-muted) uppercase tracking-wide">{payload[0].name}</p>
-              <p className="text-2xl font-bold leading-tight" style={{ color: item.color }}>
+              <p className="flex items-center gap-1.5 text-xs font-medium text-(--portal-chart-tooltip-label) uppercase tracking-wide">
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: item.color }} aria-hidden="true" />
+                {payload[0].name}
+              </p>
+              <p className="text-2xl font-bold leading-tight text-(--portal-chart-tooltip-text)">
                 {formatBytes(payload[0].value)}
               </p>
             </div>
           </div>
-          <div className="flex items-center justify-between pt-2 border-t border-neutral-800">
-            <span className="text-xs text-(--portal-standard-muted)">Percentage</span>
-            <span className="text-sm font-bold text-neutral-200">{percentage}%</span>
+          <div className="flex items-center justify-between pt-2 border-t border-(--portal-chart-tooltip-border)">
+            <span className="text-xs text-(--portal-chart-tooltip-label)">Percentage</span>
+            <span className="text-sm font-bold text-(--portal-chart-tooltip-text)">{percentage}%</span>
           </div>
         </div>
       )
