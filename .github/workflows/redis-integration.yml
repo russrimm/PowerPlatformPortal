@@ -1,0 +1,63 @@
+name: Redis integration
+
+# Runs the Redis integration test against a throwaway `redis` service container,
+# so the portal's real Redis code paths (client, health probe, session store)
+# are exercised over the real protocol on GitHub, not just against an
+# in-process fake. The same test is skipped by `pnpm test` when no local Redis
+# is configured.
+#
+# This workflow needs no secrets. The Redis container is created for the job,
+# listens on the runner's loopback only, and is discarded afterwards. Keep it
+# that way: do not add credentials, do not use pull_request_target, and do not
+# interpolate event data (branch names, PR titles) into shell commands.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: redis-integration-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  redis:
+    name: Redis integration test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      # Loopback only: the test refuses any other host.
+      PORTAL360_TEST_REDIS_URL: redis://localhost:6379
+      # Fail the job, instead of skipping, if the URL above is ever removed.
+      PORTAL360_REQUIRE_REDIS_INTEGRATION: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # No `version` input: pnpm/action-setup reads `packageManager` from package.json.
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Redis integration test
+        run: pnpm exec vitest run tests/unit/redis-integration.test.ts

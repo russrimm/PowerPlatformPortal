@@ -39,6 +39,13 @@ export function isRedisConfigured(env: NodeJS.ProcessEnv = process.env): boolean
   return entraIdHost || connectionString
 }
 
+/** True when Redis should be used: configured, and not local development. */
+export function isRedisEnabledForRuntime(env: NodeJS.ProcessEnv = process.env): boolean {
+  // DefaultAzureCredential probes the Azure IMDS endpoint, which is unreachable
+  // locally and hangs dev-server startup.
+  return env.NODE_ENV !== 'development' && isRedisConfigured(env)
+}
+
 /**
  * True when the operator has opted into failing startup rather than running
  * with the degraded in-memory fallback. Set `PORTAL360_REQUIRE_REDIS=1`.

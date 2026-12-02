@@ -8,6 +8,7 @@ import type { AuditLogBatchInput } from '@/lib/dto/audit-log'
 import { getChangeFreezeAuditDetails } from '@/lib/changeFreeze'
 import { resolveRegisteredTenantId } from '@/lib/dal/authorized-tenant'
 import { verifySession } from '@/lib/dal/session'
+import { recordStorageFailure, recordStorageSuccess } from '@/lib/storageHealth/stateTracker'
 
 type SensitiveActionInput = {
   request?: Request
@@ -827,7 +828,17 @@ export async function logSensitiveAction(input: SensitiveActionInput): Promise<v
         },
       ],
     }
-    const result = await saveAuditLogBatchForActor(batch, { tenantId, userId: actorId })
+    let result: Awaited<ReturnType<typeof saveAuditLogBatchForActor>>
+    try {
+      result = await saveAuditLogBatchForActor(batch, { tenantId, userId: actorId })
+    } catch (error) {
+      // Passive visibility only: the failure is still handled exactly as before.
+      recordStorageFailure('audit', error)
+      throw error
+    }
+    // A rejected input (ok: false) is a caller error, not a storage failure.
+    if (result.ok && result.failed > 0) recordStorageFailure('audit', new Error('Audit write reported failures'))
+    else if (result.ok && result.saved > 0) recordStorageSuccess('audit')
     if (input.requirePersistence && (!result.ok || result.saved !== 1 || result.failed !== 0)) {
       throw new Error('Required audit record was not persisted')
     }

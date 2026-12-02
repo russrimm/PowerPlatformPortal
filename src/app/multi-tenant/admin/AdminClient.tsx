@@ -5,6 +5,7 @@ import { Cog6ToothIcon, PlusIcon, TrashIcon, ArrowPathIcon, ClipboardDocumentIco
 import PageHeader from '@/app/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import ReconsentBanner from '../components/ReconsentBanner'
+import StorageHealthPanel from './StorageHealthPanel'
 import PartialResultsBanner from '../../components/PartialResultsBanner'
 import { useConfirm } from '@/components/ui/use-confirm'
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
@@ -141,6 +142,8 @@ export default function AdminClient() {
         title="Tenants & roles administration"
         description="Register tenants and override per-tenant portal roles. Requires admin permission."
       />
+
+      <StorageHealthPanel />
 
       <div role="group" aria-label="Administration sections" className="portal-card rounded-2xl p-1 mb-4 inline-flex gap-1">
         {(['tenants', 'roles', 'audit'] as const).map((t) => (

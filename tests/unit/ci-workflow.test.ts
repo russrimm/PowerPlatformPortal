@@ -45,3 +45,39 @@ describe('clean install and CI', () => {
     expect(JSON.stringify(workflow)).not.toContain('secrets.')
   })
 })
+
+describe('Redis integration workflow', () => {
+  const workflow = parse(read('.github', 'workflows', 'redis-integration.yml'))
+  const job = Object.values<{
+    services: Record<string, { image: string; ports: string[] }>
+    env: Record<string, string>
+    steps: Array<{ run?: string; uses?: string; with?: Record<string, unknown> }>
+  }>(workflow.jobs)[0]
+
+  it('has least-privilege permissions, uses no secrets and does not run with elevated triggers', () => {
+    expect(workflow.permissions).toEqual({ contents: 'read' })
+    expect(Object.keys(workflow.on).sort()).toEqual(['pull_request', 'push'])
+    expect(JSON.stringify(workflow)).not.toContain('secrets.')
+  })
+
+  it('runs against a Redis service container pinned to a version tag, on the runner loopback', () => {
+    expect(job.services.redis.image).toMatch(/^redis:\d+(\.\d+)*(-alpine)?$/)
+    expect(job.services.redis.ports).toEqual(['6379:6379'])
+    expect(job.env.PORTAL360_TEST_REDIS_URL).toBe('redis://localhost:6379')
+    expect(job.env.PORTAL360_REQUIRE_REDIS_INTEGRATION).toBe('1')
+  })
+
+  it('installs from the lockfile and runs only the integration test', () => {
+    expect(job.steps.flatMap(step => (step.run ? [step.run.trim()] : []))).toEqual([
+      'pnpm install --frozen-lockfile',
+      'pnpm exec vitest run tests/unit/redis-integration.test.ts',
+    ])
+  })
+
+  it('pins the same action versions as the main CI workflow', () => {
+    const ci = parse(read('.github', 'workflows', 'ci.yml'))
+    const uses = (steps: Array<{ uses?: string }>) => steps.flatMap(step => (step.uses ? [step.uses] : [])).sort()
+    const ciSteps = Object.values<{ steps: Array<{ uses?: string }> }>(ci.jobs).flatMap(entry => entry.steps)
+    expect(uses(job.steps)).toEqual(uses(ciSteps))
+  })
+})

@@ -22,6 +22,8 @@
 import type { RedisClientType } from '@redis/client'
 
 import { getRedisClient } from '@/lib/redis/client'
+import { classifyBackendError } from '@/lib/storageHealth/classify'
+import { noteRedisBackedMode } from '@/lib/storageHealth/stateTracker'
 
 export type RateLimitBucket = 'read' | 'write' | 'webhook'
 
@@ -110,8 +112,8 @@ function logRedisError(message: string, err: unknown): void {
   const last = globalThis.__rateLimiter_lastErrorLog ?? 0
   if (now - last < ERROR_LOG_THROTTLE_MS) return
   globalThis.__rateLimiter_lastErrorLog = now
-  const detail = err instanceof Error ? err.message : String(err)
-  console.warn(`[RateLimiter] ${message}: ${detail}`)
+  // Redis errors can embed credential-bearing URLs and host names, so only a reason code is logged.
+  console.warn(`[RateLimiter] ${message} (${classifyBackendError(err).reason})`)
 }
 
 // ---------------------------------------------------------------------------
@@ -286,6 +288,7 @@ async function consume(key: string, limit: number): Promise<ConsumeOutcome> {
         limit,
         member,
       )
+      noteRedisBackedMode('rate-limits', true)
       const allowed = allowedFlag === 1
       return {
         allowed,
@@ -299,6 +302,8 @@ async function consume(key: string, limit: number): Promise<ConsumeOutcome> {
     }
   }
 
+  // Counting per process instead of in the shared store: visible once per change.
+  noteRedisBackedMode('rate-limits', false)
   const mem = checkMemory(key, WINDOW_MS, limit)
   return {
     allowed: mem.allowed,
