@@ -60,15 +60,16 @@ Copy-Item .env.example .env.local   # then fill in your Entra app registration s
 pnpm dev                            # http://localhost:3100
 ```
 
-You need Node 24 (see `.nvmrc`), pnpm 10, and a dedicated Entra web app registration. Installation needs no private package feed or credentials: the lockfile records package versions and integrity hashes, and pnpm downloads from the public npm registry (`https://registry.npmjs.org/`) unless your own npm configuration says otherwise. Full setup, permissions, and optional services (Redis, Cosmos DB, the assistant) are in the [reference](docs/REFERENCE.md#local-setup).
+You need Node 24 (see `.nvmrc`), pnpm 10, and a dedicated Entra web app registration. Installation needs no private package feed or credentials: the lockfile records package versions and integrity hashes, and pnpm downloads from the public npm registry (`https://registry.npmjs.org/`) unless your own npm configuration says otherwise. Full setup, permissions, and optional services (Redis, Cosmos DB, the assistant) are in the [reference](docs/REFERENCE.md#local-setup). Out of the box, sessions and saved data are **not durable**: the [storage guide](docs/STORAGE.md) says what survives a restart and how to confirm it from the portal.
 
 ## Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`. On a clean Ubuntu runner, with Node from `.nvmrc` and pnpm from `package.json`, it runs `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`, in that order. It uses no secrets or environment values, and lint fails on errors only, not on the existing warnings. Run the same commands locally before opening a pull request.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`. On a clean Ubuntu runner, with Node from `.nvmrc` and pnpm from `package.json`, it runs `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`, in that order. It uses no secrets or environment values, and lint fails on errors only, not on the existing warnings. Run the same commands locally before opening a pull request. A separate [Redis integration workflow](.github/workflows/redis-integration.yml) runs the session-store and health-check tests against a throwaway Redis container.
 
 ## Learn more
 
 - [Full reference](docs/REFERENCE.md): setup, prerequisites, reporting details, and validation status
+- [Storage, durability and health](docs/STORAGE.md): what each store holds, Redis and Cosmos DB setup, the readiness check, and a restart verification procedure
 - [Environment variables](docs/ENVIRONMENT-VARIABLES.md)
 - [API permissions and app registration](docs/power-platform-api-permissions.md)
 - [Portal roles and Entra app roles](docs/rbac-entra-app-roles.md)

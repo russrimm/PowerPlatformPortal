@@ -30,6 +30,7 @@ function routes(directory: string, convention: string): string[] {
     .sort()
 }
 const supplementalApis = [
+  '/api/admin/storage-health',
   '/api/agents/analyze-instructions',
   '/api/audit-log-queries', '/api/audit-log-queries/[queryId]', '/api/audit-log-queries/[queryId]/records',
   '/api/auth/[...nextauth]', '/api/auth/check', '/api/auth/force-clear', '/api/auth/force-signout', '/api/auth/session-debug',

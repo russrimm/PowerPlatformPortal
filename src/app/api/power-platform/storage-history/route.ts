@@ -18,111 +18,24 @@ import type { NextRequest } from 'next/server'
  * - External storage (Azure Blob, S3, etc.)
  */
 
-import { promises as fs } from 'fs';
-import os from 'os';
-import path from 'path';
 import { verifyAuth, UNAUTHORIZED_RESPONSE, requirePermission } from '@/lib/api-auth'
 import { TenantAccessError, authorizeTenant } from '@/lib/dal/authorized-tenant'
+import { FileStoreError } from '@/lib/fileStore'
 import { logSensitiveActionSuccess, logSensitiveActionFailure } from '@/lib/securityAudit'
 import { toClientErrorResponse } from '@/lib/api-errors'
 import { invalidBodyResponse } from '@/lib/invalidBodyResponse'
+import {
+  applySnapshots,
+  loadHistory,
+  saveHistory,
+  serialized,
+  storageFileFor,
+  type StorageEntry,
+} from '@/lib/power-platform/storageHistoryStore.server'
 import { StorageHistoryBodySchema } from '@/lib/schemas/power-platform-writes'
 
 const MAX_DAYS = 365
 const DEFAULT_DAYS = 30
-const MAX_ENTRIES_PER_ENVIRONMENT = 90
-// Environment IDs become object keys; these would address built-in members instead.
-const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
-
-// Persist outside the workspace to avoid dev file-watch refresh loops.
-function storageFileFor(tenantId: string): string {
-  const root = process.env.PORTAL_STORAGE_HISTORY_DIR || path.join(os.tmpdir(), 'power-platform-portal')
-  return path.join(root, tenantId.toLowerCase(), 'storage-history.json')
-}
-
-interface StorageEntry {
-  date: string
-  envName: string
-  database: number | null
-  log: number | null
-  file: number | null
-}
-
-interface StorageHistory {
-  environments: Record<string, StorageEntry[]>
-}
-
-interface StorageSnapshot {
-  envId: string
-  envName?: string
-  database?: number | null
-  log?: number | null
-  file?: number | null
-}
-
-// Load existing storage history from file
-async function loadHistory(file: string): Promise<StorageHistory> {
-  try {
-    const parsed = JSON.parse(await fs.readFile(file, 'utf8')) as Partial<StorageHistory> | null
-    const environments = parsed && typeof parsed.environments === 'object' && parsed.environments ? parsed.environments : {}
-    return {
-      environments: Object.fromEntries(
-        Object.entries(environments).filter(([id, entries]) => !UNSAFE_KEYS.has(id) && Array.isArray(entries)),
-      ),
-    }
-  } catch {
-    // File doesn't exist or is invalid - return empty structure
-    return { environments: {} }
-  }
-}
-
-// Save storage history to file; the rename keeps a crash from leaving a truncated file.
-async function saveHistory(file: string, data: StorageHistory) {
-  await fs.mkdir(path.dirname(file), { recursive: true })
-  const staging = `${file}.${process.pid}.tmp`
-  await fs.writeFile(staging, JSON.stringify(data, null, 2), 'utf8')
-  await fs.rename(staging, file)
-}
-
-// Serializes read-modify-write cycles in this process so concurrent snapshots are not lost.
-let writeQueue: Promise<unknown> = Promise.resolve()
-function serialized<T>(task: () => Promise<T>): Promise<T> {
-  const run = writeQueue.then(task, task)
-  writeQueue = run.catch(() => undefined)
-  return run
-}
-
-// Records today's snapshots and returns how many environments gained a new day.
-function applySnapshots(history: StorageHistory, snapshots: StorageSnapshot[], today: string): number {
-  let addedCount = 0
-
-  for (const { envId, envName, database, log, file } of snapshots) {
-    if (!envId || UNSAFE_KEYS.has(envId)) continue
-
-    const entries = Object.hasOwn(history.environments, envId) ? history.environments[envId] : []
-    const newEntry: StorageEntry = {
-      date: today,
-      envName: envName || 'Unknown',
-      database: database ?? null,
-      log: log ?? null,
-      file: file ?? null,
-    }
-
-    const existingIndex = entries.findIndex(entry => entry.date === today)
-    if (existingIndex >= 0) {
-      entries[existingIndex] = newEntry
-    } else {
-      entries.push(newEntry)
-      addedCount++
-    }
-
-    // Keep only the most recent days per environment to prevent file bloat
-    entries.sort((a, b) => b.date.localeCompare(a.date))
-    history.environments[envId] = entries.slice(0, MAX_ENTRIES_PER_ENVIRONMENT)
-  }
-
-  return addedCount
-}
 
 function tenantFailure(error: unknown): Response | null {
   if (!(error instanceof TenantAccessError)) return null
@@ -179,6 +92,14 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     const denied = tenantFailure(err)
     if (denied) return denied
+    // An unreadable history must not look like an empty one.
+    if (err instanceof FileStoreError) {
+      console.error(`Storage history is unreadable (${err.reason})`)
+      return new Response(JSON.stringify({
+        error: 'Storage history could not be read on this server.',
+        reason: err.reason,
+      }), { status: 503, headers: { 'Content-Type': 'application/json' } })
+    }
     console.error('Error retrieving storage history:', err)
     return toClientErrorResponse(err, { fallback: "Request failed", status: 500 })
   }
@@ -210,7 +131,13 @@ export async function POST(req: NextRequest) {
     const today = new Date().toISOString().split('T')[0] // YYYY-MM-DD
 
     const { addedCount, saveError } = await serialized(async () => {
-      const history = await loadHistory(storageFile)
+      // Never write over a history that could not be read; that would replace it with this one snapshot.
+      let history
+      try {
+        history = await loadHistory(storageFile)
+      } catch (error) {
+        return { addedCount: 0, saveError: error }
+      }
       const added = applySnapshots(history, snapshots, today)
       try {
         await saveHistory(storageFile, history)
@@ -228,10 +155,16 @@ export async function POST(req: NextRequest) {
         error: saveError,
         details: { snapshotCount: snapshots.length, addedCount, persisted: false },
       })
+      const unreadable = saveError instanceof FileStoreError
       return new Response(JSON.stringify({
         success: true,
-        message: `Logged ${snapshots.length} snapshot(s), ${addedCount} new entries added (persistence unavailable in this environment)`,
-        warning: 'History data is not persisted and will be lost on restart'
+        persisted: false,
+        message: unreadable
+          ? `Received ${snapshots.length} snapshot(s); the existing history could not be read, so nothing was recorded`
+          : `Logged ${snapshots.length} snapshot(s), ${addedCount} new entries added (persistence unavailable in this environment)`,
+        warning: unreadable
+          ? 'Existing history is unreadable and was left unchanged; these snapshots were not saved'
+          : 'History data is not persisted and will be lost on restart'
       }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' }
@@ -244,6 +177,7 @@ export async function POST(req: NextRequest) {
     })
     return new Response(JSON.stringify({
       success: true,
+      persisted: true,
       message: `Logged ${snapshots.length} snapshot(s), ${addedCount} new entries added`
     }), {
       status: 200,

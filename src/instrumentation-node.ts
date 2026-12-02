@@ -44,6 +44,10 @@ export async function registerNode() {
 
   // Optional work must not depend on whether telemetry initialized.
   scheduleTenantHealthRefresh()
+
+  // Opt-in (PORTAL360_STORAGE_HEALTH_INTERVAL_MIN): logs backend status changes without anyone opening the admin page.
+  const { scheduleStorageHealthChecks } = await import('./lib/storageHealth/scheduler')
+  scheduleStorageHealthChecks()
 }
 
 async function initializeTelemetry(): Promise<void> {

@@ -1,6 +1,5 @@
 import 'server-only'
 
-import { promises as fs } from 'fs'
 import path from 'path'
 
 import {
@@ -10,6 +9,7 @@ import {
   getCosmosTenantId,
   isCosmosConfigured,
 } from '@/lib/cosmos/cosmosClient'
+import { readJsonObjectFile, writeJsonFileAtomic } from '@/lib/fileStore'
 
 import type { EnvironmentCreditTotals } from './creditImport'
 import type { GuardrailEvaluation, PaygGuardrail, PaygGuardrailsAddonState } from './types'
@@ -141,28 +141,23 @@ interface FileStore {
 
 let memCache: FileStore | null = null
 
+// A missing file is a new installation. An unreadable or corrupt one throws:
+// reading it as empty would report "no guardrails" for an outage and let the
+// next write replace the real data.
 async function readFileStore(): Promise<FileStore> {
   if (memCache) return memCache
-  try {
-    const raw = await fs.readFile(STORE_PATH, 'utf-8')
-    const parsed = JSON.parse(raw) as Partial<FileStore>
-    memCache = {
-      guardrails: parsed.guardrails ?? {},
-      evaluations: parsed.evaluations ?? {},
-      creditImports: parsed.creditImports ?? {},
-      addons: parsed.addons ?? {},
-    }
-  } catch {
-    memCache = { guardrails: {}, evaluations: {}, creditImports: {}, addons: {} }
+  const parsed = (await readJsonObjectFile(STORE_PATH)) as Partial<FileStore>
+  memCache = {
+    guardrails: parsed.guardrails ?? {},
+    evaluations: parsed.evaluations ?? {},
+    creditImports: parsed.creditImports ?? {},
+    addons: parsed.addons ?? {},
   }
   return memCache
 }
 
 async function writeFileStore(store: FileStore): Promise<void> {
-  await fs.mkdir(STORE_DIR, { recursive: true })
-  const tmp = `${STORE_PATH}.${process.pid}.${Date.now()}.tmp`
-  await fs.writeFile(tmp, JSON.stringify(store), 'utf-8')
-  await fs.rename(tmp, STORE_PATH)
+  await writeJsonFileAtomic(STORE_PATH, store)
   memCache = store
 }
 

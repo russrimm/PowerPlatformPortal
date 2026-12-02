@@ -10,6 +10,8 @@ import type { RedisClientType } from '@redis/client'
 import { logger } from '@/lib/logger'
 import { getRedisClient, isRedisClientReady, isRedisEnabledForRuntime } from '@/lib/redis/client'
 import { clearSessionRevocation, markSessionRevoked } from '@/lib/sessionCookieIdentity'
+import { noteRedisBackedMode, recordStorageFailure, recordStorageSuccess } from '@/lib/storageHealth/stateTracker'
+import { classifyBackendError } from '@/lib/storageHealth/classify'
 import type { SessionAuthBinding } from './sessionAuthBinding'
 
 export interface TokenData {
@@ -63,13 +65,17 @@ class TokenStore {
   }
 
   private async redis(): Promise<RedisClientType | null> {
-    return getRedisClient()
+    const client = await getRedisClient()
+    // Makes a silent switch to process memory visible in diagnostics and logs, once per change.
+    noteRedisBackedMode('sessions', client !== null)
+    return client
   }
 
   private warn(message: string, error: unknown): void {
     if (Date.now() - this.lastErrorLog <= this.errorLogThrottle) return
     this.lastErrorLog = Date.now()
-    logger.warn(`[TokenStore] ${message}: ${error instanceof Error ? error.message : 'unknown error'}`)
+    // Redis errors can embed credential-bearing URLs and host names, so only a reason code is logged.
+    logger.warn(`[TokenStore] ${message} (${classifyBackendError(error).reason})`)
   }
 
   /** Retries deletes that could not reach Redis. Returns true when none remain for the session. */
@@ -111,8 +117,10 @@ class TokenStore {
     try {
       // Also store in Redis with 24-hour TTL
       await redis.setEx(`session:${sessionId}`, 24 * 60 * 60, JSON.stringify(tokensWithExpiry))
+      recordStorageSuccess('sessions')
     } catch (error) {
       // One failed write must not disable Redis; the next call tries again.
+      recordStorageFailure('sessions', error)
       this.warn('Error storing tokens in Redis (using memory fallback)', error)
     }
   }

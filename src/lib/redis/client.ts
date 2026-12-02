@@ -5,7 +5,9 @@ import { EntraIdCredentialsProviderFactory, REDIS_SCOPE_DEFAULT } from '@redis/e
 
 import { logger } from '@/lib/logger'
 import { buildRedisCredential } from '@/lib/redis/credential'
-import { isRedisConfigured } from '@/lib/redisConfig'
+import { isRedisEnabledForRuntime } from '@/lib/redisConfig'
+import { classifyBackendError } from '@/lib/storageHealth/classify'
+import type { StorageReason, StorageStatus } from '@/lib/storageHealth/types'
 
 /**
  * The portal's Redis connection settings and lifecycle, in one place.
@@ -34,6 +36,8 @@ interface RedisConnectionState {
   retryAt: number
   everReady: boolean
   lastErrorLog: number
+  /** Safe category of the most recent connection failure, cleared once the client is ready. */
+  lastFailure?: { reason: StorageReason; status: StorageStatus }
 }
 
 declare global {
@@ -46,6 +50,7 @@ function state(): RedisConnectionState {
 
 function logFailure(message: string, err?: unknown): void {
   const s = state()
+  if (err !== undefined) s.lastFailure = classifyBackendError(err)
   const now = Date.now()
   if (now - s.lastErrorLog < ERROR_LOG_THROTTLE_MS) return
   s.lastErrorLog = now
@@ -54,12 +59,7 @@ function logFailure(message: string, err?: unknown): void {
   logger.warn(`[Redis] ${message}${code ? ` (${code})` : ''}`)
 }
 
-/** True when Redis should be used: configured, and not local development. */
-export function isRedisEnabledForRuntime(env: NodeJS.ProcessEnv = process.env): boolean {
-  // DefaultAzureCredential probes the Azure IMDS endpoint, which is unreachable
-  // locally and hangs dev-server startup.
-  return env.NODE_ENV !== 'development' && isRedisConfigured(env)
-}
+export { isRedisEnabledForRuntime }
 
 /**
  * Build an unconnected client from the environment, or null when Redis is not
@@ -126,6 +126,7 @@ function startClient(): void {
   client.on('error', (err) => logFailure('Connection error; using the in-memory fallback', err))
   client.on('ready', () => {
     s.everReady = true
+    s.lastFailure = undefined
   })
   // `end` means node-redis gave up reconnecting. Without dropping the client,
   // every later call would reuse a connection that can never recover.
@@ -183,6 +184,11 @@ export function isRedisClientReady(): boolean {
 /** True once this process has held a working connection. */
 export function hasRedisBeenReady(): boolean {
   return globalThis.__portal360RedisConnection?.everReady === true
+}
+
+/** Safe category of the latest connection failure, for health reports. Never carries error text. */
+export function getRedisLastFailure(): { reason: StorageReason; status: StorageStatus } | undefined {
+  return globalThis.__portal360RedisConnection?.lastFailure
 }
 
 /** Exposed for tests. */

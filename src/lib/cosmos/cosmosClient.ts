@@ -255,6 +255,24 @@ export const getCosmosContainersReadOnly = cache(() => {
   }
 })
 
+/**
+ * The database and the containers the portal reads and writes at runtime, for
+ * read-only health probes. Logical names are stable; the values are the
+ * configured IDs. The KPI snapshot container is not listed because no code in
+ * this standalone portal uses it.
+ */
+export function getCosmosProbeTargets(): { databaseId: string; containers: Record<string, string> } {
+  return {
+    databaseId: cosmosDatabaseId,
+    containers: {
+      audit: auditContainerId,
+      "user-settings": userSettingsContainerId,
+      "drift-snapshots": driftSnapshotsContainerId,
+      "payg-guardrails": paygGuardrailsContainerId,
+    },
+  }
+}
+
 export function getCosmosTenantId(): string {
   return (
     process.env.AUTH_AZURE_AD_TENANT_ID ||
