@@ -114,6 +114,12 @@ export const DELEGATED_SCOPES = {
   // registration, freeing one of Entra's 10 external-API slots. See
   // docs/power-platform-api-permissions.md.
   logAnalyticsDefault: ['https://api.loganalytics.io/.default'] as const,
+
+  // ----- Power Platform admin analytics (Data export configuration) -----
+  // Undocumented resource behind the Power Platform admin center "Data export"
+  // page. Optional: when the signed-in app has no consent for it, the Environment
+  // telemetry page falls back to inferring destinations from readable telemetry.
+  adminAnalyticsDefault: ['https://adminanalytics.powerplatform.microsoft.com/.default'] as const,
 } as const
 
 export type DelegatedScopeKey = keyof typeof DELEGATED_SCOPES

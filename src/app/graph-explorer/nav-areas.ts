@@ -1,4 +1,4 @@
-import { ArrowsRightLeftIcon,BoltIcon,BugAntIcon,ChartBarIcon,ChatBubbleLeftRightIcon,CircleStackIcon,ClipboardDocumentListIcon,CodeBracketSquareIcon,Cog6ToothIcon,ComputerDesktopIcon,CurrencyDollarIcon,DocumentChartBarIcon,DocumentTextIcon,ExclamationTriangleIcon,LightBulbIcon,LinkIcon,MagnifyingGlassIcon,RectangleStackIcon,ServerIcon,ShieldCheckIcon,ShieldExclamationIcon,SparklesIcon,UserGroupIcon } from '@heroicons/react/24/outline'
+import { ArrowsRightLeftIcon,BoltIcon,BugAntIcon,ChartBarIcon,ChatBubbleLeftRightIcon,CircleStackIcon,ClipboardDocumentListIcon,CodeBracketSquareIcon,Cog6ToothIcon,ComputerDesktopIcon,CurrencyDollarIcon,DocumentChartBarIcon,DocumentTextIcon,ExclamationTriangleIcon,LightBulbIcon,LinkIcon,MagnifyingGlassIcon,RectangleStackIcon,ServerIcon,ShieldCheckIcon,ShieldExclamationIcon,SignalIcon,SparklesIcon,UserGroupIcon } from '@heroicons/react/24/outline'
 import React from 'react'
 import PowerPlatformIcon from '../components/PowerPlatformIcon'
 import RobotIcon from '../components/RobotIcon'
@@ -154,6 +154,7 @@ export const NAV_CATALOG_AREAS: NavArea[] = [
           { name: 'Power App Launches', href: '/power-platform/audit/power-app-launches', description: 'LaunchPowerApp activity counts by app', icon: ChartBarIcon },
           { name: 'Recommendations', href: '/power-platform/recommendations', description: 'Power Platform governance recommendations', icon: LightBulbIcon },
           { name: 'Tenant Drift Report', href: '/power-platform/tenant-drift', description: 'Drift in allocations, agent limits, billing plans, capacity, environments, and Azure spend against an approved baseline', icon: ExclamationTriangleIcon },
+          { name: 'Environment Telemetry', href: '/power-platform/environment-telemetry', description: 'Errors and metrics from the Application Insights resource each environment reports to: Dataverse API calls, plug-ins, flow runs, and agent turns', icon: SignalIcon },
           { name: 'Known Issues', href: '/power-platform/known-issues', description: 'Power Platform known issues tracker', icon: ExclamationTriangleIcon },
         ]
       },
@@ -234,6 +235,7 @@ export const NAV_TASKS: NavSubPage[] = [
       workspace('power-billing', 'Billing & spend', 'Billing plans and pay-as-you-go spending controls'),
       workspace('power-capacity', 'Capacity & storage', 'Tenant capacity, Dataverse storage, and license entitlements'),
       workspace('power-usage', 'Usage & insights', 'Usage trends, app launches, recommendations, drift, and known issues'),
+      page('/power-platform/environment-telemetry', 'Environment telemetry'),
     ],
   },
 ]

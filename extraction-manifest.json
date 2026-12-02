@@ -407,7 +407,8 @@
   "standaloneAdditions": {
     "pages": [
       "/power-platform/governance/admin-activity",
-      "/power-platform/governance/alerts"
+      "/power-platform/governance/alerts",
+      "/power-platform/environment-telemetry"
     ],
     "apiRoutes": [
       "/api/power-platform/admin-activity",
@@ -415,6 +416,9 @@
       "/api/power-platform/alerts",
       "/api/power-platform/alerts/run",
       "/api/power-platform/alerts/test",
+      "/api/power-platform/environment-telemetry/destinations",
+      "/api/power-platform/environment-telemetry/drilldown",
+      "/api/power-platform/environment-telemetry/overview",
       "/api/power-platform/posture"
     ]
   },

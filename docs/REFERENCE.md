@@ -9,6 +9,7 @@
 [Operator diagnostics and report sorting](#operator-diagnostics-and-report-sorting) ·
 [Readiness validation evidence](#readiness-validation-evidence-and-remaining-gates) ·
 [Admin activity, alerts, and tenant posture](#admin-activity-alerts-and-tenant-posture) ·
+[Environment telemetry](#environment-telemetry) ·
 [Copilot Credit reporting](#copilot-credit-reporting) ·
 [Consolidated inventory reports](#consolidated-inventory-reports)
 
@@ -23,7 +24,8 @@ The new `/power-platform` overview is also the signed-in home experience.
 Standalone additions are recorded separately in `extraction-manifest.json`
 (`standaloneAdditions`), so the original baseline is never rewritten: the
 [Admin activity](#admin-activity-alerts-and-tenant-posture) and Alerts pages,
-their APIs, and the home page's tenant posture panel.
+their APIs, the home page's tenant posture panel, and the read-only
+[Environment telemetry](#environment-telemetry) page and its APIs.
 Navigation, workspace tabs, search, route catalog, and the optional assistant
 are scoped to Power Platform and Copilot Studio. Supporting identity/profile,
 tenant selection and registration, directory lookup, Azure subscription lookup
@@ -493,6 +495,67 @@ Local checks cover the contracts above (268 tests in 30 files, typecheck, lint w
 the same 143 existing warnings and zero errors, and an isolated production build;
 signed-out API calls returned 401 and the new pages produced only the sign-in
 redirect). They do not verify live Teams delivery, Cosmos behavior, or tenant data.
+
+## Environment telemetry
+
+`/power-platform/environment-telemetry` (Costs & usage) shows, for each environment
+you can see, whether it sends telemetry to an Application Insights resource and,
+if so, the errors and metrics that matter to admins. It is read-only, adds no
+environment variables, stores nothing, and uses only your delegated tokens (there
+is no app-only path). Queries run as you, so you need Azure access to the
+resource (see [permissions](power-platform-api-permissions.md#environment-telemetry)).
+
+**How the destination is found.** No documented or preview Power Platform API,
+BAP admin API, or Dataverse table exposes an environment's Data export
+destination (checked against the
+[Power Platform API reference](https://learn.microsoft.com/rest/api/power-platform/)
+and its [change log](https://learn.microsoft.com/power-platform/admin/programmability-whats-new-changed)).
+The page therefore degrades in three steps and always says which one applied:
+
+| Step | Source | Confidence |
+| --- | --- | --- |
+| Configured | Data export packages from the admin center's analytics service (`{geo}.csanalytics.powerplatform.microsoft.com/api/v2/connections`, audience `adminanalytics.powerplatform.microsoft.com`), which also reports per-scenario export state | **Undocumented.** Used by the admin center and the Microsoft Terraform provider. Needs delegated consent this app registration may not have; if the token fails the page says so and falls back. |
+| Observed | Azure Resource Graph lists the Application Insights resources you can read; one aggregate query per resource finds which environments appear in it | Documented APIs; the inference is ours. It shows where telemetry arrives, not what is configured, so an absent environment is labeled **Not detected**, never "not configured". At most 25 resources are probed per request. |
+| Chosen | You pick a resource for one drilldown | Held in that request only; nothing is saved. |
+
+Not read: per-agent connection strings (`applicationinsightsconfiguration`, an
+undocumented endpoint the Copilot Studio pages already use) and canvas app
+connection strings (stored in the app package, no API). Environments are loaded
+in groups of at most 60, configured ones first, and the header shows "Loaded N of
+M environments".
+
+**What each export lands as** ([Data export](https://learn.microsoft.com/power-platform/admin/set-up-export-application-insights),
+managed environments only, 24-hour delivery SLA, not lossless):
+Dataverse: `requests`, `dependencies` (`Plugin`, `SDK*`), `exceptions`
+([events](https://learn.microsoft.com/power-platform/admin/telemetry-events-dataverse));
+Power Automate (preview): `requests` are flow runs, `dependencies` are triggers and
+actions ([guide](https://learn.microsoft.com/power-platform/admin/app-insights-cloud-flow));
+Copilot Studio environment-level (preview): `dependencies` spans with `gen_ai.*`
+dimensions ([guide](https://learn.microsoft.com/microsoft-copilot-studio/advanced-environment-level-agent-telemetry)).
+Signals depend on what each environment exports; a missing signal is never shown as zero.
+
+**Views.** The overview has one row per environment (destination and its origin,
+status, failed-operation share, Dataverse API p95, last telemetry, export state).
+Status is healthy, degraded (at least 5% of 20 or more operations failed, or an
+export scenario is not connected), no telemetry, not configured or not detected,
+no access, or unavailable. The drilldown adds volume and failures over time with
+HTTP 429 throttling, p50/p95/p99 latency, top failing operations (Dataverse API,
+flows by flow ID, agents), Dataverse exceptions grouped by problem ID, and the
+slowest operations and plug-ins, each as a sortable, exportable table.
+
+**Safety.** Queries come from a fixed catalog; the browser sends only an
+environment ID, a preset range (24 hours, 7 days, 30 days), and an optional
+component resource ID, all validated. Only aggregates are projected: no message
+bodies, tool arguments or results, user names, or e-mail addresses. Exception
+messages are truncated with e-mail addresses and GUIDs masked but can still carry
+tenant data, so the view is for admins. Results are capped (one extra row is
+requested to detect a cut-off list) and well inside the Azure Monitor query limits
+of [500,000 rows, 10 minutes, and 5 concurrent queries per user](https://learn.microsoft.com/azure/azure-monitor/fundamentals/service-limits#log-analytics-workspaces).
+
+KQL was validated read-only against a real component receiving Dataverse and
+Copilot Studio environment-level export. The Power Automate queries follow the
+documented schema but were not run against flow data, and live use in the portal
+needs a signed-in session.
 
 ## Copilot Credit reporting
 

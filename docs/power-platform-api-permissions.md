@@ -65,6 +65,7 @@ Microsoft's service and the signed-in user's roles remain the final authority.
 | Subscriptions, billing, cost and ARM-backed reports | `https://management.azure.com/.default` | Azure Service Management delegated `user_impersonation` and appropriate subscription/billing RBAC |
 | Copilot Studio Application Insights queries | Azure Monitor Logs, `https://api.loganalytics.io/.default` | API's delegated data-read access and readable component/workspace resources; partial-access results are not complete evidence |
 | Copilot Studio botmanagement/App Insights configuration | Power Virtual Agents, `96ff4394-9197-43aa-b393-6a41652e21f8/.default` | Provider-approved delegated `user_impersonation` for this audience; availability/consent can be restricted |
+| Environment telemetry | Azure Resource Manager `https://management.azure.com/.default` (Resource Graph) and Azure Monitor Logs `https://api.loganalytics.io/.default`; optionally the undocumented Power Platform admin analytics service `https://adminanalytics.powerplatform.microsoft.com/.default` | Azure Service Management `user_impersonation`, Log Analytics API `Data.Read`, and the user's own Azure RBAC; the admin analytics audience is optional and may not be available to a custom registration; see [Environment telemetry](#environment-telemetry) |
 | Optional assistant and Managed Apps generation | `https://cognitiveservices.azure.com/.default` or the supported Azure AI endpoint's audience | Appropriate inference RBAC, compatible deployment, and any resource-specific delegated requirements |
 
 Match API application IDs when similar display names appear in Entra.
@@ -144,7 +145,6 @@ when a user's delegated read/write is denied. Configuring `DATAVERSE_*` does not
 grant the interactive user additional access, and an application user cannot
 repair a missing consent grant or a missing user role.
 
-### Power Platform API namespaces
 #### Conversation transcript access
 
 The Copilot Studio agent list counts sessions from the Dataverse Conversation
@@ -169,6 +169,48 @@ there until an administrator assigns **Bot Transcript Viewer**.
   [Control transcript access and retention](https://learn.microsoft.com/microsoft-copilot-studio/admin-transcript-controls).
 - An environment where the table does not exist (HTTP 404) is not reported.
 
+### Environment telemetry
+
+The Environment telemetry page reads Application Insights with your own token,
+so it needs delegated consent for the portal **and** your own Azure access. All
+steps below are **not executed** by this repository; replace every placeholder.
+
+Delegated consent, once per organization (an administrator, in the portal's
+**App registrations** > **API permissions**, then **Grant admin consent** after
+reviewing the list):
+
+- **Log Analytics API** (Azure Monitor Logs): delegated `Data.Read`. Reading
+  telemetry fails with "Administrator consent required" until it is granted.
+- **Azure Service Management**: delegated `user_impersonation`, used by Azure
+  Resource Graph to list the Application Insights resources you can read.
+- **PowerApps Service**: delegated `user_impersonation` (already needed to list
+  environments).
+- Optional: the undocumented Power Platform admin analytics service is the only
+  source of the *configured* Data export destination. Do not create ad hoc grants
+  or borrow a first-party client to reach it; if it is not offered for your
+  registration, the page falls back to destinations inferred from telemetry and
+  says so.
+
+Azure RBAC for each admin who uses the page (an Azure administrator runs these;
+the page never changes roles):
+
+```powershell
+# NOT EXECUTED. Lets Azure Resource Graph list the components in a subscription.
+az role assignment create --assignee "<user-object-id>" --role "Reader" --scope "/subscriptions/<subscription-id>"
+# NOT EXECUTED. Lets the user query one Application Insights resource.
+az role assignment create --assignee "<user-object-id>" --role "Monitoring Reader" --scope "<application-insights-resource-id>"
+# NOT EXECUTED. Needed when the component's workspace requires workspace permissions.
+az role assignment create --assignee "<user-object-id>" --role "Log Analytics Reader" --scope "<log-analytics-workspace-resource-id>"
+```
+
+The Data export package itself can only be created by someone who is a Power
+Platform or Dynamics 365 administrator **and** an environment admin, and the
+environment must be managed ([Export data to Application Insights](https://learn.microsoft.com/power-platform/admin/set-up-export-application-insights)).
+Insufficient Azure access is reported as such (never as an empty chart);
+partial-access results are flagged because they are not complete evidence. See
+[Azure Monitor Logs resource queries](https://learn.microsoft.com/azure/azure-monitor/logs/api/azure-resource-queries#partial-access).
+
+### Power Platform API namespaces
 
 Use the [current REST reference](https://learn.microsoft.com/rest/api/power-platform/)
 for the **exact operation's** delegated permissions and preview availability.
