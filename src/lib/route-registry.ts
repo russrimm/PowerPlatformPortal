@@ -37,6 +37,11 @@ export const ROUTES: Record<string, RouteConfig> = {
     navigable: true,
     parent: '/',
   },
+'/multi-tenant/admin/setup-verification': {
+    title: 'Setup verification',
+    navigable: true,
+    parent: '/multi-tenant/admin',
+  },
 '/power-platform': {
     title: 'Power Platform',
     navigable: true,
