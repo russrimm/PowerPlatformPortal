@@ -192,7 +192,12 @@ export type AnalyticsFilter =
  */
 export interface CopilotStudioAgentsIssue {
   scope: 'inventory' | 'environments' | 'dataverse' | 'transcripts'
-  code: 'unavailable' | 'partial' | 'truncated' | 'forbidden' | 'reauth_required'
+  /**
+   * For `transcripts`: `forbidden` is no read privilege on the Conversation Transcript table (needs the Bot
+   * Transcript Viewer role), `reauth_required` a rejected token, `unavailable` any other failure. An
+   * environment without the table is not reported at all.
+   */
+  code: 'unavailable' | 'partial' | 'truncated' | 'forbidden' | 'reauth_required' | 'consent_required'
   environmentId?: string
   environmentName?: string
 }

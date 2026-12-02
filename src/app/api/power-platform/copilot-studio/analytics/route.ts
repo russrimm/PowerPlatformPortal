@@ -170,7 +170,7 @@ export const POST = withRouteTemplate(async ({ request, session }) => {
     // A Dataverse denial is a missing security role, not a server fault.
     if (err instanceof TranscriptReadError && (err.status === 401 || err.status === 403)) {
       return NextResponse.json(
-        { error: 'You do not have permission to read conversation transcripts in this environment.' },
+        { error: 'You do not have permission to read conversation transcripts in this environment. The Bot Transcript Viewer security role is required.' },
         { status: 403 },
       )
     }

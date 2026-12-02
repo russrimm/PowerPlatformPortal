@@ -49,7 +49,7 @@ Power Platform administration is spread across the admin center, Power Apps, Pow
 | **Environments** | Manage environments and groups, request new ones, check solutions for deployment readiness, and plan for upcoming releases. |
 | **Apps & flows** | Inventory of apps, cloud, desktop, and agent flows, and code apps; run logs; and a managed app builder with a review-and-approve step. |
 | **Data & access** | Dataverse admin and analytics, security roles, user access, relationship diagrams, and service principal access. |
-| **Governance** | Data policies and impact analysis, connector policies, human review, tenant settings, roles, admin activity, and alerts. |
+| **Governance** | Data policies and impact analysis, connector policies, human review, tenant settings, roles, admin activity, alerts, and a read-only view of Microsoft Purview (Data Map, lineage, Unified Catalog). |
 | **Costs & usage** | Billing plans, pay-as-you-go guardrails, capacity and storage, adoption trends, tenant drift against an approved baseline, and recommendations. |
 
 ## Quick start

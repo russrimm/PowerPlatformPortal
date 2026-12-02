@@ -150,12 +150,20 @@ interface DataverseAgentEnrichment {
   transcriptsByDay: number[] | null
 }
 
-type TranscriptStatus = 'ok' | 'truncated' | 'unavailable'
+/**
+ * `forbidden` is a 403 (no read privilege on the Conversation Transcript table), `reauth_required` a 401,
+ * `not_applicable` a 404 (the table is not installed, so there is nothing to count and nothing to report).
+ */
+type TranscriptStatus = 'ok' | 'truncated' | 'unavailable' | 'forbidden' | 'reauth_required' | 'not_applicable'
 
 interface EnvironmentEnrichment {
   agents: Map<string, DataverseAgentEnrichment>
-  /** `forbidden` is a Dataverse 401/403 (no security role); `unavailable` is any other failure. */
-  status: 'ok' | 'forbidden' | 'reauth_required' | 'unavailable'
+  /**
+   * `forbidden` is a Dataverse 401/403 (no security role); `consent_required` means the portal has no
+   * delegated Dataverse consent in the signed-in tenant; `reauth_required` is a missing or expired
+   * session; `unavailable` is any other failure.
+   */
+  status: 'ok' | 'forbidden' | 'consent_required' | 'reauth_required' | 'unavailable'
   transcripts: TranscriptStatus
 }
 
@@ -508,6 +516,32 @@ function statusFromError(error: unknown): number | null {
   return typeof status === 'number' ? status : null
 }
 
+/** The Dataverse error code (for example 0x80040220), never the message, which can name users and roles. */
+function dataverseErrorCode(error: unknown): string | null {
+  const body = (error as { body?: unknown } | null)?.body
+  if (typeof body !== 'string') return null
+  try {
+    const code = (JSON.parse(body) as { error?: { code?: unknown } }).error?.code
+    return typeof code === 'string' && /^0x[0-9a-f]{8}$/i.test(code) ? code : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Classifies a failed transcripts read. The bots read in the same environment already succeeded with this
+ * token, so a 403 here means the signed-in user lacks read on the Conversation Transcript table.
+ */
+function classifyTranscriptFailure(error: unknown): TranscriptStatus {
+  const status = statusFromError(error)
+  const code = dataverseErrorCode(error)
+  logger.warn(`[copilot-studio/agents] Dataverse transcripts read failed (${status ?? 'network'}${code ? ` ${code}` : ''})`)
+  if (status === 403) return 'forbidden'
+  if (status === 401) return 'reauth_required'
+  if (status === 404) return 'not_applicable'
+  return 'unavailable'
+}
+
 async function getDataverseAgentEnrichmentForEnv(instanceUrl: string): Promise<EnvironmentEnrichment> {
   const map = new Map<string, DataverseAgentEnrichment>()
   const unavailable = (status: EnvironmentEnrichment['status']): EnvironmentEnrichment => ({
@@ -520,7 +554,10 @@ async function getDataverseAgentEnrichmentForEnv(instanceUrl: string): Promise<E
   try {
     token = await getDataverseTokenForUser(instanceUrl)
   } catch (error) {
-    if (isDelegatedAuthRequiredError(error)) return unavailable('reauth_required')
+    if (isDelegatedAuthRequiredError(error)) {
+      // A consent gap is an administrator task; signing in again cannot fix it.
+      return unavailable(error.reason === 'consent_required' ? 'consent_required' : 'reauth_required')
+    }
     return unavailable('unavailable')
   }
   if (!token) return unavailable('unavailable')
@@ -623,10 +660,11 @@ async function getDataverseAgentEnrichmentForEnv(instanceUrl: string): Promise<E
     })
     if (walk.complete) transcripts = 'ok'
     else if (walk.pagesFetched > 0) transcripts = 'truncated'
-  } catch {
-    // Unexpected failure outside the page fetch; counts stay unavailable.
+    else transcripts = classifyTranscriptFailure(walk.error)
+  } catch (error) {
+    transcripts = classifyTranscriptFailure(error)
   }
-  const transcriptsKnown = transcripts !== 'unavailable'
+  const transcriptsKnown = transcripts === 'ok' || transcripts === 'truncated'
 
   for (const bot of bots) {
     const botId = toOptionalString(bot.botid)
@@ -869,7 +907,7 @@ export async function GET(req: NextRequest) {
       enrichmentByEnvironment.set(environmentId, enrichment.agents)
       if (enrichment.status !== 'ok') {
         issues.push({ scope: 'dataverse', code: enrichment.status, ...issueScope })
-      } else if (enrichment.transcripts !== 'ok') {
+      } else if (enrichment.transcripts !== 'ok' && enrichment.transcripts !== 'not_applicable') {
         issues.push({ scope: 'transcripts', code: enrichment.transcripts, ...issueScope })
       }
     })

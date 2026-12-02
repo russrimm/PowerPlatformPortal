@@ -54,6 +54,13 @@ export function describeAgentListIssues(meta: CopilotStudioAgentsMeta | null | u
       'are unknown there until your account has a Dataverse security role in that environment.',
     )
   }
+  const consent = select(issues, 'dataverse', ['consent_required'])
+  if (consent.length > 0) {
+    lines.push(
+      `Dataverse details for ${listEnvironments(consent)} need administrator consent: an administrator must grant this ` +
+      'portal the delegated Dataverse (Dynamics CRM) user_impersonation permission. Signing in again will not fix this.',
+    )
+  }
   const reauth = select(issues, 'dataverse', ['reauth_required'])
   if (reauth.length > 0) {
     lines.push(`Sign in again to load Dataverse details for ${listEnvironments(reauth)}.`)
@@ -66,9 +73,24 @@ export function describeAgentListIssues(meta: CopilotStudioAgentsMeta | null | u
     )
   }
 
+  const transcriptsForbidden = select(issues, 'transcripts', ['forbidden'])
+  if (transcriptsForbidden.length > 0) {
+    lines.push(
+      `Your account has no read access to conversation transcripts in ${listEnvironments(transcriptsForbidden)}, so ` +
+      'conversation counts are unavailable there. Ask an administrator to assign you the Bot Transcript Viewer ' +
+      'security role in that environment.',
+    )
+  }
+  const transcriptsReauth = select(issues, 'transcripts', ['reauth_required'])
+  if (transcriptsReauth.length > 0) {
+    lines.push(`Sign in again to load conversation counts for ${listEnvironments(transcriptsReauth)}.`)
+  }
   const transcriptsUnavailable = select(issues, 'transcripts', ['unavailable'])
   if (transcriptsUnavailable.length > 0) {
-    lines.push(`Conversation counts could not be read for ${listEnvironments(transcriptsUnavailable)}.`)
+    lines.push(
+      `Conversation counts for ${listEnvironments(transcriptsUnavailable)} could not be read because Dataverse ` +
+      'returned an error or did not respond. Reload to try again.',
+    )
   }
   const transcriptsTruncated = select(issues, 'transcripts', ['truncated', 'partial'])
   if (transcriptsTruncated.length > 0) {

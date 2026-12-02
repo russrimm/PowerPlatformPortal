@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { ArrowDownTrayIcon, PaperClipIcon } from '@heroicons/react/24/outline'
+import { classifyAuthFailure } from '@/lib/clientAuthRecovery'
 import {
   unavailableFileMessage,
   type TranscriptFileAttachment,
@@ -74,7 +75,13 @@ type DownloadState =
   | { status: 'error'; message: string }
 
 async function errorMessage(response: Response): Promise<string> {
-  if (response.status === 401) return 'Your session needs to be renewed. Sign in again, then retry the download.'
+  if (response.status === 401) {
+    // A consent or MFA gap is not an expired session; signing in again cannot fix it.
+    const failure = classifyAuthFailure(response.status, await response.json().catch(() => null), 'transcript downloads')
+    return failure && failure.kind !== 'session'
+      ? failure.message
+      : 'Your session needs to be renewed. Sign in again, then retry the download.'
+  }
   if (response.status === 403) return 'You do not have access to download this file.'
   try {
     const body = (await response.json()) as { error?: unknown }

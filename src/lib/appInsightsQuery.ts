@@ -131,7 +131,8 @@ function hasDeniedDataSource(permissions: PermissionsBlock | undefined): boolean
 export async function queryAppInsightsByResourceId(
   resourceId: string,
   query: string,
-  timespan?: string
+  timespan?: string,
+  options?: { signal?: AbortSignal }
 ): Promise<AppInsightsQueryResult> {
   if (!resourceId) throw new Error('Missing Application Insights resource ID')
   if (!query?.trim()) throw new Error('Missing KQL query')
@@ -143,6 +144,7 @@ export async function queryAppInsightsByResourceId(
   const makeRequest = (token: string) =>
     fetch(url, {
       method: 'POST',
+      signal: options?.signal,
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',

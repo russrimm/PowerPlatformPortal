@@ -7,7 +7,7 @@ vi.mock('@/lib/delegatedCca', () => ({
 
 import { DelegatedAuthRequiredError } from '@/lib/auth/errors'
 import { describeClientApiError } from '@/lib/clientApiError'
-import { getBAPDelegatedToken, getPowerAutomateDelegatedToken } from '@/lib/ppToken'
+import { getBAPDelegatedToken, getDataverseDelegatedToken, getPowerAutomateDelegatedToken } from '@/lib/ppToken'
 
 const RAW_CONSENT_ERROR =
   "invalid_grant: AADSTS65001: The user or administrator has not consented to use the application " +
@@ -60,5 +60,28 @@ describe('consent-required guidance for delegated resource tokens', () => {
 
     expect(err.clientDetail).toContain('PowerApps Service')
     expect(err.clientDetail).not.toContain('Flows.Read.All')
+  })
+
+  it('names the Dataverse permission and keeps the guidance displayable verbatim', async () => {
+    const err = await rejection(getDataverseDelegatedToken({
+      userAccessToken: unexpiredJwt(), refreshToken: 'unit-refresh', instanceUrl: 'https://org00000000.crm.dynamics.com',
+    }))
+
+    expect(err.consentRequired).toBe(true)
+    expect(err.clientDetail).toContain('Dataverse (Dynamics CRM) user_impersonation')
+    expect(err.clientDetail).not.toMatch(/AADSTS|Trace ID|Correlation|trace-secret|correlation-secret|00000000-0000-4000/)
+    expect(describeClientApiError({ status: 401, details: err.clientDetail, consentRequired: true }, 'Dataverse').message)
+      .toBe(err.clientDetail)
+  })
+
+  it('reports a consent gap seen only on the on-behalf-of attempt when no refresh token can repeat it', async () => {
+    cca.obo.mockReset().mockRejectedValue(new Error(RAW_CONSENT_ERROR))
+
+    const err = await rejection(getDataverseDelegatedToken({
+      userAccessToken: unexpiredJwt(), instanceUrl: 'https://org00000000.crm.dynamics.com',
+    }))
+
+    expect(err.reason).toBe('consent_required')
+    expect(err.clientDetail).toContain('user_impersonation')
   })
 })

@@ -2,6 +2,7 @@
 import { ConfidentialClientApplication } from '@azure/msal-node';
 import { recordCall } from '@/lib/diagnosticsStore'
 import { DelegatedAuthRequiredError, isDelegatedAuthRequiredError, type DelegatedAuthReason } from '@/lib/auth/errors'
+import { dataverseConsentDetail } from '@/lib/auth/consentGuidance'
 import { extractIdentityFromJwt, logTokenIssued } from '@/lib/auth/tokenAudit'
 import { resolveScopes, type DelegatedScopeKey } from '@/lib/auth/scopeMap'
 import { getServerTokens } from '@/lib/getServerToken'
@@ -881,6 +882,17 @@ export async function getPurviewComplianceTokenForUser(
 }
 
 /**
+ * Microsoft Purview data governance token (`https://purview.azure.net`) on behalf
+ * of the signed-in user. Purview applies the caller's own collection and Unified
+ * Catalog roles, so there is no app-only equivalent.
+ */
+export async function getPurviewDataGovernanceTokenForUser(
+  scopes: DelegatedScopeKey | readonly string[] = 'purviewDataGovernanceDefault'
+): Promise<string> {
+  return getDelegatedResourceToken(scopes, 'purviewDataGovernance')
+}
+
+/**
  * Dataverse org token **on behalf of the signed-in user**.
  *
  * Dataverse applies the caller's own security roles, so this is strictly safer
@@ -890,7 +902,16 @@ export async function getDataverseTokenForUser(instanceUrl: string): Promise<str
   // Token scope must use the root org URL (*.crm.dynamics.com), NOT the Web API
   // subdomain (*.api.crm.dynamics.com) — Dataverse rejects tokens with the wrong resource.
   const normalized = instanceUrl.replace(/\/+$/, '').replace(/\.api\.crm/i, '.crm')
-  return getDelegatedResourceToken([`${normalized}/.default`], 'dataverse')
+  try {
+    return await getDelegatedResourceToken([`${normalized}/.default`], 'dataverse')
+  } catch (err) {
+    // The generic helper keeps the raw Entra text server-side only; name the
+    // missing permission so the browser can say what an administrator must grant.
+    if (isDelegatedAuthRequiredError(err) && err.consentRequired && !err.clientDetail) {
+      throw new DelegatedAuthRequiredError('consent_required', err.message, err.requiredScopes, dataverseConsentDetail())
+    }
+    throw err
+  }
 }
 
 /**

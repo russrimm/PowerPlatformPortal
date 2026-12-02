@@ -214,6 +214,16 @@ export const ROUTES: Record<string, RouteConfig> = {
     navigable: true,
     parent: '/power-platform',
   },
+'/power-platform/environment-telemetry': {
+    title: 'Environment Telemetry',
+    navigable: true,
+    parent: '/power-platform',
+  },
+'/power-platform/purview': {
+    title: 'Microsoft Purview',
+    navigable: true,
+    parent: '/power-platform',
+  },
 '/power-platform/connectors': {
     title: 'Connector Catalog',
     navigable: true,

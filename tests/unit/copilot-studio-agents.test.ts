@@ -30,6 +30,9 @@ vi.mock('@/lib/logger', () => ({ logger: { warn: vi.fn() } }))
 import { GET } from '@/app/api/power-platform/copilot-studio/agents/route'
 import { DelegatedAuthRequiredError } from '@/lib/auth/errors'
 import { parseApiErrorResponse } from '@/lib/clientApiError'
+import { describeAgentListIssues } from '@/lib/copilot-studio/agentListIssues'
+import { getDataverseTokenForUser } from '@/lib/dataverseToken'
+import { logger } from '@/lib/logger'
 
 const TENANT = '11111111-1111-4111-8111-111111111111'
 
@@ -163,5 +166,118 @@ describe('Copilot Studio agent inventory failures', () => {
     expect(response.status).toBe(409)
     expect(mocks.inventoryToken).not.toHaveBeenCalled()
     expect(mocks.inventory).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['consent_required', 'consent_required'],
+    ['token_expired', 'reauth_required'],
+  ] as const)('reports a Dataverse %s failure as %s and words the guidance to match', async (reason, code) => {
+    mocks.inventory.mockResolvedValue(Response.json({ data: [{
+      tenantId: TENANT, agentId: 'agent-a', agentName: 'Agent A', environmentId: 'env-a',
+    }] }))
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ value: [{
+      name: 'env-a',
+      properties: { displayName: 'Dev', linkedEnvironmentMetadata: { instanceUrl: 'https://org00000000.crm.dynamics.com' } },
+    }] })))
+    vi.mocked(getDataverseTokenForUser).mockRejectedValue(new DelegatedAuthRequiredError(reason, 'AADSTS65001: Private token diagnostic'))
+
+    const response = await GET(new NextRequest('http://localhost/api/power-platform/copilot-studio/agents'))
+    const body = await response.json()
+    const guidance = describeAgentListIssues(body.meta).join(' ')
+
+    expect(response.status).toBe(200)
+    expect(body.agents).toHaveLength(1)
+    expect(body.meta.issues).toEqual([{ scope: 'dataverse', code, environmentId: 'env-a', environmentName: 'Dev' }])
+    expect(JSON.stringify(body)).not.toContain('Private token diagnostic')
+    if (code === 'consent_required') {
+      expect(guidance).toMatch(/Dev need administrator consent/)
+      expect(guidance).toMatch(/user_impersonation/)
+      expect(guidance).not.toMatch(/Sign in again to load/)
+    } else {
+      expect(guidance).toBe('Sign in again to load Dataverse details for Dev.')
+    }
+  })
+
+  describe('conversation transcript read', () => {
+    const DATAVERSE_DENIAL = {
+      error: {
+        code: '0x80040220',
+        message: 'Principal user (Id=00000000-0000-0000-0000-000000000000) is missing prvReadconversationtranscript privilege.',
+      },
+    }
+
+    function stubDataverse(transcripts: () => Response | Promise<Response>) {
+      mocks.inventory.mockResolvedValue(Response.json({ data: [{
+        tenantId: TENANT, agentId: 'agent-a', agentName: 'Agent A', environmentId: 'env-a',
+      }] }))
+      vi.mocked(getDataverseTokenForUser).mockResolvedValue('test-dataverse-token')
+      vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+        const url = String(input)
+        if (url.includes('api.bap.microsoft.com')) {
+          return Response.json({ value: [{
+            name: 'env-a',
+            properties: { displayName: 'Dev', linkedEnvironmentMetadata: { instanceUrl: 'https://org00000000.crm.dynamics.com' } },
+          }] })
+        }
+        if (url.includes('/conversationtranscripts')) return transcripts()
+        return Response.json({ value: [{ botid: 'agent-a', name: 'Agent A' }] })
+      }))
+    }
+
+    async function readAgents() {
+      const response = await GET(new NextRequest('http://localhost/api/power-platform/copilot-studio/agents'))
+      return { response, body: await response.json() }
+    }
+
+    it('names the missing role for a 403 without exposing the Dataverse message', async () => {
+      stubDataverse(() => Response.json(DATAVERSE_DENIAL, { status: 403 }))
+      const { response, body } = await readAgents()
+      const guidance = describeAgentListIssues(body.meta)
+
+      expect(response.status).toBe(200)
+      expect(body.meta).toEqual({
+        complete: false,
+        issues: [{ scope: 'transcripts', code: 'forbidden', environmentId: 'env-a', environmentName: 'Dev' }],
+      })
+      expect(body.agents[0]).toMatchObject({ transcriptCount30d: null, transcriptsByDay: null })
+      expect(guidance).toEqual([
+        expect.stringMatching(/no read access to conversation transcripts in Dev.*Bot Transcript Viewer security role/),
+      ])
+      expect(JSON.stringify(body)).not.toContain('prvReadconversationtranscript')
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('transcripts read failed (403 0x80040220)'))
+    })
+
+    it('asks for a new sign-in on a 401', async () => {
+      stubDataverse(() => new Response('{}', { status: 401 }))
+      const { body } = await readAgents()
+      expect(body.meta.issues).toEqual([{ scope: 'transcripts', code: 'reauth_required', environmentId: 'env-a', environmentName: 'Dev' }])
+      expect(describeAgentListIssues(body.meta)).toEqual(['Sign in again to load conversation counts for Dev.'])
+    })
+
+    it('stays quiet for an environment without the transcript table', async () => {
+      stubDataverse(() => new Response('{}', { status: 404 }))
+      const { body } = await readAgents()
+      expect(body.meta).toEqual({ complete: true, issues: [] })
+      expect(body.agents[0].transcriptCount30d).toBeNull()
+    })
+
+    it.each([
+      ['a 400', () => new Response('{}', { status: 400 })],
+      ['a network failure', () => { throw new TypeError('fetch failed') }],
+    ])('keeps %s as a generic unavailable state', async (_label, transcripts) => {
+      stubDataverse(transcripts)
+      const { body } = await readAgents()
+      expect(body.meta.issues).toEqual([{ scope: 'transcripts', code: 'unavailable', environmentId: 'env-a', environmentName: 'Dev' }])
+      expect(describeAgentListIssues(body.meta)).toEqual([
+        expect.stringMatching(/Conversation counts for Dev could not be read because Dataverse returned an error or did not respond/),
+      ])
+    })
+
+    it('still counts readable transcripts without reporting an issue', async () => {
+      stubDataverse(() => Response.json({ value: [{ _bot_conversationtranscriptid_value: 'agent-a', createdon: new Date().toISOString() }] }))
+      const { body } = await readAgents()
+      expect(body.meta).toEqual({ complete: true, issues: [] })
+      expect(body.agents[0]).toMatchObject({ transcriptCount30d: 1, transcriptCountTruncated: false })
+    })
   })
 })
