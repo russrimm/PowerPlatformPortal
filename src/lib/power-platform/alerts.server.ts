@@ -4,6 +4,7 @@ import path from 'path'
 
 import { ADMIN_ACTIVITY_CATEGORY } from '@/lib/adminActivity'
 import { readJsonObjectFile, writeJsonFileAtomic } from '@/lib/fileStore'
+import { toStoreUnavailable } from '@/lib/storageHealth/unavailable'
 import {
   getDriftSnapshotsContainer,
   getDriftSnapshotsContainerReadOnly,
@@ -91,8 +92,12 @@ function statusCodeOf(error: unknown): number | undefined {
   return typeof code === 'number' ? code : typeof code === 'string' ? Number(code) || undefined : undefined
 }
 
-/** Reads the tenant's alert settings. Any failure reads as disabled, so alerts stay inert. */
-export async function getAlertConfig(tenantId: string): Promise<AlertConfig> {
+/**
+ * Reads the tenant's alert settings. Throws `StoreUnavailableError` when the
+ * store cannot be read, so a page never shows "alerts are off" for an outage.
+ * A missing document is the normal first-run state and reads as disabled.
+ */
+export async function readAlertConfig(tenantId: string): Promise<AlertConfig> {
   try {
     if (!isCosmosConfigured()) {
       return normalizeAlertConfig((await readFileStore()).configs[tenantId])
@@ -103,7 +108,17 @@ export async function getAlertConfig(tenantId: string): Promise<AlertConfig> {
     )
     return normalizeAlertConfig(resource)
   } catch (error) {
-    if (statusCodeOf(error) !== 404) console.error('[pp-alerts] config read failed:', error)
+    if (statusCodeOf(error) === 404) return { ...DEFAULT_ALERT_CONFIG }
+    console.error('[pp-alerts] config read failed:', error)
+    throw toStoreUnavailable('governance-data', error, { target: isCosmosConfigured() ? 'service' : 'file' })
+  }
+}
+
+/** Reads the tenant's alert settings. Any failure reads as disabled, so scheduled alerts stay inert. */
+export async function getAlertConfig(tenantId: string): Promise<AlertConfig> {
+  try {
+    return await readAlertConfig(tenantId)
+  } catch {
     return { ...DEFAULT_ALERT_CONFIG }
   }
 }

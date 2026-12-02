@@ -4,6 +4,9 @@ import { ArrowPathIcon, ExclamationTriangleIcon, InformationCircleIcon } from '@
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { AccessStateNotice } from '@/components/ui/access-state'
+import { accessStateForCause, resolveAccessState, type AccessState } from '@/lib/accessState'
+import { readFailureBody } from '@/lib/readFailureBody'
 import {
   buildAttentionItems,
   hasUnavailableSignals,
@@ -29,7 +32,7 @@ interface TileProps {
   detail?: string
 }
 
-function PostureTile({ title, href, tile, value, detail }: TileProps) {
+export function PostureTile({ title, href, tile, value, detail }: TileProps) {
   const available = tile.status === 'ok'
   return (
     <Link
@@ -44,12 +47,17 @@ function PostureTile({ title, href, tile, value, detail }: TileProps) {
           {detail && <span className="portal-standard-muted mt-1 text-xs break-words">{detail}</span>}
         </>
       ) : (
-        <>
-          <span className="mt-1 text-lg font-semibold">
-            {tile.status === 'unauthorized' ? 'Not permitted' : 'Unavailable'}
-          </span>
-          <span className="portal-standard-muted mt-1 text-xs break-words">{tile.note}</span>
-        </>
+        <AccessStateNotice
+          variant="compact"
+          state={accessStateForCause(
+            {
+              cause: tile.cause ?? 'service_unavailable',
+              requiredPermission: tile.requiredPermission,
+              requiredScopes: tile.requiredScopes,
+            },
+            { subject: title.toLowerCase() },
+          )}
+        />
       )}
     </Link>
   )
@@ -97,6 +105,7 @@ export default function PosturePanel() {
   const [report, setReport] = useState<PostureReport | null>(null)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
+  const [failure, setFailure] = useState<AccessState | null>(null)
   const controller = useRef<AbortController | null>(null)
 
   const load = useCallback(async () => {
@@ -105,9 +114,15 @@ export default function PosturePanel() {
     controller.current = current
     setLoading(true)
     setFailed(false)
+    setFailure(null)
     try {
       const response = await fetch('/api/power-platform/posture', { cache: 'no-store', signal: current.signal })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      if (!response.ok) {
+        const body = await readFailureBody(response)
+        // Only the server's own signals decide the cause; any other failure keeps the generic message.
+        setFailure(resolveAccessState({ status: response.status, body }, { subject: 'tenant posture', canRetry: true }))
+        throw new Error(`HTTP ${response.status}`)
+      }
       setReport((await response.json()) as PostureReport)
     } catch {
       if (current.signal.aborted) return
@@ -150,11 +165,13 @@ export default function PosturePanel() {
         </p>
       )}
 
-      {failed && !report && (
-        <p role="alert" className="portal-standard-status portal-standard-status-danger rounded-lg p-3 text-sm">
-          Tenant posture could not be loaded. Try refreshing.
-        </p>
-      )}
+      {failed && !report && (failure
+        ? <AccessStateNotice state={failure} onRetry={() => void load()} />
+        : (
+          <p role="alert" className="portal-standard-status portal-standard-status-danger rounded-lg p-3 text-sm">
+            Tenant posture could not be loaded. Try refreshing.
+          </p>
+        ))}
 
       {!report && loading && (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" role="status">

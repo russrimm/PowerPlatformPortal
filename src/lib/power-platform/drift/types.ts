@@ -10,6 +10,8 @@
  * therefore needs a collector and a definition entry — never new diff logic.
  */
 
+import type { AccessCause } from '@/lib/accessState'
+
 /** Comparable leaf value. Collectors must flatten to these. */
 export type DriftValue = string | number | boolean | null
 
@@ -61,6 +63,9 @@ export interface DriftSignalResult {
    * error message, URL, or stack frame.
    */
   note?: string
+  /** Why this signal was not collected, so the report can say who can fix it. Absent when `status` is `ok`. */
+  cause?: AccessCause
+  requiredScopes?: string[]
   /** Wall-clock cost of the collector, for the freshness panel. */
   durationMs?: number
 }
@@ -116,6 +121,10 @@ export interface DriftSignalReport {
   definition: DriftSignalDefinition
   status: DriftSignalStatus
   note?: string
+  /** Why the signal was not collected, decided by the server. See `AccessCause`. */
+  cause?: AccessCause
+  /** Scope names the server reported for a consent gap. */
+  requiredScopes?: string[]
   findings: DriftFinding[]
   /** Fact count in the current snapshot. */
   currentCount: number

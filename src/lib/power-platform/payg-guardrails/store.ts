@@ -10,6 +10,7 @@ import {
   isCosmosConfigured,
 } from '@/lib/cosmos/cosmosClient'
 import { readJsonObjectFile, writeJsonFileAtomic } from '@/lib/fileStore'
+import { StoreUnavailableError, toStoreUnavailable } from '@/lib/storageHealth/unavailable'
 
 import type { EnvironmentCreditTotals } from './creditImport'
 import type { GuardrailEvaluation, PaygGuardrail, PaygGuardrailsAddonState } from './types'
@@ -32,8 +33,10 @@ import type { GuardrailEvaluation, PaygGuardrail, PaygGuardrailsAddonState } fro
  *                            stop tripping.
  * - `paygEvaluation`      — evaluation history, ages out via `defaultTtl`.
  *
- * Writes that arm or disarm enforcement throw on failure. Reads never throw —
- * a guardrail that cannot be read must not take the page down with it.
+ * Writes that arm or disarm enforcement throw on failure. The best-effort reads
+ * never throw — a guardrail that cannot be read must not take enforcement down
+ * with it. Pages use the `...OrThrow` readers, which throw `StoreUnavailableError`
+ * so an outage is shown as unavailable instead of as an empty list.
  */
 
 const STORE_DIR = path.join(process.cwd(), 'App_Data')
@@ -340,19 +343,23 @@ export async function saveCreditImport(record: StoredCreditImport): Promise<void
   resetCircuit()
 }
 
-/** The latest imported credit report, or null when none has been uploaded. */
-export async function getCreditImport(tenantId: string): Promise<StoredCreditImport | null> {
+/**
+ * The latest imported credit report, or null when none has been uploaded.
+ * Throws `StoreUnavailableError` when the store cannot be read, so an outage is
+ * not mistaken for "nothing uploaded".
+ */
+export async function getCreditImportOrThrow(tenantId: string): Promise<StoredCreditImport | null> {
   if (!isCosmosConfigured()) {
     try {
       const store = await readFileStore()
       return store.creditImports[tenantId] ?? null
     } catch (err) {
       logStoreError('file credit import read failed', err)
-      return null
+      throw toStoreUnavailable('governance-data', err, { target: 'file' })
     }
   }
 
-  if (isCircuitOpen()) return null
+  if (isCircuitOpen()) throw new StoreUnavailableError('governance-data', 'backend_unavailable')
 
   try {
     const container = getPaygGuardrailsContainerReadOnly()
@@ -369,6 +376,15 @@ export async function getCreditImport(tenantId: string): Promise<StoredCreditImp
     }
     tripCircuit()
     logStoreError('credit import read failed', err)
+    throw toStoreUnavailable('governance-data', err, { notFound: 'container_not_found' })
+  }
+}
+
+/** The latest imported credit report, or null when none was uploaded or it cannot be read. Never throws. */
+export async function getCreditImport(tenantId: string): Promise<StoredCreditImport | null> {
+  try {
+    return await getCreditImportOrThrow(tenantId)
+  } catch {
     return null
   }
 }
@@ -415,10 +431,11 @@ export async function recordEvaluation(evaluation: GuardrailEvaluation): Promise
 }
 
 /**
- * Recent evaluations, newest first. Optionally scoped to one policy.
- * Never throws; returns an empty list on failure.
+ * Recent evaluations, newest first. Optionally scoped to one policy. Throws
+ * `StoreUnavailableError` when the store cannot be read, so an outage is not
+ * mistaken for "no evaluations".
  */
-export async function listEvaluations(
+export async function listEvaluationsOrThrow(
   tenantId: string,
   options: { policyId?: string; limit?: number } = {}
 ): Promise<GuardrailEvaluation[]> {
@@ -431,11 +448,11 @@ export async function listEvaluations(
       return (policyId ? series.filter((e) => e.policyId === policyId) : series).slice(0, limit)
     } catch (err) {
       logStoreError('file evaluation read failed', err)
-      return []
+      throw toStoreUnavailable('governance-data', err, { target: 'file' })
     }
   }
 
-  if (isCircuitOpen()) return []
+  if (isCircuitOpen()) throw new StoreUnavailableError('governance-data', 'backend_unavailable')
 
   try {
     const container = getPaygGuardrailsContainerReadOnly()
@@ -464,6 +481,21 @@ export async function listEvaluations(
   } catch (err) {
     tripCircuit()
     logStoreError('evaluation query failed', err)
+    throw toStoreUnavailable('governance-data', err, { notFound: 'container_not_found' })
+  }
+}
+
+/**
+ * Recent evaluations, newest first. Optionally scoped to one policy.
+ * Never throws; returns an empty list on failure.
+ */
+export async function listEvaluations(
+  tenantId: string,
+  options: { policyId?: string; limit?: number } = {}
+): Promise<GuardrailEvaluation[]> {
+  try {
+    return await listEvaluationsOrThrow(tenantId, options)
+  } catch {
     return []
   }
 }
@@ -476,22 +508,22 @@ function defaultAddonState(tenantId: string): PaygGuardrailsAddonState {
 }
 
 /**
- * Whether the guardrails add-on is installed for a tenant. Never throws — a
- * store outage must read as "not installed" (fail closed on the capability
- * that can unlink production environments) rather than take the page down.
+ * Whether the guardrails add-on is installed for a tenant. Throws
+ * `StoreUnavailableError` when the store cannot be read, so a page can say
+ * "unavailable" instead of showing the false "not installed" state.
  */
-export async function getAddonState(tenantId: string): Promise<PaygGuardrailsAddonState> {
+export async function getAddonStateOrThrow(tenantId: string): Promise<PaygGuardrailsAddonState> {
   if (!isCosmosConfigured()) {
     try {
       const store = await readFileStore()
       return store.addons[tenantId] ?? defaultAddonState(tenantId)
     } catch (err) {
       logStoreError('file addon read failed', err)
-      return defaultAddonState(tenantId)
+      throw toStoreUnavailable('governance-data', err, { target: 'file' })
     }
   }
 
-  if (isCircuitOpen()) return defaultAddonState(tenantId)
+  if (isCircuitOpen()) throw new StoreUnavailableError('governance-data', 'backend_unavailable')
 
   try {
     const container = getPaygGuardrailsContainerReadOnly()
@@ -508,6 +540,20 @@ export async function getAddonState(tenantId: string): Promise<PaygGuardrailsAdd
     }
     tripCircuit()
     logStoreError('addon read failed', err)
+    throw toStoreUnavailable('governance-data', err, { notFound: 'container_not_found' })
+  }
+}
+
+/**
+ * Whether the guardrails add-on is installed for a tenant. Never throws — a
+ * store outage must read as "not installed" (fail closed on the capability
+ * that can unlink production environments) rather than take enforcement down.
+ * Pages use `getAddonStateOrThrow` so an outage is not shown as "not installed".
+ */
+export async function getAddonState(tenantId: string): Promise<PaygGuardrailsAddonState> {
+  try {
+    return await getAddonStateOrThrow(tenantId)
+  } catch {
     return defaultAddonState(tenantId)
   }
 }

@@ -10,6 +10,7 @@
 [Readiness validation evidence](#readiness-validation-evidence-and-remaining-gates) ·
 [Admin activity, alerts, and tenant posture](#admin-activity-alerts-and-tenant-posture) ·
 [Environment telemetry](#environment-telemetry) ·
+[Why you cannot see something](#why-you-cannot-see-something) ·
 [Copilot Credit reporting](#copilot-credit-reporting) ·
 [Consolidated inventory reports](#consolidated-inventory-reports)
 
@@ -359,6 +360,39 @@ read failed or Copilot Studio does not track the agent, instead of "Active". The
 Dataverse auditing and environment-variables modals report the failed request
 instead of "0 records".
 
+### Why you cannot see something
+
+Gated and unavailable states on the home page tiles, Admin activity, Alerts,
+Tenant drift, Pay-as-you-go guardrails, Copilot Studio agents, inventory
+reports, and the human review queue share one presentation. It gives a plain
+title, the cause, who can fix it (you, your portal administrator, your Entra
+administrator, or your portal operator), and one next action: **Sign in again**
+(the shared recovery above, which returns you to the page), **Copy a request for
+your admin** (text only, copied to your clipboard; nothing is sent), **Try
+again**, or **Open the permissions guide** at the matching section of
+[When something is unavailable to you](power-platform-api-permissions.md#when-something-is-unavailable-to-you).
+
+The cause is read from what the server reports, never guessed from a status
+code. A 403 is called a missing portal role only when the response names the
+portal permission the server checked (`requiredPermission`); a bare 403, such as
+an unregistered tenant or a Microsoft refusal, keeps the page's own message.
+Consent, an extra sign-in step and an expired session come from the existing 401
+contract (`consentRequired`, `interactionRequired`, `reason`). Messages carry only
+static permission, role and scope names, never tenant IDs, user names, host
+names, tokens or raw Microsoft errors, and they grant nothing: the server stays
+the authority for every request.
+
+Tenant drift, Pay-as-you-go guardrails, Alerts, and Admin activity read portal
+storage (Cosmos DB, Redis or the local data files). When that storage cannot be
+read, the API answers `503` with `code: "storage_unavailable"` and the page says
+storage is unavailable, instead of an empty list, "no baseline", "no guardrails",
+"alerts are off", or "not installed". Only portal administrators also receive the
+reason code from the storage health panel; everyone else learns that storage is
+unavailable and nothing more. A store that answers but is empty still reads as
+no data, and a missing Cosmos DB configuration still reads as not set up.
+Scheduled alert runs and the guardrail enforcement sweep keep their fail-closed
+behavior.
+
 Adaptive cards in the agent component list are shown as JSON on the page.
 Embedding the Adaptive Cards designer is not possible because the portal's
 Content-Security-Policy blocks third-party frames, and putting card content in a
@@ -501,8 +535,9 @@ window document, never an audit record.
 attention (high-severity drift, capacity at or above 85%, failed admin actions,
 change-freeze overrides, pending human reviews, unmanaged production or default
 environments) and shows environment, capacity, drift, review, and activity
-tiles. Each tile loads independently and reports its own unavailable or
-not-permitted state; an absent value is never shown as zero. Environments and
+tiles. Each tile loads independently and reports its own state with its cause and
+who can fix it (see [Why you cannot see something](#why-you-cannot-see-something));
+an absent value is never shown as zero. Environments and
 capacity use your delegated token and are cached for five minutes. Drift reads
 the **latest stored snapshot** and never triggers a live collection, so it is
 only as current as the last time someone opened the drift report.

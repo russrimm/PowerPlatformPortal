@@ -2,6 +2,7 @@ import 'server-only'
 
 import type { Session } from 'next-auth'
 
+import { causeFromDelegatedAuth } from '@/lib/accessCause'
 import { ADMIN_ACTIVITY_CATEGORY, toAdminActivityEntries } from '@/lib/adminActivity'
 import { isDelegatedAuthRequiredError } from '@/lib/auth/errors'
 import { cache5min, scopeCacheKey } from '@/lib/cache'
@@ -15,7 +16,7 @@ import { listHitlReviewRequests } from '@/lib/hitl-store'
 import { collectDataverseCapacity } from '@/lib/power-platform/drift/collectors/dataverseCapacity'
 import { collectEnvironments } from '@/lib/power-platform/drift/collectors/environments'
 import { buildDriftReport } from '@/lib/power-platform/drift/engine'
-import { getDriftBaseline, listDriftSnapshots } from '@/lib/power-platform/drift/store'
+import { getDriftBaselineOrThrow, listDriftSnapshotsOrThrow } from '@/lib/power-platform/drift/store'
 import {
   summarizeCapacity,
   summarizeDrift,
@@ -29,6 +30,7 @@ import {
   type PostureTileBase,
   type ReviewPosture,
 } from '@/lib/power-platform/posture'
+import { isStoreUnavailableError } from '@/lib/storageHealth/unavailable'
 
 const TILE_TIMEOUT_MS = 12_000
 const ACTIVITY_WINDOW_MS = 24 * 60 * 60 * 1000
@@ -50,24 +52,40 @@ function withTimeout<T>(operation: Promise<T>, label: string): Promise<T> {
   return Promise.race([operation, timeout]).finally(() => clearTimeout(timer))
 }
 
-/** Runs one tile loader and converts every failure into that tile's own status. */
+/** Runs one tile loader and converts every failure into that tile's own status and cause. */
 async function settleTile<T extends PostureTileBase>(
   label: string,
   empty: Omit<T, keyof PostureTileBase>,
   load: () => Promise<T>,
+  /** What an unclassified failure most likely means: Microsoft's service, or the portal's own storage. */
+  source: 'service' | 'storage' = 'service',
 ): Promise<T> {
   try {
     return await withTimeout(load(), label)
   } catch (error) {
     if (error instanceof PostureTileError) return { ...empty, ...error.tile } as T
     if (isDelegatedAuthRequiredError(error)) {
-      return unavailableTile<T>(empty, 'unauthorized', 'Your account needs to re-consent before this can be shown.')
+      const why = causeFromDelegatedAuth(error)
+      const note = why.cause === 'consent_required'
+        ? 'An administrator must grant consent before this can be shown.'
+        : why.cause === 'interaction_required'
+          ? 'An extra sign-in step is required before this can be shown.'
+          : 'Your sign-in expired.'
+      return unavailableTile<T>(empty, 'unauthorized', note, why)
     }
     if (error instanceof TenantAccessError && error.status === 403) {
-      return unavailableTile<T>(empty, 'unauthorized', 'Your portal role does not include this signal.')
+      return unavailableTile<T>(empty, 'unauthorized', 'Your portal role does not include this signal.', {
+        cause: 'portal_permission',
+        ...(error.requiredPermission ? { requiredPermission: error.requiredPermission } : {}),
+      })
+    }
+    if (isStoreUnavailableError(error)) {
+      return unavailableTile<T>(empty, 'unavailable', 'Portal storage is unavailable.', { cause: 'storage_unavailable' })
     }
     console.error(`[pp-posture:${label}] failed:`, error)
-    return unavailableTile<T>(empty, 'unavailable', 'This signal could not be loaded.')
+    return unavailableTile<T>(empty, 'unavailable', 'This signal could not be loaded.', {
+      cause: source === 'storage' ? 'storage_unavailable' : 'service_unavailable',
+    })
   }
 }
 
@@ -98,7 +116,9 @@ function loadEnvironments({ session }: PostureContext): Promise<EnvironmentsPost
     cache5min(key, async () => {
       const { result, environments } = await collectEnvironments()
       if (result.status !== 'ok') {
-        throw new PostureTileError({ status: result.status, note: result.note })
+        throw new PostureTileError({
+          status: result.status, note: result.note, cause: result.cause, requiredScopes: result.requiredScopes,
+        })
       }
       return summarizeEnvironments(environments)
     }),
@@ -111,7 +131,9 @@ function loadCapacity({ session }: PostureContext): Promise<CapacityPosture> {
     cache5min(key, async () => {
       const result = await collectDataverseCapacity()
       if (result.status !== 'ok') {
-        throw new PostureTileError({ status: result.status, note: result.note })
+        throw new PostureTileError({
+          status: result.status, note: result.note, cause: result.cause, requiredScopes: result.requiredScopes,
+        })
       }
       return summarizeCapacity(result.facts)
     }),
@@ -121,23 +143,28 @@ function loadCapacity({ session }: PostureContext): Promise<CapacityPosture> {
 /** Reads the most recent stored snapshot. It never triggers a live collection. */
 export function loadDriftPosture(tenantId: string): Promise<DriftPosture> {
   return settleTile('drift', EMPTY_DRIFT, async () => {
-    const [baseline, history] = await Promise.all([getDriftBaseline(tenantId), listDriftSnapshots(tenantId, 50)])
+    // Strict reads: an unreadable store must not look like "no snapshot yet".
+    const [baseline, history] = await Promise.all([
+      getDriftBaselineOrThrow(tenantId),
+      listDriftSnapshotsOrThrow(tenantId, 50),
+    ])
     const [latest, ...earlier] = history
     if (!latest) {
       throw new PostureTileError({
         status: 'unavailable',
         note: 'No drift snapshot has been captured yet.',
+        cause: 'no_data',
       })
     }
     return summarizeDrift(buildDriftReport(latest, baseline, earlier))
-  })
+  }, 'storage')
 }
 
 export function loadReviewPosture(tenantId: string): Promise<ReviewPosture> {
   return settleTile('review', EMPTY_REVIEW, async () => {
     const pending = await listHitlReviewRequests(tenantId, { status: 'pending' })
     return { status: 'ok', pending: pending.length }
-  })
+  }, 'storage')
 }
 
 export function loadActivityPosture(
@@ -146,7 +173,7 @@ export function loadActivityPosture(
 ): Promise<ActivityPosture> {
   return settleTile('activity', EMPTY_ACTIVITY, async () => {
     if (!isCosmosConfigured()) {
-      throw new PostureTileError({ status: 'unavailable', note: 'Audit storage is not configured.' })
+      throw new PostureTileError({ status: 'unavailable', note: 'Audit storage is not configured.', cause: 'not_configured' })
     }
 
     const now = new Date()
@@ -154,7 +181,9 @@ export function loadActivityPosture(
       readRecent(new Date(now.getTime() - ACTIVITY_WINDOW_MS).toISOString(), now.toISOString()),
       listFreezeWindows ? listFreezeWindows() : Promise.resolve([]),
     ])
-    if (!result.ok) throw new Error('Activity query was rejected')
+    if (!result.ok) {
+      throw new PostureTileError({ status: 'unavailable', note: 'This signal could not be loaded.' })
+    }
 
     const entries = toAdminActivityEntries(result.items)
     const time = now.getTime()
@@ -168,13 +197,14 @@ export function loadActivityPosture(
         .filter(window => Date.parse(window.start) <= time && time <= Date.parse(window.end))
         .map(window => ({ id: window.id, name: window.name, end: window.end })),
     }
-  })
+  }, 'storage')
 }
 
 function loadInteractiveActivity({ canViewAudit }: PostureContext): Promise<ActivityPosture> {
   if (!canViewAudit) {
     return Promise.resolve(unavailableTile<ActivityPosture>(
       EMPTY_ACTIVITY, 'unauthorized', 'Your portal role does not include audit access.',
+      { cause: 'portal_permission', requiredPermission: 'audit.view' },
     ))
   }
   return loadActivityPosture(

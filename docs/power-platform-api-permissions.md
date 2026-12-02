@@ -395,6 +395,110 @@ This standalone application includes no script that grants that permission.
   [environment configuration](ENVIRONMENT-VARIABLES.md). Production callbacks
   require the dedicated connector secret, valid scoped payloads, and Redis.
 
+## When something is unavailable to you
+
+Tiles and pages that cannot show something say why, who can fix it, and the one
+thing to do next. The portal only explains: the server decides access, and the
+message is built from fixed wording plus the static permission, role or scope
+name the server reports. It never shows tenant IDs, user names, host names,
+tokens or raw Microsoft errors. **Copy a request for your admin** only copies
+text to your clipboard; it sends nothing and starts no approval workflow.
+
+| You see | Cause | Who can fix it |
+| --- | --- | --- |
+| Role needed | [Your portal role does not include it](#your-portal-role-does-not-include-it) | Your portal administrator |
+| Consent needed | [Admin consent is missing](#admin-consent-is-missing) | Your Entra administrator |
+| Extra sign-in needed | [An extra sign-in step is required](#an-extra-sign-in-step-is-required) | You |
+| Sign-in expired | [Your sign-in expired](#your-sign-in-expired) | You |
+| Denied by Microsoft | [Microsoft denied access](#microsoft-denied-access) | You, then your Entra administrator |
+| Not reachable | [A Microsoft service did not respond](#a-microsoft-service-did-not-respond) | You, by trying again |
+| Storage unavailable | [Portal storage is unavailable](#portal-storage-is-unavailable) | Your portal operator |
+| Not set up | [A feature is not set up](#a-feature-is-not-set-up) | Your portal operator |
+| No data yet | [There is no data yet](#there-is-no-data-yet) | Nobody; nothing is wrong |
+
+### Your portal role does not include it
+
+The server rejected the request because your portal role lacks the permission
+named in the message. Portal roles come from Entra app roles, directory roles,
+group mappings or the email defaults described in
+[Portal RBAC](rbac-entra-app-roles.md). The permissions the portal checks, and
+the roles that include them, are:
+
+| Permission | Roles that include it | Used for |
+| --- | --- | --- |
+| `portal.read`, `reports.view` | Portal Viewer, Portal Operator, Portal Admin | Reading pages and reports |
+| `portal.write` | Portal Operator, Portal Admin | Changes such as alert settings and change freeze windows |
+| `audit.view` | Portal Operator, Portal Admin | Admin activity and alert settings |
+| `rbac.view` | Portal Operator, Portal Admin | Viewing role assignments |
+| `rbac.manage` | Portal Admin | Managing roles and the storage health panel |
+
+The home page area itself is shown to accounts with the Global Administrator,
+Global Reader, Power Platform Administrator or Dynamics 365 Administrator Entra
+role, or the Portal Admin app role. For example, the Admin activity tile on the
+home page shows **Role needed** to a Portal Viewer, because that tile needs
+`audit.view`. Ask your portal administrator to assign the role, then sign in
+again.
+
+### Admin consent is missing
+
+Microsoft rejected the delegated token request because no administrator has
+approved this portal for the named resource and scope in your organization
+(`AADSTS65001`). Signing in again does not help. An Entra administrator reviews
+and grants only the minimum delegated permission; see
+[Delegated resource inventory](#delegated-resource-inventory) for the resource
+and scope each feature uses, and
+[Microsoft Flow Service consent](#microsoft-flow-service-consent) for the flows
+steps. Then retry.
+
+### An extra sign-in step is required
+
+Microsoft requires multifactor authentication or a Conditional Access check
+for the resource (`AADSTS50076`). This is not a lost portal session. Choose
+**Sign in again**, finish the extra step in the same organization, and you return
+to the page. The portal never repeats this automatically, so it cannot loop.
+
+### Your sign-in expired
+
+The portal session ended or its stored token can no longer be used. **Sign in
+again** clears the portal's stale cookies, signs you in (often silently) and
+returns you to the same page.
+
+### Microsoft denied access
+
+A Microsoft service returned HTTP 403 for your account, for example the Power
+Platform inventory. Check that you hold an active Power Platform Administrator
+role in the selected tenant (activate it in PIM if your organization requires
+that), then sign in again. If access is still denied, ask your Entra
+administrator to confirm the role and the portal's delegated permissions. A 403
+alone does not prove that consent is missing.
+
+### A Microsoft service did not respond
+
+A Microsoft API returned an error or nothing at all. This is not a permission
+problem and does not mean you have no items. Try again in a few minutes.
+
+### Portal storage is unavailable
+
+The portal's own store (Cosmos DB, Redis or the local data directory) did not
+answer, so drift baselines, pay-as-you-go guardrails, alert settings, audit
+records or human review requests cannot be read. The page shows this instead of
+an empty list or zero counts, and nothing is changed or lost by the message.
+Only a portal operator can fix it. Portal administrators can open **Tenants and
+roles** and read the storage health panel, which lists the cause per backend;
+other roles see only that storage is unavailable. See [Storage](STORAGE.md).
+
+### A feature is not set up
+
+The feature needs operator configuration, for example Cosmos DB for admin
+activity or an alert webhook. Nothing is wrong with your account. The portal
+operator sets it up using [Environment configuration](ENVIRONMENT-VARIABLES.md).
+
+### There is no data yet
+
+The portal read the source successfully and nothing has been recorded, for
+example no drift snapshot has been captured yet. This is not an error. Open the
+page that creates the data (for example Tenant drift) to record the first one.
+
 ## Troubleshooting without broadening access
 
 | Symptom | Action |

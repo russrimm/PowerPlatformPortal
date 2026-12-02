@@ -5,11 +5,14 @@ import Link from 'next/link'
 import { CpuChipIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline'
 import PageHeader from '@/app/components/PageHeader'
 import EmptyState from '@/app/components/ui/EmptyState'
+import { AccessStateNotice } from '@/components/ui/access-state'
 import AgentCard from './components/AgentCard'
 import AppInsightsModal from './components/AppInsightsModal'
 import AgentQuarantineControl from './[agentId]/components/AgentQuarantineControl'
+import { resolveAccessState, type AccessState } from '@/lib/accessState'
 import { describeAgentListIssues } from '@/lib/copilot-studio/agentListIssues'
 import { describeCaughtClientError, parseApiErrorResponse } from '@/lib/clientApiError'
+import { readFailureBody } from '@/lib/readFailureBody'
 import type { CopilotStudioAgent, CopilotStudioAgentsMeta } from '@/types/agentAnalytics'
 
 export interface ConnectorIconInfo {
@@ -56,6 +59,8 @@ export default function CopilotStudioDashboard() {
   const [fetchedAt, setFetchedAt] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // Why the agent list failed to load, from the server's own flags and codes (never guessed from the status).
+  const [access, setAccess] = useState<AccessState | null>(null)
   const [loadedAt, setLoadedAt] = useState<Date | null>(null)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<FilterMode>('all')
@@ -73,9 +78,12 @@ export default function CopilotStudioDashboard() {
   const fetchAgents = useCallback(async (refresh = false) => {
     setLoading(true)
     setError(null)
+    setAccess(null)
     try {
       const res = await fetch(`/api/power-platform/copilot-studio/agents${refresh ? '?refresh=1' : ''}`)
       if (!res.ok) {
+        const body = await readFailureBody(res.clone())
+        setAccess(resolveAccessState({ status: res.status, body }, { subject: 'the Copilot Studio agent list', canRetry: true }))
         throw await parseApiErrorResponse(res, 'Copilot Studio agents')
       }
       const data = await res.json() as {
@@ -350,7 +358,10 @@ export default function CopilotStudioDashboard() {
       </div>
 
       {/* State: error */}
-      {error && (
+      {error && access && (
+        <AccessStateNotice state={access} onRetry={() => void fetchAgents()} />
+      )}
+      {error && !access && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--portal-standard-danger-text)/30 bg-(--portal-standard-danger-bg) p-4 text-sm text-(--portal-standard-danger-text)">
           <span>
             Could not load agents: {error}{agents.length > 0 ? ' Showing the last loaded results.' : ''}

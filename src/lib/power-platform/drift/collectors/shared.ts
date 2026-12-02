@@ -1,6 +1,8 @@
 import 'server-only'
 
 import type { DriftSignalId, DriftSignalResult, DriftValue } from '../types'
+import { causeFromDelegatedAuth } from '@/lib/accessCause'
+import type { TileCause } from '@/lib/power-platform/posture'
 
 /**
  * Shared plumbing for drift collectors.
@@ -92,13 +94,15 @@ export async function fetchJson<T = unknown>(
 export function unavailable(
   signal: DriftSignalId,
   note: string,
-  startedAt?: number
+  startedAt?: number,
+  why?: TileCause
 ): DriftSignalResult {
   return {
     signal,
     status: 'unavailable',
     facts: [],
     note,
+    ...(why ?? {}),
     durationMs: startedAt ? Date.now() - startedAt : undefined,
   }
 }
@@ -106,15 +110,34 @@ export function unavailable(
 export function unauthorized(
   signal: DriftSignalId,
   note: string,
-  startedAt?: number
+  startedAt?: number,
+  why?: TileCause
 ): DriftSignalResult {
   return {
     signal,
     status: 'unauthorized',
     facts: [],
     note,
+    ...(why ?? {}),
     durationMs: startedAt ? Date.now() - startedAt : undefined,
   }
+}
+
+/**
+ * Result for an upstream call that returned a non-OK HTTP status. A 401 or 403
+ * is the service refusing this account, which is a different problem from the
+ * service being down, so the two are reported separately.
+ */
+export function upstreamFailure(
+  signal: DriftSignalId,
+  status: number | null,
+  note: string,
+  startedAt?: number
+): DriftSignalResult {
+  if (status === 401 || status === 403) {
+    return unauthorized(signal, note, startedAt, { cause: 'service_denied' })
+  }
+  return unavailable(signal, note, startedAt, { cause: 'service_unavailable' })
 }
 
 /**
@@ -137,13 +160,14 @@ export async function safeCollect(
       return unauthorized(
         signal,
         'Your account needs to re-consent before this signal can be collected.',
-        startedAt
+        startedAt,
+        causeFromDelegatedAuth(error)
       )
     }
     // The real error is logged; the note stays generic so nothing upstream
     // leaks into the response body.
     console.error(`[pp-drift:${signal}] collector failed:`, error)
-    return unavailable(signal, 'This signal could not be collected.', startedAt)
+    return unavailable(signal, 'This signal could not be collected.', startedAt, { cause: 'service_unavailable' })
   }
 }
 

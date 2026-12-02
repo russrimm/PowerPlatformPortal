@@ -85,6 +85,13 @@ memory and log a warning.
   last 50 snapshots per tenant, the guardrail file the last 50 evaluations).
 - The KPI snapshot container helpers in `cosmosClient.ts` are not used by this
   standalone portal, so that container is not required or checked.
+- When this data cannot be read (Cosmos DB unreachable or not authorized, or a
+  data file unreadable), the drift, guardrail, add-on and alert settings APIs
+  answer `503` with `code: "storage_unavailable"` and the pages say storage is
+  unavailable. They never show an empty list, "no baseline", "no guardrails",
+  "alerts are off" or "not installed" for an outage. Portal administrators also
+  get the reason code from the health check above; see
+  [When something is unavailable to you](power-platform-api-permissions.md#portal-storage-is-unavailable).
 
 ### Tenants and roles (files)
 

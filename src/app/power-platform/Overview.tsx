@@ -6,6 +6,8 @@ import AREAS from '@/app/graph-explorer/nav-areas'
 import { filterAreasByNavScopes } from '@/lib/navPermissions'
 import { mapAreasToNavGroups, type NavItemModel } from '@/components/nav/navModel'
 import { navGroupIcon } from '@/components/nav/navGroupIcons'
+import { AccessStateNotice } from '@/components/ui/access-state'
+import { accessStateForCause } from '@/lib/accessState'
 import { ChevronDownIcon } from '@heroicons/react/24/outline'
 import PosturePanel from './PosturePanel'
 
@@ -26,9 +28,11 @@ export default function Overview() {
   const { data: session } = useSession()
   const areas = filterAreasByNavScopes(AREAS, session?.user?.navScopes ?? null)
   if (areas.length === 0) {
-    return <section className="portal-card rounded-2xl border p-6" role="status">
-      <h1 className="text-2xl font-semibold">Power Platform access</h1>
-      <p className="mt-3">Your directory roles do not grant Power Platform navigation access. Contact your administrator.</p>
+    // The portal decided at sign-in which Entra roles this account holds; this only explains that decision.
+    const state = accessStateForCause({ cause: 'portal_permission', navigation: true }, { subject: 'Power Platform' })
+    return <section className="space-y-4" aria-labelledby="pp-access-heading">
+      <h1 id="pp-access-heading" className="text-2xl font-semibold">Power Platform access</h1>
+      <AccessStateNotice state={state} />
     </section>
   }
 

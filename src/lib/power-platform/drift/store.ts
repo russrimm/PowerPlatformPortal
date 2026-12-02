@@ -10,6 +10,7 @@ import {
   isCosmosConfigured,
 } from '@/lib/cosmos/cosmosClient'
 import { readJsonObjectFile, writeJsonFileAtomic } from '@/lib/fileStore'
+import { StoreUnavailableError, toStoreUnavailable } from '@/lib/storageHealth/unavailable'
 
 import type { DriftBaseline, DriftSnapshot } from './types'
 
@@ -125,21 +126,23 @@ const FILE_SNAPSHOT_LIMIT = 50
 // ── Baseline ─────────────────────────────────────────────────────────────────
 
 /**
- * Read the approved baseline, or null when none has been captured.
- * Never throws — the report degrades to "no baseline" rather than failing.
+ * Read the approved baseline, or null when none has been captured. Throws
+ * `StoreUnavailableError` when the store cannot be read, so a caller can say
+ * "unavailable" instead of the false "no baseline". Honors the circuit breaker
+ * by throwing rather than returning null.
  */
-export async function getDriftBaseline(tenantId: string): Promise<DriftBaseline | null> {
+export async function getDriftBaselineOrThrow(tenantId: string): Promise<DriftBaseline | null> {
   if (!isCosmosConfigured()) {
     try {
       const store = await readFileStore()
       return store.baselines[tenantId] ?? null
     } catch (err) {
       logStoreError('file baseline read failed', err)
-      return null
+      throw toStoreUnavailable('governance-data', err, { target: 'file' })
     }
   }
 
-  if (isCircuitOpen()) return null
+  if (isCircuitOpen()) throw new StoreUnavailableError('governance-data', 'backend_unavailable')
 
   try {
     const container = getDriftSnapshotsContainerReadOnly()
@@ -157,6 +160,19 @@ export async function getDriftBaseline(tenantId: string): Promise<DriftBaseline 
     }
     tripCircuit()
     logStoreError('baseline read failed', err)
+    throw toStoreUnavailable('governance-data', err, { notFound: 'container_not_found' })
+  }
+}
+
+/**
+ * Read the approved baseline, or null when none has been captured or it cannot
+ * be read. Never throws; use `getDriftBaselineOrThrow` when a failure must not
+ * read as "no baseline".
+ */
+export async function getDriftBaseline(tenantId: string): Promise<DriftBaseline | null> {
+  try {
+    return await getDriftBaselineOrThrow(tenantId)
+  } catch {
     return null
   }
 }
@@ -229,10 +245,10 @@ export async function recordDriftSnapshot(snapshot: DriftSnapshot): Promise<void
 }
 
 /**
- * Most recent snapshots, newest first. Used for the history strip.
- * Never throws; returns an empty list on failure.
+ * Most recent snapshots, newest first. Throws `StoreUnavailableError` when the
+ * store cannot be read, so an outage is not mistaken for "no history".
  */
-export async function listDriftSnapshots(
+export async function listDriftSnapshotsOrThrow(
   tenantId: string,
   limit = 20
 ): Promise<DriftSnapshot[]> {
@@ -242,11 +258,11 @@ export async function listDriftSnapshots(
       return [...(store.snapshots[tenantId] ?? [])].reverse().slice(0, limit)
     } catch (err) {
       logStoreError('file snapshot read failed', err)
-      return []
+      throw toStoreUnavailable('governance-data', err, { target: 'file' })
     }
   }
 
-  if (isCircuitOpen()) return []
+  if (isCircuitOpen()) throw new StoreUnavailableError('governance-data', 'backend_unavailable')
 
   try {
     const container = getDriftSnapshotsContainerReadOnly()
@@ -273,6 +289,22 @@ export async function listDriftSnapshots(
   } catch (err) {
     tripCircuit()
     logStoreError('snapshot query failed', err)
+    throw toStoreUnavailable('governance-data', err, { notFound: 'container_not_found' })
+  }
+}
+
+/**
+ * Most recent snapshots, newest first. Never throws; returns an empty list on
+ * failure. Use `listDriftSnapshotsOrThrow` when an outage must not read as
+ * "no history".
+ */
+export async function listDriftSnapshots(
+  tenantId: string,
+  limit = 20
+): Promise<DriftSnapshot[]> {
+  try {
+    return await listDriftSnapshotsOrThrow(tenantId, limit)
+  } catch {
     return []
   }
 }

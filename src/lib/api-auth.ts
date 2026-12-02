@@ -134,10 +134,14 @@ export function hasPermissionForSession(session: Session, permission: Permission
 
 /**
  * Verify permission and return forbidden response if missing.
+ *
+ * The 403 body names the permission that was missing. That is a static name
+ * from the role table, never a user, tenant or resource, so the UI can say
+ * exactly what is needed without guessing from the status code.
  */
 export function requirePermission(session: Session, permission: Permission): NextResponse | null {
   if (!hasPermissionForSession(session, permission)) {
-    return FORBIDDEN_RESPONSE()
+    return FORBIDDEN_RESPONSE(permission)
   }
   return null
 }
@@ -156,10 +160,11 @@ export function requirePermission(session: Session, permission: Permission): Nex
  * }
  * ```
  */
-export const FORBIDDEN_RESPONSE = () => NextResponse.json(
+export const FORBIDDEN_RESPONSE = (requiredPermission?: Permission) => NextResponse.json(
   {
     error: 'Forbidden',
-    message: 'Insufficient permissions. Admin access required.'
+    message: 'Insufficient permissions. Admin access required.',
+    ...(requiredPermission ? { code: 'portal_permission_required', requiredPermission } : {}),
   },
   { status: 403 }
 )
