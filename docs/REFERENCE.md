@@ -400,9 +400,9 @@ fixture and negative-access checks: no signed-in modal, recovery redirect, or
 storage write was exercised against a live tenant.
 
 The storage durability and health pass (see [STORAGE.md](STORAGE.md)) passed
-**453 tests (5 skipped: the Redis integration tests, which need a real Redis) in
+**455 tests (5 skipped: the Redis integration tests, which need a real Redis) in
 48 files**, typecheck, lint (131 warnings, zero errors, unchanged), and the
-production build. A signed-out isolated production server returned 401 for
+production build; the same commands passed on the Ubuntu CI runner. A signed-out isolated production server returned 401 for
 `GET /api/admin/storage-health` (with and without `?refresh=1`), 405 for `POST`,
 and the minimal `/api/auth/check` liveness response; the helper server was
 stopped afterward. The panel was rendered from fixture reports (healthy, needs
@@ -412,7 +412,12 @@ horizontal overflow. These are fixture and negative-access checks: locally,
 nothing contacted a real Redis, a Cosmos DB account or any Azure resource, and no
 signed-in administrator page was exercised against a live tenant. Local tests use
 an in-process fake Redis client and a Cosmos DB SDK fixture; the real-Redis
-integration test runs only in the `Redis integration` GitHub Actions workflow.
+integration test (6 tests: probe, canary cleanup, session restart durability with
+its 24 hour TTL and sign-out, unreachable server, password-protected server) runs
+only in the `Redis integration` GitHub Actions workflow, where it passed against a
+`redis:7-alpine` service container. Its first run exposed a classification bug that
+the fake could not (node-redis error classes do not set `name`), which is fixed
+and covered by a unit test.
 
 An isolated production server without live integration credentials exercised
 all **366 explicitly exported non-auth API methods**: 364 returned 401, the
