@@ -61,7 +61,7 @@ Microsoft's service and the signed-in user's roles remain the final authority.
 | Environment discovery, Power Apps management, legacy BAP | PowerApps Service, application ID `475226c6-020e-4fb2-8a90-7a972cbfc1d4`; `https://service.powerapps.com/.default` | Delegated `user_impersonation` and the user's environment/Power Platform roles |
 | Modern inventory, governance, licensing, Copilot Studio | Power Platform API, application ID `8578e004-a5c6-46e7-913e-12f58912df43`; `https://api.powerplatform.com/.default` | Granular scopes for the API namespace/operation, not `user_impersonation`; see below |
 | Power Automate flows | Microsoft Flow Service, application ID `7df0a125-d3be-4c96-aa54-591f83ff541c`; `https://service.flow.microsoft.com//.default` | Delegated `Flows.Read.All` to list and inspect flows and connectors; add `Flows.Manage.All` only to delete or share flows; see [Microsoft Flow Service consent](#microsoft-flow-service-consent) |
-| Dataverse tables, solutions, transcripts, security and ALM | Selected organization's root Dataverse URL with `/.default` | Delegated `user_impersonation`; the signed-in user's Dataverse table/security roles and solution privileges |
+| Dataverse tables, solutions, transcripts, security and ALM | Dataverse (also shown as Dynamics CRM or Common Data Service), application ID `00000007-0000-0000-c000-000000000000`; the selected organization's root Dataverse URL with `/.default` | Delegated `user_impersonation`, plus the signed-in user's Dataverse table/security roles and solution privileges in each environment; see [Dataverse consent and environment access](#dataverse-consent-and-environment-access) |
 | Subscriptions, billing, cost and ARM-backed reports | `https://management.azure.com/.default` | Azure Service Management delegated `user_impersonation` and appropriate subscription/billing RBAC |
 | Copilot Studio Application Insights queries | Azure Monitor Logs, `https://api.loganalytics.io/.default` | API's delegated data-read access and readable component/workspace resources; partial-access results are not complete evidence |
 | Copilot Studio botmanagement/App Insights configuration | Power Virtual Agents, `96ff4394-9197-43aa-b393-6a41652e21f8/.default` | Provider-approved delegated `user_impersonation` for this audience; availability/consent can be restricted |
@@ -108,9 +108,41 @@ intentional: the API's identifier URI is `https://service.flow.microsoft.com/`
 and Microsoft requires the audience to match exactly, trailing slash included.
 It does not cause consent errors.
 
+### Dataverse consent and environment access
+
+Dataverse calls depend on two independent things. Only the first is an Entra
+administrator task.
+
+1. **Tenant consent (Entra).** The portal requests a token for each environment
+   with `<environment URL>/.default`. Those URLs resolve to the first-party
+   Dataverse application, so one tenant-wide delegated grant of
+   `user_impersonation` covers every environment in the organization. It is not
+   granted per environment. Without it, Entra rejects the token request with
+   `AADSTS65001`. The portal then shows "Admin consent required for the
+   Dataverse API" (the Copilot Studio agent list says Dataverse details need
+   administrator consent). Signing in again does not fix this.
+2. **Environment access (Dataverse).** Once a token is issued, Dataverse applies
+   the signed-in user's own security roles. A user with no user record or role in
+   an environment gets HTTP 401/403 for that environment only (for example
+   `UserNotMemberOfOrg`, `0x80072560`, or a missing privilege). A consent grant
+   does not change this. Add the user in that environment under **Power Platform
+   admin center** > **Environments** > the environment > **Settings** > **Users +
+   permissions** > **Users**, then assign a security role that carries the needed
+   privileges.
+
+To fix the consent gap, follow the same two steps as for
+[Microsoft Flow Service](#microsoft-flow-service-consent), choosing **Dataverse**
+(listed as **Dynamics CRM** in some tenants) and the delegated permission
+`user_impersonation`. To approve only that permission, create the tenant-wide
+grant through Microsoft Graph (`oauth2PermissionGrants` with `consentType`
+`AllPrincipals`, the portal's enterprise application as `clientId`, the Dataverse
+service principal as `resourceId`, and `scope` `user_impersonation`) instead of
+using **Grant admin consent**.
+
 The portal does not use a privileged Dataverse application user as a fallback
 when a user's delegated read/write is denied. Configuring `DATAVERSE_*` does not
-grant the interactive user additional access.
+grant the interactive user additional access, and an application user cannot
+repair a missing consent grant or a missing user role.
 
 ### Power Platform API namespaces
 
@@ -178,6 +210,7 @@ This standalone application includes no script that grants that permission.
 | Redirect URI mismatch / AADSTS50011 | Match scheme, host, port, path, and Web platform against `AUTH_URL` and `/api/auth/callback/azure-ad`; restart after configuration changes |
 | Wrong account/organization | Use the account chooser and inspect the portal's verified account/tenant display; do not change UPN hints to grant access |
 | AADSTS65001 / `consentRequired` | Identify the failed **resource audience** and have its administrator review the minimum delegated consent in that organization |
+| Dataverse HTTP 401/403 or "not a member of the organization" after a token was issued | The signed-in user lacks a user record or security role in that environment; add them there (see [Dataverse consent and environment access](#dataverse-consent-and-environment-access)). Tenant consent does not fix this |
 | AADSTS50076 / `interactionRequired`, possibly nested in S2S33107 | Complete interactive Azure MFA/Conditional Access in the same organization; this is not automatically a lost portal session |
 | Provider HTTP 403 | Check the selected environment/tenant, active PIM/provider role, API availability, and license; do not infer missing consent or widen permissions from status alone |
 | `SessionConfigurationChanged`, expired or lost session | Sign in again after credential/configuration changes or a development restart; process-local token state does not survive restart |
@@ -193,6 +226,8 @@ not trigger automatic sign-out/retry loops for a still-valid portal session.
 
 - [Power Platform API authentication](https://learn.microsoft.com/power-platform/admin/programmability-authentication-v2) (use this portal's Web callback above, not the SDK guide's native-client redirect)
 - [Power Platform delegated permission reference](https://learn.microsoft.com/power-platform/admin/programmability-permission-reference)
+- [Use OAuth authentication with Microsoft Dataverse](https://learn.microsoft.com/power-apps/developer/data-platform/authenticate-oauth)
+- [Create an oAuth2PermissionGrant](https://learn.microsoft.com/graph/api/oauth2permissiongrant-post)
 - [Power Platform REST reference](https://learn.microsoft.com/rest/api/power-platform/)
 - [Microsoft identity platform account types](https://learn.microsoft.com/entra/identity-platform/v2-supported-account-types)
 - [App registration redirect URI restrictions](https://learn.microsoft.com/entra/identity-platform/reply-url)

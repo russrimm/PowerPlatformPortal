@@ -154,8 +154,12 @@ type TranscriptStatus = 'ok' | 'truncated' | 'unavailable'
 
 interface EnvironmentEnrichment {
   agents: Map<string, DataverseAgentEnrichment>
-  /** `forbidden` is a Dataverse 401/403 (no security role); `unavailable` is any other failure. */
-  status: 'ok' | 'forbidden' | 'reauth_required' | 'unavailable'
+  /**
+   * `forbidden` is a Dataverse 401/403 (no security role); `consent_required` means the portal has no
+   * delegated Dataverse consent in the signed-in tenant; `reauth_required` is a missing or expired
+   * session; `unavailable` is any other failure.
+   */
+  status: 'ok' | 'forbidden' | 'consent_required' | 'reauth_required' | 'unavailable'
   transcripts: TranscriptStatus
 }
 
@@ -520,7 +524,10 @@ async function getDataverseAgentEnrichmentForEnv(instanceUrl: string): Promise<E
   try {
     token = await getDataverseTokenForUser(instanceUrl)
   } catch (error) {
-    if (isDelegatedAuthRequiredError(error)) return unavailable('reauth_required')
+    if (isDelegatedAuthRequiredError(error)) {
+      // A consent gap is an administrator task; signing in again cannot fix it.
+      return unavailable(error.reason === 'consent_required' ? 'consent_required' : 'reauth_required')
+    }
     return unavailable('unavailable')
   }
   if (!token) return unavailable('unavailable')

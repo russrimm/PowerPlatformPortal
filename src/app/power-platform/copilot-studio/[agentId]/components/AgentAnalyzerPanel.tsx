@@ -18,6 +18,7 @@ import type {
   ToolAnalysis,
 } from '@/lib/copilot-studio/analyzer'
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
+import { classifyAuthFailure } from '@/lib/clientAuthRecovery'
 import { formatAbsoluteDateTime, parseDateValue } from '@/lib/time'
 
 interface TranscriptListItem {
@@ -298,11 +299,15 @@ function ScopedAgentAnalyzerPanel({
         const data = await res.json()
         if (controller.signal.aborted) return
         if (!res.ok) {
-          setAnalyzeError(res.status === 401
-            ? 'Sign in again to analyze this transcript.'
-            : res.status === 403
-              ? 'You do not have access to analyze this transcript.'
-              : 'Could not analyze this transcript. Try again.')
+          // A consent or MFA gap is not an expired session; signing in again cannot fix it.
+          const authFailure = res.status === 401 ? classifyAuthFailure(res.status, data, 'transcript analysis') : null
+          setAnalyzeError(authFailure && authFailure.kind !== 'session'
+            ? authFailure.message
+            : res.status === 401
+              ? 'Sign in again to analyze this transcript.'
+              : res.status === 403
+                ? 'You do not have access to analyze this transcript.'
+                : 'Could not analyze this transcript. Try again.')
           setStatus('Analysis failed.')
           return
         }

@@ -30,6 +30,8 @@ vi.mock('@/lib/logger', () => ({ logger: { warn: vi.fn() } }))
 import { GET } from '@/app/api/power-platform/copilot-studio/agents/route'
 import { DelegatedAuthRequiredError } from '@/lib/auth/errors'
 import { parseApiErrorResponse } from '@/lib/clientApiError'
+import { describeAgentListIssues } from '@/lib/copilot-studio/agentListIssues'
+import { getDataverseTokenForUser } from '@/lib/dataverseToken'
 
 const TENANT = '11111111-1111-4111-8111-111111111111'
 
@@ -163,5 +165,35 @@ describe('Copilot Studio agent inventory failures', () => {
     expect(response.status).toBe(409)
     expect(mocks.inventoryToken).not.toHaveBeenCalled()
     expect(mocks.inventory).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['consent_required', 'consent_required'],
+    ['token_expired', 'reauth_required'],
+  ] as const)('reports a Dataverse %s failure as %s and words the guidance to match', async (reason, code) => {
+    mocks.inventory.mockResolvedValue(Response.json({ data: [{
+      tenantId: TENANT, agentId: 'agent-a', agentName: 'Agent A', environmentId: 'env-a',
+    }] }))
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ value: [{
+      name: 'env-a',
+      properties: { displayName: 'Dev', linkedEnvironmentMetadata: { instanceUrl: 'https://org00000000.crm.dynamics.com' } },
+    }] })))
+    vi.mocked(getDataverseTokenForUser).mockRejectedValue(new DelegatedAuthRequiredError(reason, 'AADSTS65001: Private token diagnostic'))
+
+    const response = await GET(new NextRequest('http://localhost/api/power-platform/copilot-studio/agents'))
+    const body = await response.json()
+    const guidance = describeAgentListIssues(body.meta).join(' ')
+
+    expect(response.status).toBe(200)
+    expect(body.agents).toHaveLength(1)
+    expect(body.meta.issues).toEqual([{ scope: 'dataverse', code, environmentId: 'env-a', environmentName: 'Dev' }])
+    expect(JSON.stringify(body)).not.toContain('Private token diagnostic')
+    if (code === 'consent_required') {
+      expect(guidance).toMatch(/Dev need administrator consent/)
+      expect(guidance).toMatch(/user_impersonation/)
+      expect(guidance).not.toMatch(/Sign in again to load/)
+    } else {
+      expect(guidance).toBe('Sign in again to load Dataverse details for Dev.')
+    }
   })
 })

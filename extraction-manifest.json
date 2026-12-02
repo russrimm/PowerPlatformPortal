@@ -30,7 +30,7 @@
     "src/lib/power-platform/copilotAgentBillingSummary.ts": "3e25b2cc123bbfa2ea7489f36c2d37aa7384f316c86cb7148524d2677948be19",
     "src/lib/power-platform/entitlementInsight.ts": "19aec925b017ccedded7a37c9073b5d7df63f80c95ddade06bff205642cc59c4",
     "src/lib/power-platform/drift/collectors/consumption.ts": "f0fe34490eef294e7b3f6ec24bd0edad8edd5f8404675aff03034f5a38cbac98",
-    "src/app/api/power-platform/copilot-studio/agents/route.ts": "87ff38b3e2db5147cb1698cde1538fef1ece838f9b4715c6772cbdf90448da77",
+    "src/app/api/power-platform/copilot-studio/agents/route.ts": "9e6aa7eac9dbe4e7be4f6dabb280630b46142e96089ff1dbd7dfd7874f768c70",
     "src/app/power-platform/inventory-reports/InventoryReportsClient.tsx": "07153c54e7ccfac14677b812cb815dd4bb205733d0a33fe73a4deebcfa09fcaa",
     "src/app/power-platform/inventory-reports/InventoryReportEntry.tsx": "b2d6026c1b0cdb832ae7b1157ad1e9fd169342c96e84639821993e2981de43e0",
     "src/app/power-platform/inventory-reports/inventoryReportView.ts": "a9e7c55137bf1273bd10123710a7b089349a5ac762ab148254b121b64930fd6b",
@@ -74,7 +74,11 @@
     "src/app/power-platform/environments/components/InventoryBarChart.tsx": "94a11fd09335e525f4a34f56a98f07f9ea8980c9e09634fa3d0338f79a2e971a",
     "src/app/power-platform/environments/components/InventoryChartPanel.tsx": "0f427403727030df4a444867b425ff1c3e8c244371af1949f3a23839f871b960",
     "src/app/power-platform/dataverse-storage/components/StorageHorizontalBars.tsx": "7bdd2772c33438cb28578a6e27e58fefa10db3c24ad071b281ecad4394e1f35a",
-    "src/app/power-platform/copilot-studio/[agentId]/components/AgentAnalyticsPanel.tsx": "c54c76a77a5a6455549fd64af8ca03056e50fb26114a3f917c35df31b328323d"
+    "src/app/power-platform/copilot-studio/[agentId]/components/AgentAnalyticsPanel.tsx": "c54c76a77a5a6455549fd64af8ca03056e50fb26114a3f917c35df31b328323d",
+    "src/app/power-platform/copilot-studio/[agentId]/components/AgentAnalyzerPanel.tsx": "de650dc272404d085b2cb5c4878bc7039eb9a71399f22b311d9e642acdae2f92",
+    "src/app/power-platform/copilot-studio/agent-debugger/AgentDebuggerClient.tsx": "563c7afdbe6441bfa3941642db4e9b12a547f6dca1eb5365d5f294303ecd0260",
+    "src/app/power-platform/environments/components/TeamRolesModal.tsx": "e772621bb45e0ac6ddeede5ac536f8658fa2131ea9d9bf293fd765bbd51d728c",
+    "src/app/power-platform/environments/modals/components/TranscriptFiles.tsx": "2631804cb7fcac587b706d5808e82e7532b9179be38e662a7559a8a7e4290701"
   },
   "pages": [
     "/power-platform/apps",

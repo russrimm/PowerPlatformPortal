@@ -192,7 +192,7 @@ export type AnalyticsFilter =
  */
 export interface CopilotStudioAgentsIssue {
   scope: 'inventory' | 'environments' | 'dataverse' | 'transcripts'
-  code: 'unavailable' | 'partial' | 'truncated' | 'forbidden' | 'reauth_required'
+  code: 'unavailable' | 'partial' | 'truncated' | 'forbidden' | 'reauth_required' | 'consent_required'
   environmentId?: string
   environmentName?: string
 }

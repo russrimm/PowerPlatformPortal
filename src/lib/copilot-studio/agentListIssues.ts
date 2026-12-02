@@ -54,6 +54,13 @@ export function describeAgentListIssues(meta: CopilotStudioAgentsMeta | null | u
       'are unknown there until your account has a Dataverse security role in that environment.',
     )
   }
+  const consent = select(issues, 'dataverse', ['consent_required'])
+  if (consent.length > 0) {
+    lines.push(
+      `Dataverse details for ${listEnvironments(consent)} need administrator consent: an administrator must grant this ` +
+      'portal the delegated Dataverse (Dynamics CRM) user_impersonation permission. Signing in again will not fix this.',
+    )
+  }
   const reauth = select(issues, 'dataverse', ['reauth_required'])
   if (reauth.length > 0) {
     lines.push(`Sign in again to load Dataverse details for ${listEnvironments(reauth)}.`)

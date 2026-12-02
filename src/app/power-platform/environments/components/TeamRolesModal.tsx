@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useConfirm } from '@/components/ui/use-confirm'
+import { classifyAuthFailure } from '@/lib/clientAuthRecovery'
 import { MAX_TEAM_ROLE_CHANGES } from '@/lib/schemas/dataverseUserAccess'
 
 interface TeamRole {
@@ -54,6 +55,15 @@ const REASON_TEXT: Record<string, string> = {
   not_found: 'the role or team no longer exists',
   reauth_required: 'your sign-in expired; sign in again and retry',
   upstream_error: 'Dataverse returned an error',
+}
+
+/** A 401 is an expired session unless the route flags a consent or MFA gap that signing in again cannot fix. */
+function unauthorizedMessage(status: number, body: unknown): string | null {
+  if (status !== 401) return null
+  const failure = classifyAuthFailure(status, body, 'team roles')
+  return failure && failure.kind !== 'session'
+    ? failure.message
+    : 'Your sign-in session expired. Reload the page and sign in again.'
 }
 
 function describeResult(result: ItemResult): string {
@@ -106,7 +116,7 @@ export default function TeamRolesModal({ isOpen, onClose, team, instanceUrl, can
       )
       const json = (await res.json().catch(() => null)) as (RolesResponse & { error?: string }) | null
       if (!res.ok || !json) {
-        throw new Error(res.status === 401 ? 'Your sign-in session expired. Reload the page and sign in again.' : json?.error || `Failed to load team roles (HTTP ${res.status})`)
+        throw new Error(unauthorizedMessage(res.status, json) ?? (json?.error || `Failed to load team roles (HTTP ${res.status})`))
       }
       if (seq !== requestSeq.current) return
       setData(json)
@@ -192,7 +202,7 @@ export default function TeamRolesModal({ isOpen, onClose, team, instanceUrl, can
       })
       const json = (await res.json().catch(() => null)) as { results?: ItemResult[]; error?: string } | null
       if (!res.ok || !Array.isArray(json?.results)) {
-        throw new Error(res.status === 401 ? 'Your sign-in session expired. Reload the page and sign in again.' : json?.error || `Role update failed (HTTP ${res.status})`)
+        throw new Error(unauthorizedMessage(res.status, json) ?? (json?.error || `Role update failed (HTTP ${res.status})`))
       }
       setResults(json.results)
       setToAdd(new Set())

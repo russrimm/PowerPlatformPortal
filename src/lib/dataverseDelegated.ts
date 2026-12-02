@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { DelegatedAuthRequiredError } from '@/lib/auth/errors'
+import { dataverseConsentDetail } from '@/lib/auth/consentGuidance'
 import { getServerTokens } from '@/lib/getServerToken'
 import { getDataverseDelegatedToken } from '@/lib/ppToken'
 import { normalizeDataverseUrl } from '@/lib/validators'
@@ -45,9 +46,12 @@ export async function getUserDataverseToken(instanceUrl: string): Promise<string
     return token
   } catch (error) {
     if (error instanceof DelegatedAuthRequiredError) throw error
+    const reason = getDelegatedFailureReason(error)
     throw new DelegatedAuthRequiredError(
-      getDelegatedFailureReason(error),
+      reason,
       'A delegated Dataverse token could not be acquired.',
+      undefined,
+      reason === 'consent_required' ? dataverseConsentDetail() : undefined,
     )
   }
 }

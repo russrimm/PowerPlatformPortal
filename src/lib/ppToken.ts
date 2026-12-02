@@ -19,6 +19,7 @@
  */
 
 import { AuthError } from '@azure/msal-node';
+import { adminConsentDetail, DATAVERSE_CONSENT_PERMISSIONS } from '@/lib/auth/consentGuidance'
 import { DelegatedAuthRequiredError } from '@/lib/auth/errors'
 import { getDelegatedCca } from '@/lib/delegatedCca'
 
@@ -133,10 +134,7 @@ function consentRequiredError(
   permissions?: string,
 ): DelegatedAuthRequiredError {
   const clientDetail = permissions
-    ? `Admin consent required for the ${resourceName} API. ` +
-      `An administrator of your organization must grant this portal the delegated ` +
-      `permission ${permissions} in Entra admin center > Enterprise applications > ` +
-      `this portal > Permissions.`
+    ? adminConsentDetail(resourceName, permissions)
     : `Admin consent required for the ${resourceName} API. ` +
       `An Entra administrator must grant this app registration the delegated ` +
       `permissions for application ${appId}.`;
@@ -345,7 +343,7 @@ export async function getDataverseDelegatedToken({ userAccessToken, userIdToken,
             errors.push(`Refresh token (after signature error): ${errorMessage(refreshErr)}`);
             // Skip remaining OBO attempts since signature validation will fail for all assertions
             if (isConsentError(errorMessage(refreshErr))) {
-              throw consentRequiredError('Dataverse', DATAVERSE_APP_ID, errors, scopes);
+              throw consentRequiredError('Dataverse', DATAVERSE_APP_ID, errors, scopes, DATAVERSE_CONSENT_PERMISSIONS);
             }
             throw new Error(`Signature validation error and refresh token failed. Errors: ${errors.join('; ')}`);
           }
@@ -382,11 +380,17 @@ export async function getDataverseDelegatedToken({ userAccessToken, userIdToken,
       console.error('[Dataverse Token] Refresh token exchange failed:', errorMessage(err));
       errors.push(`Refresh token: ${errorMessage(err)}`);
       if (isConsentError(errorMessage(err))) {
-        throw consentRequiredError('Dataverse', DATAVERSE_APP_ID, errors, scopes);
+        throw consentRequiredError('Dataverse', DATAVERSE_APP_ID, errors, scopes, DATAVERSE_CONSENT_PERMISSIONS);
       }
     }
   }
   
+  // A consent gap can surface on an earlier attempt (for example the OBO call) even
+  // when no refresh token was available to repeat it, so check every collected error.
+  if (errors.some((message) => isConsentError(message))) {
+    throw consentRequiredError('Dataverse', DATAVERSE_APP_ID, errors, scopes, DATAVERSE_CONSENT_PERMISSIONS);
+  }
+
   console.error('[Dataverse Token] All token acquisition methods failed');
   console.error('[Dataverse Token] Token availability:', {
     hasAccessToken: !!userAccessToken,

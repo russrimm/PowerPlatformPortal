@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { BugAntIcon } from '@heroicons/react/24/outline'
 import PageHeader from '@/app/components/PageHeader'
 import { fetcher } from '@/lib/apiClient'
+import { describeClientApiError } from '@/lib/clientApiError'
 import type { DebugReport } from '@/lib/copilot-studio/debugger/types'
 import { isValidDataverseUrl } from '@/lib/validators'
 import DebugReportView, { type DebugTarget } from './components/DebugReportView'
@@ -59,6 +60,9 @@ type LoadState<T> =
 function describeError(error: unknown, fallback: string): string {
   const status = (error as { status?: number })?.status
   const details = (error as { details?: unknown })?.details
+  // The shared fetcher reports a consent gap as a 403. It is a tenant task, not a missing Dataverse role.
+  const flags = error as { consentRequired?: boolean; interactionRequired?: boolean } | null
+  if (flags?.consentRequired || flags?.interactionRequired) return describeClientApiError(error, 'Dataverse').message
   if (status === 403) return 'You do not have access to read this data in Dataverse.'
   if (status === 404) return 'That transcript was not found for this agent.'
   if (status === 413) return 'This conversation is too large to analyze.'
