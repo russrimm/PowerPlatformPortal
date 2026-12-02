@@ -27,9 +27,6 @@ function sections(): Map<string, string> {
   return new Map(parts.map(part => [part.split('\n')[0].trim(), part]))
 }
 
-const mainOnly = INVENTORY.filter(entry => entry.availability === 'main-only')
-const mainOnlyPaths = new Set(mainOnly.flatMap(entry => [...entry.pages, ...entry.apiRoutes]))
-
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
     const full = path.join(directory, entry.name)
@@ -114,8 +111,9 @@ describe('docs/LIVE-ACCEPTANCE.md matches the code', () => {
       expect(AREAS.some(area => area.id === entry.area), entry.id).toBe(true)
       for (const probe of entry.probes) expect(PROBES.some(candidate => candidate.id === probe), `${entry.id} ${probe}`).toBe(true)
     }
-    for (const entry of mainOnly) expect(doc, entry.name).toContain(`${entry.name}`)
-    expect(doc.match(/\(on main\)\*\*/g)?.length).toBeGreaterThanOrEqual(mainOnly.length * 2)
+    // Telemetry and Purview are part of the inventory like any other area.
+    for (const name of ['Environment telemetry (Application Insights)', 'Microsoft Purview']) expect(INVENTORY.some(entry => entry.name === name), name).toBe(true)
+    expect(doc).not.toContain('(on main)')
   })
 
   it('inventories every resource the probes request, with the scope names the guide uses', () => {
@@ -130,16 +128,16 @@ describe('docs/LIVE-ACCEPTANCE.md matches the code', () => {
     }
   })
 
-  it('refers only to pages and API routes that exist, except those that arrive from main', () => {
+  it('refers only to pages and API routes that exist', () => {
     const mentioned = new Set([...doc.matchAll(/`(\/(?:api|power-platform|multi-tenant)[^`\s]*)`/g)].map(match => match[1]))
     expect(mentioned.size).toBeGreaterThan(50)
-    for (const route of mentioned) {
-      if (mainOnlyPaths.has(route)) continue
-      // Sample `?view=reports` style links and the dynamic folder names the files use as written.
-      const clean = route.split('?')[0]
-      const base = clean.startsWith('/api/') ? path.join('src', 'app', ...clean.split('/').filter(Boolean)) : path.join('src', 'app', ...clean.split('/').filter(Boolean))
-      const exists = existsSync(path.join(root, base, 'route.ts')) || existsSync(path.join(root, base, 'page.tsx'))
-      expect(exists, `${route} should be a real page or route`).toBe(true)
+    const exists = (route: string) => {
+      const base = path.join('src', 'app', ...route.split('?')[0].split('/').filter(Boolean))
+      return existsSync(path.join(root, base, 'route.ts')) || existsSync(path.join(root, base, 'page.tsx'))
+    }
+    for (const route of mentioned) expect(exists(route), `${route} should be a real page or route`).toBe(true)
+    for (const entry of INVENTORY) {
+      for (const route of [...entry.pages, ...entry.apiRoutes]) expect(exists(route), `${entry.id} ${route}`).toBe(true)
     }
     expect(mentioned.has('/api/admin/setup-verification')).toBe(true)
     expect(mentioned.has('/multi-tenant/admin/setup-verification')).toBe(true)

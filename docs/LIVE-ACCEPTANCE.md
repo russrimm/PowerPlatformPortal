@@ -141,9 +141,7 @@ Apps worker are manual.
 Derived from the routes, token helpers and settings in this repository (the
 catalog in `src/lib/setupVerification/catalog.ts`, which a test checks against the
 files). "Sign-in" means any signed-in user; Microsoft and the user's own roles are
-the final authority. Rows marked **(on main)** come from commits that are not in
-the branch this checklist was written on; their routes exist once those commits
-are merged.
+the final authority.
 
 **Access: portal permission, Entra resource and consent, MFA**
 
@@ -161,8 +159,8 @@ are merged.
 | Managed Apps | `portal.write` | Inference access for generation; the worker has its own sign-in and enrollment | Not applicable |
 | Storage durability and health | `rbac.manage` | None. Redis and Cosmos DB use the runtime identity; Cosmos DB needs the Data Contributor data-plane role | Not applicable |
 | Setup verification | `rbac.manage` | Uses your own delegated tokens for the services above. It grants no consent and changes no role | Can surface the MFA that Azure Resource Manager requires |
-| Environment telemetry (Application Insights) **(on main)** | `portal.read` | Azure Monitor Logs `Data.Read`, Azure Service Management `user_impersonation`, PowerApps Service `user_impersonation`; the admin analytics audience is optional | ARM can require MFA |
-| Microsoft Purview **(on main)** | `portal.read` | Azure Purview `Purview.DelegatedAccess` plus your own Purview roles; Azure Service Management `user_impersonation` lists classic accounts | ARM can require MFA |
+| Environment telemetry (Application Insights) | `portal.read` | Azure Monitor Logs `Data.Read`, Azure Service Management `user_impersonation`, PowerApps Service `user_impersonation`; the admin analytics audience is optional | ARM can require MFA |
+| Microsoft Purview | `portal.read` | Azure Purview `Purview.DelegatedAccess` plus your own Purview roles; Azure Service Management `user_impersonation` lists classic accounts | ARM can require MFA |
 
 **Operations: pages, routes, settings, store, risk**
 
@@ -180,8 +178,8 @@ are merged.
 | Managed Apps | `/power-platform/managed-apps`; `/api/managed-apps`, `/api/managed-apps/config`, `/api/managed-apps/[id]`, `/api/managed-apps/[id]/deploy` | `MANAGED_APPS_AI_ENDPOINT`, `MANAGED_APPS_AI_MODEL`, `MANAGED_APPS_WORKER_URL`, `MANAGED_APPS_WORKER_SECRET`, `MANAGED_APPS_TENANT_ID`, `MANAGED_APPS_USER_ID`, `MANAGED_APPS_ENVIRONMENT_ID`, `MANAGED_APPS_PLAYER_ORIGIN` | See [managed-apps.md](managed-apps.md) | **Async job**; write |
 | Storage durability and health | `/multi-tenant/admin`; `/api/admin/storage-health` | `REDIS_URL`, `AZURE_REDIS_CONNECTION_STRING`, `AZURE_REDIS_HOST`, `AZURE_REDIS_USE_ENTRA_ID`, `COSMOS_DB_ENDPOINT`, `COSMOS_DB_DATABASE_ID`, `PORTAL_STORAGE_HISTORY_DIR`, `PORTAL360_REQUIRE_REDIS`, `PORTAL360_REQUIRE_COSMOS`, `PORTAL360_STORAGE_HEALTH_INTERVAL_MIN` | Redis, Cosmos DB, `App_Data` files, the storage history directory | Read-only (one canary key and one canary file) |
 | Setup verification | `/multi-tenant/admin/setup-verification`; `/api/admin/setup-verification` | None | Nothing stored | Read-only (tokens and allowlisted `GET` requests, plus one read-only Resource Query) |
-| Environment telemetry (Application Insights) **(on main)** | `/power-platform/environment-telemetry`; `/api/power-platform/environment-telemetry/overview`, `/api/power-platform/environment-telemetry/drilldown`, `/api/power-platform/environment-telemetry/destinations` | None | Nothing stored | Read-only |
-| Microsoft Purview **(on main)** | `/power-platform/purview`; `/api/power-platform/purview/accounts`, `/api/power-platform/purview/lineage`, `/api/power-platform/purview/search`, `/api/power-platform/purview/section` | None | Nothing stored | Read-only (one documented read-only search `POST`) |
+| Environment telemetry (Application Insights) | `/power-platform/environment-telemetry`; `/api/power-platform/environment-telemetry/overview`, `/api/power-platform/environment-telemetry/drilldown`, `/api/power-platform/environment-telemetry/destinations` | None | Nothing stored | Read-only |
+| Microsoft Purview | `/power-platform/purview`; `/api/power-platform/purview/accounts`, `/api/power-platform/purview/lineage`, `/api/power-platform/purview/search`, `/api/power-platform/purview/section` | None | Nothing stored | Read-only (one documented read-only search `POST`) |
 
 ## Sign-in, account switching and tenant persistence
 
@@ -329,7 +327,8 @@ belong in [Governance and provider writes](#governance-and-provider-writes).
   delete or share flows; it is expected to be absent if you only read
   ([Flow Service consent](power-platform-api-permissions.md#microsoft-flow-service-consent)).
 - Dataverse `user_impersonation`, granted once per organization (not per
-  environment), **and** a Dataverse security role in each environment you open.
+  environment), **and** a Dataverse security role in each environment you open
+  ([Dataverse consent and environment access](power-platform-api-permissions.md#dataverse-consent-and-environment-access)).
 
 **Steps**
 
@@ -723,13 +722,14 @@ survive a restart; an outage is reported as a fallback, never as healthy.
 ## Environment telemetry
 
 **Risk:** read-only. **Setup verification:** `app-insights` (token and `Data.Read`
-only; no query). This page is on `main`, not in every branch.
+only; no query). How the page finds a destination, and what it can and cannot
+prove, is in [Environment telemetry](REFERENCE.md#environment-telemetry).
 
 **Prerequisites**
 
 - Consent for Azure Monitor Logs `Data.Read`, Azure Service Management
   `user_impersonation` and PowerApps Service `user_impersonation`
-  ([Environment telemetry](power-platform-api-permissions.md)).
+  ([Environment telemetry](power-platform-api-permissions.md#environment-telemetry)).
 - Your own Azure RBAC on the Application Insights resource (Reader on the
   subscription for Resource Graph, Monitoring Reader on the component, and Log
   Analytics Reader where the workspace needs it).
@@ -773,7 +773,9 @@ the rest.
 
 **Risk:** read-only (one documented read-only search `POST`). **Setup
 verification:** `purview` (token and `Purview.DelegatedAccess` only; no call).
-This page is on `main`, not in every branch. Purview data governance is being
+Consent, roles and the API inventory are in
+[Microsoft Purview](power-platform-api-permissions.md#microsoft-purview) and
+[the reference](REFERENCE.md#microsoft-purview). Purview data governance is being
 consolidated into Microsoft Fabric.
 
 **Prerequisites**

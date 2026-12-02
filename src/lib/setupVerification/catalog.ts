@@ -334,8 +334,6 @@ export interface InventoryEntry {
   risk: readonly RiskClass[]
   /** Automated probes that cover part of it. Empty means manual only. */
   probes: readonly string[]
-  /** `main-only` entries come from commits that are not in this branch yet. */
-  availability: 'branch' | 'main-only'
 }
 
 export const INVENTORY: readonly InventoryEntry[] = [
@@ -349,7 +347,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     mfa: 'Per Conditional Access at sign-in',
     envFlags: ['AUTH_URL', 'AUTH_SECRET', 'AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AUTH_SIGNIN_TENANT_ID', 'AUTH_COOKIE_NAMESPACE', 'RBAC_DEFAULT_ROLE'],
     store: 'Sessions: Redis, else process memory. Tenants and roles: App_Data files (single writer).',
-    risk: ['read-only', 'write'], probes: ['sign-in', 'config-auth', 'graph'], availability: 'branch',
+    risk: ['read-only', 'write'], probes: ['sign-in', 'config-auth', 'graph'],
   },
   {
     id: 'environments-inventory', name: 'Environments, inventory and agents', area: AREAS[1].id,
@@ -361,7 +359,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     mfa: 'ARM-backed reports (M365 agent flows) can require interactive MFA (AADSTS50076, S2S33107)',
     envFlags: [],
     store: 'Response cache (process memory, Redis when available). Nothing is persisted.',
-    risk: ['read-only', 'write'], probes: ['power-apps-bap', 'power-platform-api', 'arm', 'pva'], availability: 'branch',
+    risk: ['read-only', 'write'], probes: ['power-apps-bap', 'power-platform-api', 'arm', 'pva'],
   },
   {
     id: 'data-policies-connectors', name: 'Data policies, connectors and impact analysis', area: AREAS[1].id,
@@ -373,7 +371,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     mfa: 'Not expected',
     envFlags: [],
     store: 'Nothing is persisted',
-    risk: ['read-only'], probes: ['power-apps-bap'], availability: 'branch',
+    risk: ['read-only'], probes: ['power-apps-bap'],
   },
   {
     id: 'apps-flows-dataverse', name: 'Apps, flows and Dataverse', area: AREAS[2].id,
@@ -385,7 +383,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     mfa: 'Not expected',
     envFlags: ['DATAVERSE_TENANT_ID', 'DATAVERSE_CLIENT_ID', 'DATAVERSE_CLIENT_SECRET'],
     store: 'Nothing is persisted. The optional Dataverse application identity is never a fallback for a signed-in user.',
-    risk: ['read-only', 'write'], probes: ['flow-service', 'dataverse'], availability: 'branch',
+    risk: ['read-only', 'write'], probes: ['flow-service', 'dataverse'],
   },
   {
     id: 'copilot-credit-reports', name: 'Copilot credit reports and pay-as-you-go guardrails', area: AREAS[3].id,
@@ -397,7 +395,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     mfa: 'Pay-as-you-go spend reads use Azure Resource Manager and can require MFA',
     envFlags: ['COSMOS_DB_ENDPOINT', 'COSMOS_DB_PAYG_GUARDRAILS_CONTAINER_ID'],
     store: 'Guardrails and credit imports: Cosmos DB, else App_Data JSON',
-    risk: ['async-job', 'write'], probes: ['credit-readiness'], availability: 'branch',
+    risk: ['async-job', 'write'], probes: ['credit-readiness'],
   },
   {
     id: 'settings-approvals-alerts', name: 'Settings, approvals, callbacks and alerts', area: AREAS[4].id,
@@ -409,7 +407,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     mfa: 'Not applicable',
     envFlags: ['COSMOS_DB_ENDPOINT', 'REDIS_URL', 'PORTAL360_HITL_CONNECTOR_SECRET', 'PORTAL360_CRON_SECRET', 'PORTAL360_ALERT_WEBHOOK_URL', 'PORTAL360_ALERT_WEBHOOK_FORMAT', 'PORTAL360_ALERT_WEBHOOK_ALLOWED_HOSTS', 'CHANGE_FREEZE_WINDOWS_JSON'],
     store: 'Settings and audit: Cosmos DB. Review requests: Redis. Alert settings: Cosmos DB, else App_Data. Freeze windows: Cosmos DB, else memory.',
-    risk: ['write'], probes: ['config-human-review', 'config-alerts'], availability: 'branch',
+    risk: ['write'], probes: ['config-human-review', 'config-alerts'],
   },
   {
     id: 'audit-drift-posture', name: 'Admin activity, tenant drift and posture', area: AREAS[4].id,
@@ -421,7 +419,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     mfa: 'Not expected',
     envFlags: ['COSMOS_DB_ENDPOINT', 'PORTAL_STORAGE_HISTORY_DIR'],
     store: 'Drift, alert and audit data: Cosmos DB, else App_Data JSON. Storage history: files.',
-    risk: ['read-only', 'write'], probes: [], availability: 'branch',
+    risk: ['read-only', 'write'], probes: [],
   },
   {
     id: 'governance-writes', name: 'Governance and provider writes', area: AREAS[5].id,
@@ -433,7 +431,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     mfa: 'Possible',
     envFlags: [],
     store: 'Audit trail: Cosmos DB, best effort',
-    risk: ['write'], probes: [], availability: 'branch',
+    risk: ['write'], probes: [],
   },
   {
     id: 'assistant', name: 'Portal assistant', area: AREAS[6].id,
@@ -445,7 +443,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     mfa: 'Not expected',
     envFlags: ['AZURE_ENDPOINT', 'AZURE_AI_DEPLOYMENT'],
     store: 'Nothing is persisted',
-    risk: ['write'], probes: ['config-assistant'], availability: 'branch',
+    risk: ['write'], probes: ['config-assistant'],
   },
   {
     id: 'managed-apps', name: 'Managed Apps', area: AREAS[7].id,
@@ -457,7 +455,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     mfa: 'Not applicable',
     envFlags: ['MANAGED_APPS_AI_ENDPOINT', 'MANAGED_APPS_AI_MODEL', 'MANAGED_APPS_WORKER_URL', 'MANAGED_APPS_WORKER_SECRET', 'MANAGED_APPS_TENANT_ID', 'MANAGED_APPS_USER_ID', 'MANAGED_APPS_ENVIRONMENT_ID', 'MANAGED_APPS_PLAYER_ORIGIN'],
     store: 'Drafts and claims are kept through the worker contract; see docs/managed-apps.md',
-    risk: ['async-job', 'write'], probes: ['config-managed-apps'], availability: 'branch',
+    risk: ['async-job', 'write'], probes: ['config-managed-apps'],
   },
   {
     id: 'storage', name: 'Storage durability and health', area: AREAS[8].id,
@@ -470,7 +468,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     envFlags: ['REDIS_URL', 'AZURE_REDIS_CONNECTION_STRING', 'AZURE_REDIS_HOST', 'AZURE_REDIS_USE_ENTRA_ID', 'COSMOS_DB_ENDPOINT', 'COSMOS_DB_DATABASE_ID', 'PORTAL_STORAGE_HISTORY_DIR', 'PORTAL360_REQUIRE_REDIS', 'PORTAL360_REQUIRE_COSMOS', 'PORTAL360_STORAGE_HEALTH_INTERVAL_MIN'],
     store: 'Redis, Cosmos DB, App_Data files and the storage history directory',
     risk: ['read-only'],
-    probes: ['storage-redis', 'storage-cosmos', 'storage-app-data', 'storage-history', 'storage-runtime'], availability: 'branch',
+    probes: ['storage-redis', 'storage-cosmos', 'storage-app-data', 'storage-history', 'storage-runtime'],
   },
   {
     id: 'setup-verification', name: 'Setup verification', area: AREAS[0].id,
@@ -482,7 +480,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     mfa: 'Can surface the MFA that Azure Resource Manager requires',
     envFlags: [],
     store: 'Nothing stored',
-    risk: ['read-only'], probes: [], availability: 'branch',
+    risk: ['read-only'], probes: [],
   },
   {
     id: 'environment-telemetry', name: 'Environment telemetry (Application Insights)', area: AREAS[9].id,
@@ -494,7 +492,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     mfa: 'Azure Resource Manager can require MFA',
     envFlags: [],
     store: 'Nothing is stored',
-    risk: ['read-only'], probes: ['app-insights'], availability: 'main-only',
+    risk: ['read-only'], probes: ['app-insights'],
   },
   {
     id: 'microsoft-purview', name: 'Microsoft Purview', area: AREAS[10].id,
@@ -506,6 +504,6 @@ export const INVENTORY: readonly InventoryEntry[] = [
     mfa: 'Azure Resource Manager can require MFA',
     envFlags: [],
     store: 'Nothing is stored',
-    risk: ['read-only'], probes: ['purview'], availability: 'main-only',
+    risk: ['read-only'], probes: ['purview'],
   },
 ]

@@ -4,12 +4,12 @@ import { getAccountTenantId } from '@/lib/accountTenant'
 import { getServerTokens } from '@/lib/getServerToken'
 import {
   getAzureTokenForUser, getBapTokenForUser, getGraphDelegatedToken, getLogAnalyticsTokenForUser,
-  getPowerPlatformTokenForUser,
+  getPowerPlatformTokenForUser, getPurviewDataGovernanceTokenForUser,
 } from '@/lib/graphClient'
 import { getUserDataverseToken } from '@/lib/dataverseDelegated'
 import { getPowerAutomateDelegatedToken, getPvaDelegatedToken } from '@/lib/ppToken'
 import { getStorageHealth } from '@/lib/storageHealth/service'
-import { RESOURCES, type ResourceId } from './catalog'
+import type { ResourceId } from './catalog'
 import type { SetupVerificationDeps } from './probes'
 import { createReadOnlyHttp } from './readOnlyHttp'
 
@@ -73,9 +73,7 @@ export function createServerDeps(input: { selectedTenantId: string }): SetupVeri
         case 'logAnalytics':
           return getLogAnalyticsTokenForUser()
         case 'purview':
-          // The generic helper accepts any delegated scope, which keeps this working on a branch
-          // without the dedicated Purview helper. Only the token audit label differs.
-          return getAzureTokenForUser([RESOURCES.purview.audience])
+          return getPurviewDataGovernanceTokenForUser()
         case 'cognitiveServices':
           throw new Error('No setup check uses the inference audience.')
       }
