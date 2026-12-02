@@ -34,7 +34,7 @@ tenant data, or runtime directories.
 | In-memory sessions | `MAX_MEMORY_STORE_SIZE` (default 500) | Maximum session token entries kept in process memory (the fallback when Redis is not configured or unreachable) before the oldest is evicted. |
 | Token audit log | `PORTAL360_DISABLE_TOKEN_AUDIT_LOG=1` | Stops the one-line `[token-audit]` JSON log of each token acquisition. Leave it unset unless log volume is a problem. |
 | Home tenant labels | `HOME_TENANT_DISPLAY_NAME`, `HOME_TENANT_DOMAIN` | Display text for the configured home tenant when no signed-in account supplies one. Labels only; they grant nothing. |
-| Issue reports | `NEXT_PUBLIC_GITHUB_ISSUES_REPO` (`owner/repo`) | Where the Report issue button sends people. It opens a prefilled GitHub `issues/new` page that the user reviews and submits under their own account; nothing is transmitted by the portal. The built-in default is `russrimm/PortalofPortals`, so set this to your own tracker. Public build-time value: rebuild after changing it. |
+| Issue reports | `NEXT_PUBLIC_GITHUB_ISSUES_REPO` (`owner/repo`) | Where the Report issue button sends people. It opens a prefilled GitHub `issues/new` page that the user reviews and submits under their own account; nothing is transmitted by the portal. The built-in default is this portal's own repository, `russrimm/PowerPlatformPortal`; set this to your own tracker if you run a fork. Public build-time value: rebuild after changing it. |
 
 Keep all secrets server-side. Never place client secrets, signing keys, connector
 secrets, worker secrets, or Redis credentials in `NEXT_PUBLIC_*` settings.

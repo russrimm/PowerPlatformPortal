@@ -84,6 +84,10 @@ web_modules/
 .env.test.local
 .env.production.local
 .env.local
+# Every other .env variant (.env.production, .env.staging, ...). Only the
+# documented template .env.example is tracked.
+.env.*
+!.env.example
 
 # Secrets / keys / certificates — defense in depth so a developer running
 # scripts/generate-azure-cert.js (or any other key-emitting tool) can't accidentally commit.
@@ -101,6 +105,7 @@ powerplatformapp_*
 
 # Next.js build output
 .next
+.next-*
 .next-production-check
 out
 /release-package/

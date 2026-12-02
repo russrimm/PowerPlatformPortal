@@ -64,12 +64,13 @@ You need Node 24 (see `.nvmrc`), pnpm 10, and a dedicated Entra web app registra
 
 ## Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`. On a clean Ubuntu runner, with Node from `.nvmrc` and pnpm from `package.json`, it runs `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`, in that order. It uses no secrets or environment values, and lint fails on errors only, not on the existing warnings. Run the same commands locally before opening a pull request. A separate [Redis integration workflow](.github/workflows/redis-integration.yml) runs the session-store and health-check tests against a throwaway Redis container.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`. On a clean Ubuntu runner, with Node from `.nvmrc` and pnpm from `package.json`, it runs `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`, in that order. It uses no secrets or environment values, and lint fails on errors only, not on the existing warnings. Run the same commands locally before opening a pull request. A separate [Redis integration workflow](.github/workflows/redis-integration.yml) runs the session-store and health-check tests against a throwaway Redis container, and a [secret scan](.github/workflows/secret-scan.yml) checks the full history for committed credentials with gitleaks. Third-party actions are pinned to commit SHAs, and Dependabot proposes npm and Actions updates weekly. Read [SECURITY.md](SECURITY.md) to report a vulnerability, and [dependency updates and secret scanning](docs/SUPPLY-CHAIN.md) for what is automated and the GitHub settings only the repository owner can turn on.
 
 ## Learn more
 
 - [Full reference](docs/REFERENCE.md): setup, prerequisites, reporting details, and validation status
 - [Storage, durability and health](docs/STORAGE.md): what each store holds, Redis and Cosmos DB setup, the readiness check, and a restart verification procedure
+- [Dependency updates and secret scanning](docs/SUPPLY-CHAIN.md): Dependabot, pinned actions, the secret scan, and the settings the owner must enable
 - [Environment variables](docs/ENVIRONMENT-VARIABLES.md)
 - [API permissions and app registration](docs/power-platform-api-permissions.md), including [what to do when something is unavailable to you](docs/power-platform-api-permissions.md#when-something-is-unavailable-to-you)
 - [Portal roles and Entra app roles](docs/rbac-entra-app-roles.md)

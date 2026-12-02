@@ -29,6 +29,10 @@ jobs:
     timeout-minutes: 15
     services:
       redis:
+        # Pinned to the Redis 7 line by tag so patch and security releases still arrive.
+        # Dependabot does not update service container images named inside a workflow
+        # file (its docker ecosystem reads Dockerfiles, Compose files and Kubernetes or
+        # Helm manifests), so review this tag by hand when moving to a newer Redis.
         image: redis:7-alpine
         ports:
           - 6379:6379
@@ -44,14 +48,14 @@ jobs:
       # Fail the job, instead of skipping, if the URL above is ever removed.
       PORTAL360_REQUIRE_REDIS_INTEGRATION: '1'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       # No `version` input: pnpm/action-setup reads `packageManager` from package.json.
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm

@@ -86,7 +86,9 @@
     "src/app/api/power-platform/tenant-drift/route.ts": "c2f68ebf7c8f8b2c0183454d6d65f00f08058f75d5be9d7cbfedca80dd5a96fa",
     "src/app/power-platform/governance/human-review/HumanReviewQueueClient.tsx": "75c4cd30b6166d2f53eb06c02eaf3f6aea74661fdd681a8cba0222ecc4000245",
     "src/app/power-platform/inventory-reports/components/InventoryPresetReport.tsx": "2411e44aeee3608dcd0a4a3287e5566fe32e9a935ea0ca6963dd6b2d04ff751e",
-    "src/app/power-platform/tenant-drift/TenantDriftClient.tsx": "1dc848d960185a7e5b9287eb1f40b44d603751be5088bdd3376c62cde48e1118"
+    "src/app/power-platform/tenant-drift/TenantDriftClient.tsx": "1dc848d960185a7e5b9287eb1f40b44d603751be5088bdd3376c62cde48e1118",
+    "src/app/power-platform/managed-apps/WorkerSetupGuide.tsx": "7a92190a8b75dc7bd1727ed9c29463d7f01bcb41b09d678507f7d3a2a19e55d8",
+    "src/app/api/power-platform/environment-state/route.ts": "82e3179d301f7baf269537917712b99d814da57e514cd71f04a99da0348428ce"
   },
   "pages": [
     "/power-platform/apps",

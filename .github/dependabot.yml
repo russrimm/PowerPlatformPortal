@@ -1,0 +1,47 @@
+# Dependabot version updates.
+#
+# This is a pnpm project. Dependabot has no "pnpm" ecosystem value: it reads
+# pnpm-lock.yaml (pnpm 7 through 12) through the "npm" ecosystem, so that is the
+# value to use. See "Dependabot supported ecosystems and repositories" in the
+# GitHub docs.
+#
+# Only ecosystems this repository actually has manifests for are enabled.
+# The Redis service image in redis-integration.yml is NOT covered: Dependabot's
+# docker ecosystem reads Dockerfiles, Compose files and Kubernetes or Helm
+# manifests, not images named inside a workflow file. That tag is reviewed by hand.
+#
+# Cooldown holds back brand-new releases so a compromised or yanked release has
+# time to be noticed before a pull request proposes it. It applies to version
+# updates only; security updates (when enabled in repository settings) are not delayed.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+      semver-minor-days: 7
+      semver-patch-days: 3
+    groups:
+      npm-minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  # Workflow actions are pinned to full commit SHAs with a trailing version
+  # comment. Dependabot updates the SHA and the comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    groups:
+      actions-minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
