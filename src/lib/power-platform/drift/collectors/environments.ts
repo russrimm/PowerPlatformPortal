@@ -7,7 +7,7 @@ import {
   fetchJson,
   toBoolOrNull,
   toStringOrNull,
-  unavailable,
+  upstreamFailure,
   type EnvironmentSummary,
 } from './shared'
 
@@ -56,8 +56,9 @@ export async function collectEnvironments(): Promise<EnvironmentCollectionResult
 
   if (!response.ok) {
     return {
-      result: unavailable(
+      result: upstreamFailure(
         'environments',
+        response.status,
         'The environment inventory API did not return a result.',
         startedAt
       ),

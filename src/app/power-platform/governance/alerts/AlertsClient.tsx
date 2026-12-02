@@ -10,6 +10,8 @@ import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 
 import PageHeader from '@/app/components/PageHeader'
+import { AccessStateNotice } from '@/components/ui/access-state'
+import { resolveAccessState, type AccessState } from '@/lib/accessState'
 import {
   ALERT_LEVELS,
   MAX_REMINDER_HOURS,
@@ -19,6 +21,7 @@ import {
   type AlertRunSummary,
 } from '@/lib/power-platform/alerts'
 import type { AttentionLevel } from '@/lib/power-platform/posture'
+import { readFailureBody } from '@/lib/readFailureBody'
 import { formatAbsoluteDateTime } from '@/lib/time'
 
 interface AlertsResponse {
@@ -36,6 +39,8 @@ interface AlertsResponse {
 interface Failure {
   message: string
   status: number
+  /** The server's flags and codes, kept so the page can say why instead of guessing from the status. */
+  body?: Record<string, unknown>
 }
 
 const LEVEL_LABELS: Record<AttentionLevel, string> = { critical: 'Critical', warning: 'Warning', info: 'Info' }
@@ -69,8 +74,9 @@ const SELECT_CLASS =
 const INPUT_CLASS = 'portal-input portal-standard-input mt-1 w-full rounded-lg px-3 py-2 text-sm'
 
 async function readFailure(response: Response): Promise<Failure> {
-  const body = (await response.json().catch(() => null)) as { error?: string } | null
-  return { message: body?.error || `Request failed with HTTP ${response.status}`, status: response.status }
+  const body = await readFailureBody(response)
+  const message = typeof body.error === 'string' && body.error ? body.error : `Request failed with HTTP ${response.status}`
+  return { message, status: response.status, body }
 }
 
 function asFailure(error: unknown, fallback: string): Failure {
@@ -98,6 +104,7 @@ export default function AlertsClient() {
   const [busy, setBusy] = useState<'save' | 'test' | 'run' | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [actionAccess, setActionAccess] = useState<AccessState | null>(null)
   const [origin, setOrigin] = useState('https://<your-portal>')
   const [updatedAt, setUpdatedAt] = useState<string | null>(null)
 
@@ -133,6 +140,7 @@ export default function AlertsClient() {
       setBusy(kind)
       setStatus(null)
       setActionError(null)
+      setActionAccess(null)
       try {
         const hours = Number(form.reminderHours)
         const request =
@@ -153,7 +161,9 @@ export default function AlertsClient() {
         }
         await load()
       } catch (error) {
-        setActionError(asFailure(error, 'The request could not be completed.').message)
+        const failed = asFailure(error, 'The request could not be completed.')
+        setActionAccess(resolveAccessState({ status: failed.status, body: failed.body }, { subject: 'alert settings' }))
+        setActionError(failed.message)
       } finally {
         setBusy(null)
       }
@@ -161,7 +171,10 @@ export default function AlertsClient() {
     [form, load],
   )
 
-  const denied = failure?.status === 403
+  // Decided by the server's own flags and codes (see `resolveAccessState`); never guessed from a status alone.
+  const access = failure
+    ? resolveAccessState({ status: failure.status, body: failure.body }, { subject: 'alert settings', canRetry: true })
+    : null
   const hoursValid =
     form !== null &&
     Number.isInteger(Number(form.reminderHours)) &&
@@ -184,16 +197,11 @@ export default function AlertsClient() {
           refreshing={loading}
         />
 
-        {failure && !denied && (
+        {failure && access && <AccessStateNotice state={access} onRetry={() => void load()} />}
+        {failure && !access && (
           <div role="alert" className="portal-standard-status portal-standard-status-danger flex items-start gap-2 rounded-lg p-3 text-sm">
             <ExclamationTriangleIcon className="portal-standard-status-icon h-5 w-5 flex-shrink-0" aria-hidden="true" />
             <span>{failure.message}</span>
-          </div>
-        )}
-        {denied && (
-          <div role="alert" className="portal-standard-status portal-standard-status-warning flex items-start gap-2 rounded-lg p-3 text-sm">
-            <ExclamationTriangleIcon className="portal-standard-status-icon h-5 w-5 flex-shrink-0" aria-hidden="true" />
-            <span>Alerts need the Portal Operator or Portal Admin role. Ask a portal administrator to assign it.</span>
           </div>
         )}
         {loading && !data && (
@@ -311,9 +319,9 @@ export default function AlertsClient() {
                   {status}
                 </p>
               )}
-              {actionError && (
-                <p role="alert" className="text-sm text-(--portal-standard-danger-text)">{actionError}</p>
-              )}
+              {actionError && (actionAccess
+                ? <AccessStateNotice state={actionAccess} headingLevel={3} />
+                : <p role="alert" className="text-sm text-(--portal-standard-danger-text)">{actionError}</p>)}
 
               <div className="flex flex-wrap gap-3">
                 <button type="submit" disabled={busy !== null || !hoursValid} className="portal-btn portal-btn-primary portal-btn-sm">

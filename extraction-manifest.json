@@ -20,7 +20,7 @@
     "src/app/api/power-platform/licensing/payg-guardrails/credit-import/route.ts": "7ca98cc0ea1535ee67482a3d830d1bf895e8428e6c6749acf1d327c453ead784",
     "src/app/power-platform/copilot-studio/credit-governance/components/CreditConsumptionOverview.tsx": "43605931e6062f77d401c761eeb72faed06e77d6615d61902c622446a8c0609e",
     "src/app/power-platform/copilot-studio/credit-governance/components/LicensingReportsPanel.tsx": "bfd2df484f9606fce323bd958a1d0e204b6d8b7c831c69b1fc3943815159ae65",
-    "src/app/power-platform/licensing/payg-guardrails/PaygGuardrailsClient.tsx": "f8b42fbdc4a66899ae51404caf94e41d46e687dee3abc07966ccdba879fae0f6",
+    "src/app/power-platform/licensing/payg-guardrails/PaygGuardrailsClient.tsx": "87797943680ee5562ab4302d4b8def0ef4422257f5c04aac83dcdf2c5e726ddd",
     "src/lib/copilot-studio/licensingReportContracts.ts": "edd32c6c86920962f0f791b1665eb7f8f0d8ccd8b4fd9f49e0686ffd06b8e9ef",
     "src/lib/copilot-studio/licensingReports.server.ts": "8b00a4a03522d3cb4cefd728ebcde68b880771fa3032a6d9e454f90e63d66c55",
     "src/lib/copilot-studio/licensingReportChart.ts": "8a8d23b9c6ce7a30d994a142fe84c5799ed410c28b6d851529dd8bec100f7d49",
@@ -49,7 +49,7 @@
     "src/app/api/power-platform/recommendations/route.ts": "27236374bb1df72394bbe09be6c76ccc548bff8d7ab72a755d8fe750ed327208",
     "src/app/api/power-platform/usage/_shared.ts": "ac5236c1a9b1a9819de5bb721cb2ca4b042b45016a56da9748373d7f1661ee53",
     "src/app/api/power-platform/usage/route.ts": "aa0150addd5a8c692cc964f32ed5d1202b6e81a0e56730bc6954b97117ffa969",
-    "src/app/power-platform/copilot-studio/CopilotStudioDashboard.tsx": "5c1de5b81da6530f0c6e71d76b3f68530c5a9bc4f97174bdbafdd6a39f6a481d",
+    "src/app/power-platform/copilot-studio/CopilotStudioDashboard.tsx": "86e142aeaa09dfc85fa167781f09281efd02b4b5a08413a15350c16806b17390",
     "src/app/api/power-platform/storage-history/route.ts": "1f34d12f892821b034829c855b4191cc13f14f82b77f623bbf683325be6aad8b",
     "src/app/power-platform/copilot-studio/threat-protection/ThreatProtectionClient.tsx": "db353587d4ba723cf5f2fb9e25fee78b65024b9ca88d7e28d3be70abd8642ae8",
     "src/app/power-platform/environments/EnvironmentsClient.tsx": "d972d6919416fc04f99f1bc0d8f6be26b04a7e28a94db0054bf2c03afc046ea3",
@@ -74,7 +74,14 @@
     "src/app/power-platform/environments/components/InventoryBarChart.tsx": "94a11fd09335e525f4a34f56a98f07f9ea8980c9e09634fa3d0338f79a2e971a",
     "src/app/power-platform/environments/components/InventoryChartPanel.tsx": "0f427403727030df4a444867b425ff1c3e8c244371af1949f3a23839f871b960",
     "src/app/power-platform/dataverse-storage/components/StorageHorizontalBars.tsx": "7bdd2772c33438cb28578a6e27e58fefa10db3c24ad071b281ecad4394e1f35a",
-    "src/app/power-platform/copilot-studio/[agentId]/components/AgentAnalyticsPanel.tsx": "c54c76a77a5a6455549fd64af8ca03056e50fb26114a3f917c35df31b328323d"
+    "src/app/power-platform/copilot-studio/[agentId]/components/AgentAnalyticsPanel.tsx": "c54c76a77a5a6455549fd64af8ca03056e50fb26114a3f917c35df31b328323d",
+    "src/app/api/power-platform/licensing/payg-guardrails/addon/route.ts": "9f9fbaef29e7915b6117627b2ce160a2d948c56949f6b339e054422f895b4ccb",
+    "src/app/api/power-platform/licensing/payg-guardrails/route.ts": "dab05f8239addb5229c8d6f5feda761874e2fd909613d8bd33a67199886302d8",
+    "src/app/api/power-platform/tenant-drift/baseline/route.ts": "c883b5e5504f6761dea47e268bf32fbe6d1b803ff8154e62833dae93a5a85a22",
+    "src/app/api/power-platform/tenant-drift/route.ts": "c2f68ebf7c8f8b2c0183454d6d65f00f08058f75d5be9d7cbfedca80dd5a96fa",
+    "src/app/power-platform/governance/human-review/HumanReviewQueueClient.tsx": "75c4cd30b6166d2f53eb06c02eaf3f6aea74661fdd681a8cba0222ecc4000245",
+    "src/app/power-platform/inventory-reports/components/InventoryPresetReport.tsx": "2411e44aeee3608dcd0a4a3287e5566fe32e9a935ea0ca6963dd6b2d04ff751e",
+    "src/app/power-platform/tenant-drift/TenantDriftClient.tsx": "1dc848d960185a7e5b9287eb1f40b44d603751be5088bdd3376c62cde48e1118"
   },
   "pages": [
     "/power-platform/apps",

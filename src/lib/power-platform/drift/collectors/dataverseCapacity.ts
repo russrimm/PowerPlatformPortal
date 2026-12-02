@@ -3,7 +3,7 @@ import 'server-only'
 import { getPowerPlatformTokenForUser } from '@/lib/graphClient'
 
 import type { DriftFact, DriftSignalResult } from '../types'
-import { fetchJson, round, toNumber, unavailable } from './shared'
+import { fetchJson, round, toNumber, unavailable, upstreamFailure } from './shared'
 
 /**
  * Dataverse capacity position — entitled versus consumed database, file, and
@@ -68,8 +68,9 @@ export async function collectDataverseCapacity(): Promise<DriftSignalResult> {
   )
 
   if (!response.ok) {
-    return unavailable(
+    return upstreamFailure(
       'dataverseCapacity',
+      response.status,
       'The tenant capacity API did not return a result.',
       startedAt
     )

@@ -1,3 +1,4 @@
+import type { AccessCause } from '@/lib/accessState'
 import type { DriftFact, DriftReport } from '@/lib/power-platform/drift/types'
 
 /**
@@ -14,6 +15,21 @@ export interface PostureTileBase {
   status: PostureStatus
   /** Client-safe explanation when `status` is not `ok`. */
   note?: string
+  /**
+   * Why the tile is not `ok`, decided by the server. The page turns it into a
+   * title, an owner and a next step; it never infers a cause from `note`.
+   */
+  cause?: AccessCause
+  /** Static portal permission name, set when `cause` is `portal_permission`. */
+  requiredPermission?: string
+  /** Scope names the server reported, set when `cause` is `consent_required`. */
+  requiredScopes?: string[]
+}
+
+export interface TileCause {
+  cause: AccessCause
+  requiredPermission?: string
+  requiredScopes?: string[]
 }
 
 export interface EnvironmentInput {
@@ -103,8 +119,9 @@ export function unavailableTile<T extends PostureTileBase>(
   empty: Omit<T, keyof PostureTileBase>,
   status: Exclude<PostureStatus, 'ok'>,
   note: string,
+  why?: TileCause,
 ): T {
-  return { ...empty, status, note } as T
+  return { ...empty, status, note, ...(why ?? {}) } as T
 }
 
 export function summarizeEnvironments(environments: readonly EnvironmentInput[]): EnvironmentsPosture {

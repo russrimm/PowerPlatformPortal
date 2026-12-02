@@ -10,7 +10,10 @@ import {
 } from '@heroicons/react/24/outline'
 
 import PageHeader from '@/app/components/PageHeader'
+import { AccessStateNotice } from '@/components/ui/access-state'
+import { resolveAccessState, type AccessState } from '@/lib/accessState'
 import { getClientCsrfToken } from '@/lib/clientCsrf'
+import { readFailureBody } from '@/lib/readFailureBody'
 import { useConfirm } from '@/components/ui/use-confirm'
 import { describeEvaluationRun } from '@/lib/power-platform/payg-guardrails/evaluationNotice'
 import GuardrailModal from './components/GuardrailModal'
@@ -147,6 +150,10 @@ export default function PaygGuardrailsClient() {
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // Why a read failed, from the server's own flags and codes. An unreadable list is never shown as an empty one.
+  const [addonAccess, setAddonAccess] = useState<AccessState | null>(null)
+  const [plansAccess, setPlansAccess] = useState<AccessState | null>(null)
+  const [guardrailsAccess, setGuardrailsAccess] = useState<AccessState | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   // Kept apart from `error` because loadAll() clears `error` on every refresh.
   const [evaluationProblem, setEvaluationProblem] = useState<string | null>(null)
@@ -160,12 +167,16 @@ export default function PaygGuardrailsClient() {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const loadAddon = useCallback(async () => {
+    setAddonAccess(null)
     try {
       const response = await fetch('/api/power-platform/licensing/payg-guardrails/addon')
       if (response.ok) {
         setAddon(await response.json())
       } else {
-        setError('Could not load the guardrails add-on state.')
+        const body = await readFailureBody(response)
+        const state = resolveAccessState({ status: response.status, body }, { subject: 'the guardrails add-on', canRetry: true })
+        setAddonAccess(state)
+        if (!state) setError('Could not load the guardrails add-on state.')
       }
     } catch {
       setError('Could not load the guardrails add-on state.')
@@ -174,6 +185,8 @@ export default function PaygGuardrailsClient() {
 
   const loadAll = useCallback(async () => {
     setError(null)
+    setPlansAccess(null)
+    setGuardrailsAccess(null)
     try {
       const [policiesRes, guardrailsRes] = await Promise.all([
         fetch('/api/power-platform/licensing/billing-policies'),
@@ -184,7 +197,10 @@ export default function PaygGuardrailsClient() {
         const data = await policiesRes.json()
         setPolicies(Array.isArray(data?.value) ? data.value : [])
       } else {
-        setError('Could not load billing plans. Check your Power Platform admin access.')
+        const body = await readFailureBody(policiesRes)
+        const state = resolveAccessState({ status: policiesRes.status, body }, { subject: 'billing plans', canRetry: true })
+        setPlansAccess(state)
+        if (!state) setError('Could not load billing plans. Check your Power Platform admin access.')
       }
 
       if (guardrailsRes.ok) {
@@ -192,6 +208,11 @@ export default function PaygGuardrailsClient() {
         setGuardrails(data.guardrails ?? [])
         setEvaluations(data.evaluations ?? [])
         setCreditImport(data.creditImport ?? null)
+      } else {
+        const body = await readFailureBody(guardrailsRes)
+        const state = resolveAccessState({ status: guardrailsRes.status, body }, { subject: 'pay-as-you-go guardrails', canRetry: true })
+        setGuardrailsAccess(state)
+        if (!state) setError('Could not load pay-as-you-go guardrails.')
       }
     } catch {
       setError('Could not load pay-as-you-go guardrails.')
@@ -395,10 +416,14 @@ export default function PaygGuardrailsClient() {
         </div>
       )}
 
+      {addonAccess && <AccessStateNotice state={addonAccess} onRetry={() => void loadAddon()} />}
+
       {addon === null ? (
-        <p className="text-sm text-(--portal-standard-muted)">
-          Checking whether the guardrails add-on is installed…
-        </p>
+        addonAccess ? null : (
+          <p className="text-sm text-(--portal-standard-muted)">
+            Checking whether the guardrails add-on is installed…
+          </p>
+        )
       ) : !addon.installed ? (
         <div className="portal-card rounded-2xl border border-white/10 p-6">
           <div className="flex items-start gap-3">
@@ -574,12 +599,17 @@ export default function PaygGuardrailsClient() {
           Billing plans
         </h2>
 
+        {plansAccess && <AccessStateNotice state={plansAccess} headingLevel={3} onRetry={() => void loadAll()} />}
+        {guardrailsAccess && <AccessStateNotice state={guardrailsAccess} headingLevel={3} onRetry={() => void loadAll()} />}
+
         {loading ? (
           <p className="text-sm text-(--portal-standard-muted)">Loading billing plans…</p>
         ) : policies.length === 0 ? (
-          <p className="text-sm text-(--portal-standard-muted)">
-            No billing plans found in this tenant.
-          </p>
+          plansAccess ? null : (
+            <p className="text-sm text-(--portal-standard-muted)">
+              No billing plans found in this tenant.
+            </p>
+          )
         ) : (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {policies.map((policy) => {
@@ -610,11 +640,13 @@ export default function PaygGuardrailsClient() {
                           : 'border-white/10 bg-white/5 text-(--portal-standard-muted)'
                       }`}
                     >
-                      {guardrail?.enabled
-                        ? guardrail.action === 'unlink'
-                          ? 'Armed'
-                          : 'Alert only'
-                        : 'No guardrail'}
+                      {guardrailsAccess
+                        ? 'Not read'
+                        : guardrail?.enabled
+                          ? guardrail.action === 'unlink'
+                            ? 'Armed'
+                            : 'Alert only'
+                          : 'No guardrail'}
                     </span>
                   </div>
 

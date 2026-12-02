@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { UNAUTHORIZED_RESPONSE, requireCsrf, requirePermission, verifyAuth } from '@/lib/api-auth'
 import { toClientError } from '@/lib/api-errors'
 import { TenantAccessError, authorizeTenant } from '@/lib/dal/authorized-tenant'
+import { tenantAccessErrorBody } from '@/lib/accessErrors'
 import {
   ALERT_LEVELS,
   MAX_REMINDER_HOURS,
@@ -13,11 +14,14 @@ import {
 import {
   getAlertConfig,
   previewAlerts,
+  readAlertConfig,
   readAlertState,
   resolveAlertChannel,
   saveAlertConfig,
 } from '@/lib/power-platform/alerts.server'
 import { logSensitiveActionFailure, logSensitiveActionSuccess } from '@/lib/securityAudit'
+import { isStoreUnavailableError, toStoreUnavailable } from '@/lib/storageHealth/unavailable'
+import { storeUnavailableResponse } from '@/lib/storageHealth/unavailableResponse'
 
 /**
  * Alert settings and status for the selected tenant.
@@ -47,7 +51,7 @@ function json(body: unknown, status = 200) {
 
 function accessError(error: unknown) {
   if (!(error instanceof TenantAccessError)) return null
-  return json({ error: error.status === 401 ? 'Unauthorized' : 'You do not have access to this tenant.' }, error.status)
+  return json(tenantAccessErrorBody(error, 'You do not have access to this tenant.'), error.status)
 }
 
 export async function GET() {
@@ -58,8 +62,14 @@ export async function GET() {
 
   try {
     const { tenantId } = await authorizeTenant('audit.view')
-    const config = await getAlertConfig(tenantId)
-    const [{ state }, preview] = await Promise.all([readAlertState(tenantId), previewAlerts(tenantId, config)])
+    // Strict reads: an unreadable store must not render as "alerts are off".
+    const config = await readAlertConfig(tenantId)
+    const [{ state }, preview] = await Promise.all([
+      readAlertState(tenantId).catch((error: unknown) => {
+        throw toStoreUnavailable('governance-data', error)
+      }),
+      previewAlerts(tenantId, config),
+    ])
     const channel = resolveAlertChannel()
 
     return json({
@@ -78,6 +88,7 @@ export async function GET() {
       },
     })
   } catch (error) {
+    if (isStoreUnavailableError(error)) return storeUnavailableResponse(error, session)
     return accessError(error) ?? toClientError(error, {
       fallback: 'Failed to load alert settings',
       logPrefix: 'Power Platform Alerts',

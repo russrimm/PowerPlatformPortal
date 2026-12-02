@@ -275,6 +275,8 @@ export function buildDriftReport(
       definition,
       status,
       note: current?.note,
+      ...(current?.cause ? { cause: current.cause } : {}),
+      ...(current?.requiredScopes ? { requiredScopes: current.requiredScopes } : {}),
       findings,
       currentCount: currentFacts.length,
       baselineCount: baselineSignal ? baselineSignal.facts.length : null,

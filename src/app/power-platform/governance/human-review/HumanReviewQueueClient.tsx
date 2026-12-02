@@ -13,6 +13,9 @@ import {
 } from '@heroicons/react/24/outline'
 import { formatAbsoluteDateTime } from '@/lib/time'
 import PageHeader from '@/app/components/PageHeader'
+import { AccessStateNotice } from '@/components/ui/access-state'
+import { resolveAccessState, type AccessState } from '@/lib/accessState'
+import { readFailureBody } from '@/lib/readFailureBody'
 
 type ReviewStatus = 'pending' | 'approved' | 'rejected' | 'needs-info' | 'cancelled'
 type Decision = 'approved' | 'rejected' | 'needs-info'
@@ -102,6 +105,8 @@ export default function HumanReviewQueueClient() {
   const [filter, setFilter] = useState<Filter>('pending')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // Why the queue could not load, from the server's own flags and codes (never guessed from the status).
+  const [access, setAccess] = useState<AccessState | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [decision, setDecision] = useState<Decision>('approved')
   const [responseText, setResponseText] = useState('')
@@ -110,11 +115,14 @@ export default function HumanReviewQueueClient() {
   const loadRequests = useCallback(async () => {
     setLoading(true)
     setError(null)
+    setAccess(null)
     try {
       const response = await fetch('/api/hitl/requests')
       if (!response.ok) {
-        const body = await response.json().catch(() => ({}))
-        throw new Error(body?.error ?? `HTTP ${response.status}`)
+        const body = await readFailureBody(response)
+        const state = resolveAccessState({ status: response.status, body }, { subject: 'the human review queue', canRetry: true })
+        setAccess(state)
+        throw new Error(typeof body.error === 'string' && body.error ? body.error : `HTTP ${response.status}`)
       }
 
       const data = (await response.json()) as { requests?: ReviewRequest[] }
@@ -259,7 +267,8 @@ export default function HumanReviewQueueClient() {
         </div>
       </div>
 
-      {error && (
+      {error && access && <AccessStateNotice state={access} onRetry={() => void loadRequests()} />}
+      {error && !access && (
         <div role="alert" className="rounded-xl border border-(--portal-standard-danger-text)/30 bg-(--portal-standard-danger-bg) p-4 text-sm text-(--portal-standard-danger-text)">
           {error}
         </div>

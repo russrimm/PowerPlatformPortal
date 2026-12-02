@@ -94,6 +94,33 @@ export function getPermissionsForRole(role: PortalRole): Array<Permission | '*'>
   return ROLE_PERMISSIONS[role] || []
 }
 
+// Typed as a record so adding a Permission without listing it here fails the build.
+const KNOWN_PERMISSIONS: Record<Permission, true> = {
+  'portal.read': true,
+  'portal.write': true,
+  'rbac.view': true,
+  'rbac.manage': true,
+  'audit.view': true,
+  'reports.view': true,
+}
+
+export const PORTAL_PERMISSIONS = Object.keys(KNOWN_PERMISSIONS) as Permission[]
+
+export const PORTAL_ROLE_LABELS: Record<PortalRole, string> = {
+  viewer: 'Portal Viewer',
+  operator: 'Portal Operator',
+  admin: 'Portal Admin',
+}
+
+export function isPortalPermission(value: unknown): value is Permission {
+  return typeof value === 'string' && Object.hasOwn(KNOWN_PERMISSIONS, value)
+}
+
+/** Roles that include a permission, least privileged first. Read from the same table the server enforces. */
+export function getRolesWithPermission(permission: Permission): PortalRole[] {
+  return (['viewer', 'operator', 'admin'] as const).filter(role => hasPermission(role, permission))
+}
+
 export function hasPermission(role: PortalRole, permission: Permission): boolean {
   const permissions = getPermissionsForRole(role)
   return permissions.includes('*') || permissions.includes(permission)

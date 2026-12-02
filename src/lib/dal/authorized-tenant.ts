@@ -19,7 +19,12 @@ export interface AuthorizedTenantContext {
 const contexts = new WeakMap<AuthorizedTenantContext, Permission>()
 
 export class TenantAccessError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+    /** Set only when the caller's own role lacks this permission, never for an unknown or unregistered tenant. */
+    readonly requiredPermission?: Permission,
+  ) {
     super(message)
     this.name = 'TenantAccessError'
   }
@@ -47,7 +52,7 @@ export async function authorizeTenant(
   const fallback = session.user.tenantId?.toLowerCase() === tenantId.toLowerCase()
     ? getRoleFromSession(session) : resolveRoleForEmail(session.user.email)
   const role = await resolveRoleForUserInTenant(session.user.email, tenantId, fallback)
-  if (!hasPermission(role, permission)) throw new TenantAccessError('Forbidden', 403)
+  if (!hasPermission(role, permission)) throw new TenantAccessError('Forbidden', 403, permission)
 
   const context: AuthorizedTenantContext = Object.freeze({
     tenantId,
@@ -73,6 +78,6 @@ export async function requireAuthorizedTenant(
   const fallback = session.user.tenantId?.toLowerCase() === tenantId.toLowerCase()
     ? getRoleFromSession(session) : resolveRoleForEmail(session.user.email)
   const role = await resolveRoleForUserInTenant(session.user.email, tenantId, fallback)
-  if (!hasPermission(role, permission)) throw new TenantAccessError('Forbidden', 403)
+  if (!hasPermission(role, permission)) throw new TenantAccessError('Forbidden', 403, permission)
   return context
 }

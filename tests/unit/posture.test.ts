@@ -13,7 +13,7 @@ vi.mock('@/lib/api-auth', () => ({
 vi.mock('@/lib/dal/authorized-tenant', () => ({
   authorizeTenant: mocks.authorize,
   TenantAccessError: class TenantAccessError extends Error {
-    constructor(message: string, readonly status: number) { super(message) }
+    constructor(message: string, readonly status: number, readonly requiredPermission?: string) { super(message) }
   },
 }))
 vi.mock('@/lib/cache', () => ({
@@ -23,7 +23,7 @@ vi.mock('@/lib/cache', () => ({
 vi.mock('@/lib/power-platform/drift/collectors/environments', () => ({ collectEnvironments: mocks.environments }))
 vi.mock('@/lib/power-platform/drift/collectors/dataverseCapacity', () => ({ collectDataverseCapacity: mocks.capacity }))
 vi.mock('@/lib/power-platform/drift/store', () => ({
-  getDriftBaseline: mocks.baseline, listDriftSnapshots: mocks.snapshots,
+  getDriftBaselineOrThrow: mocks.baseline, listDriftSnapshotsOrThrow: mocks.snapshots,
 }))
 vi.mock('@/lib/hitl-store', () => ({ listHitlReviewRequests: mocks.reviews }))
 vi.mock('@/lib/cosmos/cosmosClient', () => ({ isCosmosConfigured: mocks.cosmos }))
@@ -31,10 +31,12 @@ vi.mock('@/lib/dal/auditLogs', () => ({ queryAuditLogs: mocks.query }))
 vi.mock('@/lib/changeFreeze', () => ({ listChangeFreezeWindows: mocks.windows }))
 
 import { GET } from '@/app/api/power-platform/posture/route'
+import { DelegatedAuthRequiredError } from '@/lib/auth/errors'
 import {
   buildAttentionItems, summarizeCapacity, summarizeEnvironments, type PostureReport,
 } from '@/lib/power-platform/posture'
 import type { DriftSnapshot } from '@/lib/power-platform/drift/types'
+import { StoreUnavailableError } from '@/lib/storageHealth/unavailable'
 
 const TENANT = '11111111-1111-4111-8111-111111111111'
 const now = new Date('2026-11-22T12:00:00.000Z')
@@ -188,5 +190,82 @@ describe('posture API', () => {
     const { TenantAccessError } = await import('@/lib/dal/authorized-tenant')
     mocks.authorize.mockRejectedValue(new TenantAccessError('Forbidden', 403))
     expect((await call()).status).toBe(403)
+  })
+
+  describe('says why a tile is not available', () => {
+    const consent = () => new DelegatedAuthRequiredError(
+      'consent_required', 'AADSTS65001 tenant 11111111-1111-4111-8111-111111111111', ['https://service.powerapps.com/.default'],
+    )
+
+    it('separates consent, an extra sign-in step and an expired session', async () => {
+      mocks.environments.mockRejectedValue(consent())
+      mocks.capacity.mockRejectedValue(new DelegatedAuthRequiredError('obo_failed', 'AADSTS50076'))
+      const first = await (await call()).json() as PostureReport
+      expect(first.environments).toMatchObject({
+        status: 'unauthorized', cause: 'consent_required', requiredScopes: ['https://service.powerapps.com/.default'],
+      })
+      expect(first.capacity).toMatchObject({ status: 'unauthorized', cause: 'interaction_required' })
+
+      mocks.environments.mockRejectedValue(new DelegatedAuthRequiredError('token_expired'))
+      const second = await (await call()).json() as PostureReport
+      expect(second.environments).toMatchObject({ status: 'unauthorized', cause: 'session_expired' })
+      expect(JSON.stringify([first, second])).not.toMatch(/AADSTS|11111111/)
+    })
+
+    it('names the portal permission an activity tile needs', async () => {
+      mocks.hasPermission.mockReturnValue(false)
+      const body = await (await call()).json() as PostureReport
+      expect(body.activity).toMatchObject({ status: 'unauthorized', cause: 'portal_permission', requiredPermission: 'audit.view' })
+    })
+
+    it('reports an unreadable drift store as unavailable storage, not as "no snapshot yet"', async () => {
+      mocks.snapshots.mockRejectedValue(new StoreUnavailableError('governance-data', 'forbidden'))
+      const body = await (await call()).json() as PostureReport
+      expect(body.drift).toMatchObject({ status: 'unavailable', cause: 'storage_unavailable' })
+      expect(body.drift.note).not.toContain('No drift snapshot')
+      expect(JSON.stringify(body.drift)).not.toContain('forbidden')
+    })
+
+    it('reports an empty but readable drift store as genuinely no data', async () => {
+      mocks.snapshots.mockResolvedValue([])
+      const body = await (await call()).json() as PostureReport
+      expect(body.drift).toMatchObject({ status: 'unavailable', cause: 'no_data' })
+    })
+
+    it('reports a failed review or audit read as storage, and a missing Cosmos configuration as not set up', async () => {
+      mocks.reviews.mockRejectedValue(new Error('redis down'))
+      mocks.query.mockRejectedValue(new Error('cosmos down'))
+      const failed = await (await call()).json() as PostureReport
+      expect(failed.review).toMatchObject({ status: 'unavailable', cause: 'storage_unavailable' })
+      expect(failed.activity).toMatchObject({ status: 'unavailable', cause: 'storage_unavailable' })
+
+      mocks.cosmos.mockReturnValue(false)
+      const unconfigured = await (await call()).json() as PostureReport
+      expect(unconfigured.activity).toMatchObject({ status: 'unavailable', cause: 'not_configured' })
+    })
+
+    it('reports a Microsoft denial or outage on the environment tiles with its own cause', async () => {
+      mocks.environments.mockResolvedValue({
+        result: { signal: 'environments', status: 'unauthorized', facts: [], note: 'The environment inventory API did not return a result.', cause: 'service_denied' },
+        environments: [],
+      })
+      mocks.capacity.mockRejectedValue(new Error('timeout talking to https://api.powerplatform.com'))
+      const body = await (await call()).json() as PostureReport
+      expect(body.environments).toMatchObject({ status: 'unauthorized', cause: 'service_denied' })
+      expect(body.capacity).toMatchObject({ status: 'unavailable', cause: 'service_unavailable' })
+      expect(JSON.stringify(body)).not.toContain('api.powerplatform.com')
+    })
+
+    it('names the missing permission on a 403 only when the role lacks it', async () => {
+      const { TenantAccessError } = await import('@/lib/dal/authorized-tenant')
+      mocks.authorize.mockRejectedValueOnce(new TenantAccessError('Forbidden', 403, 'portal.read'))
+      const denied = await call()
+      expect(denied.status).toBe(403)
+      expect(await denied.json()).toMatchObject({ code: 'portal_permission_required', requiredPermission: 'portal.read' })
+
+      mocks.authorize.mockRejectedValueOnce(new TenantAccessError('Invalid or unavailable tenant', 403))
+      const unknown = await (await call()).json()
+      expect(unknown).toEqual({ error: 'You do not have access to this tenant.' })
+    })
   })
 })

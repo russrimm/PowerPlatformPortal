@@ -6,14 +6,16 @@ import { GuardrailDeleteQuerySchema, GuardrailUpsertSchema } from '@/lib/schemas
 import { logSensitiveActionFailure, logSensitiveActionSuccess } from '@/lib/securityAudit'
 import {
   deleteGuardrail,
-  getCreditImport,
-  listEvaluations,
-  listGuardrails,
+  getCreditImportOrThrow,
+  listEvaluationsOrThrow,
+  listGuardrailsOrThrow,
   resolveGuardrailTenantId,
   saveGuardrail,
 } from '@/lib/power-platform/payg-guardrails/store'
 import { requireAddonInstalled } from '@/lib/power-platform/payg-guardrails/addonGuard'
 import type { PaygGuardrail } from '@/lib/power-platform/payg-guardrails/types'
+import { isStoreUnavailableError, toStoreUnavailable } from '@/lib/storageHealth/unavailable'
+import { storeUnavailableResponse } from '@/lib/storageHealth/unavailableResponse'
 
 export const runtime = 'nodejs'
 
@@ -21,7 +23,9 @@ export const runtime = 'nodejs'
  * Pay-as-you-go budget guardrails.
  *
  * GET    — every configured guardrail, plus recent evaluations and the state of
- *          the imported credit report.
+ *          the imported credit report. An unreadable store answers 503
+ *          `storage_unavailable`; it is never returned as an empty list, which
+ *          would read as "no guardrails are configured".
  * PUT    — create or replace one guardrail.
  * DELETE — remove one guardrail.
  *
@@ -38,9 +42,11 @@ export async function GET(request: NextRequest) {
     const policyId = new URL(request.url).searchParams.get('policyId')?.trim() || undefined
 
     const [guardrails, evaluations, creditImport] = await Promise.all([
-      listGuardrails(tenantId),
-      listEvaluations(tenantId, { policyId, limit: 25 }),
-      getCreditImport(tenantId),
+      listGuardrailsOrThrow(tenantId).catch((error: unknown) => {
+        throw toStoreUnavailable('governance-data', error)
+      }),
+      listEvaluationsOrThrow(tenantId, { policyId, limit: 25 }),
+      getCreditImportOrThrow(tenantId),
     ])
 
     return NextResponse.json({
@@ -63,6 +69,7 @@ export async function GET(request: NextRequest) {
         : null,
     })
   } catch (error) {
+    if (isStoreUnavailableError(error)) return storeUnavailableResponse(error, session)
     return toClientError(error, {
       fallback: 'Failed to load pay-as-you-go guardrails',
       logPrefix: 'PAYG Guardrails',

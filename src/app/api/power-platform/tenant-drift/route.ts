@@ -5,11 +5,13 @@ import { toClientError } from '@/lib/api-errors'
 import { captureDriftSnapshot } from '@/lib/power-platform/drift/collectors'
 import { buildDriftReport } from '@/lib/power-platform/drift/engine'
 import {
-  getDriftBaseline,
-  listDriftSnapshots,
+  getDriftBaselineOrThrow,
+  listDriftSnapshotsOrThrow,
   recordDriftSnapshot,
   resolveDriftTenantId,
 } from '@/lib/power-platform/drift/store'
+import { isStoreUnavailableError } from '@/lib/storageHealth/unavailable'
+import { storeUnavailableResponse } from '@/lib/storageHealth/unavailableResponse'
 
 /**
  * GET /api/power-platform/tenant-drift
@@ -19,6 +21,11 @@ import {
  *
  * All upstream reads use delegated (on-behalf-of) tokens, so the result is
  * scoped to what the signed-in admin is entitled to see.
+ *
+ * The baseline and history are read first, and an unreadable store answers 503
+ * `storage_unavailable`. It is never reported as "no baseline": that would tell
+ * an admin nothing is being compared when the comparison data is simply
+ * unreachable.
  */
 
 export const runtime = 'nodejs'
@@ -40,11 +47,12 @@ export async function GET(request: NextRequest) {
     const persist = searchParams.get('persist') !== 'false'
 
     const tenantId = await resolveDriftTenantId()
+    // Read the baseline and history *before* capturing and persisting, so the
+    // current capture is not counted as its own prior observation and an outage
+    // fails fast instead of after a minute of live collection.
+    const baseline = await getDriftBaselineOrThrow(tenantId)
+    const history = await listDriftSnapshotsOrThrow(tenantId, 50)
     const snapshot = await captureDriftSnapshot(tenantId)
-    const baseline = await getDriftBaseline(tenantId)
-    // Read history *before* persisting so the current capture is not counted as
-    // its own prior observation.
-    const history = await listDriftSnapshots(tenantId, 50)
 
     if (persist) {
       // Best-effort: history is useful but must never fail the report.
@@ -53,6 +61,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(buildDriftReport(snapshot, baseline, history))
   } catch (error) {
+    if (isStoreUnavailableError(error)) return storeUnavailableResponse(error, session)
     return toClientError(error, {
       fallback: 'Failed to build the tenant drift report',
       logPrefix: 'Power Platform Tenant Drift',

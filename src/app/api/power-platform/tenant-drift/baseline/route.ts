@@ -7,11 +7,13 @@ import { validateCsrf } from '@/lib/csrf'
 import { logSensitiveActionFailure, logSensitiveActionSuccess } from '@/lib/securityAudit'
 import { captureDriftSnapshot } from '@/lib/power-platform/drift/collectors'
 import {
-  getDriftBaseline,
+  getDriftBaselineOrThrow,
   resolveDriftTenantId,
   saveDriftBaseline,
 } from '@/lib/power-platform/drift/store'
 import type { DriftBaseline } from '@/lib/power-platform/drift/types'
+import { isStoreUnavailableError } from '@/lib/storageHealth/unavailable'
+import { storeUnavailableResponse } from '@/lib/storageHealth/unavailableResponse'
 
 /**
  * Baseline management for the Power Platform tenant drift report.
@@ -43,7 +45,7 @@ export async function GET() {
 
   try {
     const tenantId = await resolveDriftTenantId()
-    const baseline = await getDriftBaseline(tenantId)
+    const baseline = await getDriftBaselineOrThrow(tenantId)
 
     if (!baseline) {
       return NextResponse.json({ hasBaseline: false })
@@ -64,6 +66,7 @@ export async function GET() {
       })),
     })
   } catch (error) {
+    if (isStoreUnavailableError(error)) return storeUnavailableResponse(error, session)
     return toClientError(error, {
       fallback: 'Failed to read the drift baseline',
       logPrefix: 'Power Platform Drift Baseline',

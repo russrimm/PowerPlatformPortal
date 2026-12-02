@@ -12,7 +12,15 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import PageHeader from '@/app/components/PageHeader'
+import { AccessStateNotice } from '@/components/ui/access-state'
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
+import {
+  accessStateForCause,
+  resolveAccessState,
+  type AccessCause,
+  type AccessState,
+} from '@/lib/accessState'
+import { readFailureBody } from '@/lib/readFailureBody'
 import type {
   DriftChangeKind,
   DriftFinding,
@@ -54,9 +62,17 @@ const CONFIDENCE_COPY: Record<SourceConfidence, { label: string; hint: string }>
   },
 }
 
-async function readError(response: Response): Promise<string> {
-  const body = (await response.json().catch(() => null)) as { error?: string } | null
-  return body?.error || `Request failed with HTTP ${response.status}`
+async function readError(response: Response): Promise<{ message: string; access: AccessState | null }> {
+  const body = await readFailureBody(response)
+  const message = typeof body.error === 'string' && body.error ? body.error : `Request failed with HTTP ${response.status}`
+  // The cause comes from the server's own flags and codes, never from the status alone.
+  return { message, access: resolveAccessState({ status: response.status, body }, { subject: 'the tenant drift report', canRetry: true }) }
+}
+
+class DriftRequestError extends Error {
+  constructor(message: string, readonly access: AccessState | null) {
+    super(message)
+  }
 }
 
 function formatValue(value: DriftValue | undefined): string {
@@ -268,6 +284,7 @@ export default function TenantDriftClient() {
   const [loading, setLoading] = useState(true)
   const [approving, setApproving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [errorAccess, setErrorAccess] = useState<AccessState | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [severityFilter, setSeverityFilter] = useState<DriftSeverity | 'all'>('all')
   const [baselineLabel, setBaselineLabel] = useState('')
@@ -275,15 +292,20 @@ export default function TenantDriftClient() {
   const loadReport = useCallback(async () => {
     setLoading(true)
     setError(null)
+    setErrorAccess(null)
     setStatus(null)
     try {
       const response = await fetch('/api/power-platform/tenant-drift')
-      if (!response.ok) throw new Error(await readError(response))
+      if (!response.ok) {
+        const failure = await readError(response)
+        throw new DriftRequestError(failure.message, failure.access)
+      }
       setReport((await response.json()) as DriftReport)
     } catch (loadError) {
       setError(
         loadError instanceof Error ? loadError.message : 'Unable to load the tenant drift report'
       )
+      setErrorAccess(loadError instanceof DriftRequestError ? loadError.access : null)
     } finally {
       setLoading(false)
     }
@@ -296,6 +318,7 @@ export default function TenantDriftClient() {
   const approveBaseline = useCallback(async () => {
     setApproving(true)
     setError(null)
+    setErrorAccess(null)
     setStatus(null)
     try {
       // CSRF is injected by the global fetch interceptor in ClientLayout.
@@ -304,7 +327,10 @@ export default function TenantDriftClient() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(baselineLabel.trim() ? { label: baselineLabel.trim() } : {}),
       })
-      if (!response.ok) throw new Error(await readError(response))
+      if (!response.ok) {
+        const failure = await readError(response)
+        throw new DriftRequestError(failure.message, failure.access)
+      }
       setBaselineLabel('')
       setStatus('Baseline approved. Drift is now measured against the current state.')
       await loadReport()
@@ -312,6 +338,7 @@ export default function TenantDriftClient() {
       setError(
         approveError instanceof Error ? approveError.message : 'Unable to approve the baseline'
       )
+      setErrorAccess(approveError instanceof DriftRequestError ? approveError.access : null)
     } finally {
       setApproving(false)
     }
@@ -333,6 +360,23 @@ export default function TenantDriftClient() {
     [report]
   )
 
+  // One explanation per distinct cause, so eight signals that all lack consent say so once.
+  const unavailableStates = useMemo(() => {
+    const byCause = new Map<AccessCause, { scopes: Set<string> }>()
+    for (const signal of report?.signals ?? []) {
+      if (signal.status === 'ok' || !signal.cause) continue
+      const entry = byCause.get(signal.cause) ?? { scopes: new Set<string>() }
+      for (const scope of signal.requiredScopes ?? []) entry.scopes.add(scope)
+      byCause.set(signal.cause, entry)
+    }
+    return [...byCause].map(([cause, entry]) =>
+      accessStateForCause(
+        { cause, requiredScopes: [...entry.scopes] },
+        { subject: 'some drift signals', canRetry: true },
+      ),
+    )
+  }, [report])
+
   return (
     <div className="portal-surface p-4 md:p-6 min-w-0">
       <div className="max-w-[1920px] mx-auto space-y-6">
@@ -349,7 +393,9 @@ export default function TenantDriftClient() {
           refreshing={loading}
         />
 
-        {error && (
+        {error && errorAccess && <AccessStateNotice state={errorAccess} onRetry={() => void loadReport()} />}
+
+        {error && !errorAccess && (
           <div
             role="alert"
             className="portal-standard-status portal-standard-status-danger flex items-start gap-2 rounded-lg p-3 text-sm"
@@ -491,12 +537,22 @@ export default function TenantDriftClient() {
               </div>
 
               {unavailableCount > 0 && (
-                <p className="portal-standard-muted mt-3 flex items-center gap-2 text-xs">
-                  <InformationCircleIcon className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
-                  {unavailableCount} signal
-                  {unavailableCount === 1 ? '' : 's'} could not be collected. Those sections show why
-                  below.
-                </p>
+                <div className="mt-3 space-y-3">
+                  <p className="portal-standard-muted flex items-center gap-2 text-xs">
+                    <InformationCircleIcon className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+                    {unavailableCount} signal
+                    {unavailableCount === 1 ? '' : 's'} could not be collected. Those sections show why
+                    below.
+                  </p>
+                  {unavailableStates.map((state) => (
+                    <AccessStateNotice
+                      key={state.cause}
+                      state={state}
+                      headingLevel={3}
+                      onRetry={() => void loadReport()}
+                    />
+                  ))}
+                </div>
               )}
             </section>
 
@@ -568,7 +624,17 @@ export default function TenantDriftClient() {
                       : ' · not in baseline'}
                   </p>
 
-                  {signal.status !== 'ok' && (
+                  {signal.status !== 'ok' && (signal.cause ? (
+                    <div role="status" className="portal-severity-surface portal-severity-warning mt-3 p-3 text-sm">
+                      <AccessStateNotice
+                        variant="compact"
+                        state={accessStateForCause(
+                          { cause: signal.cause, requiredScopes: signal.requiredScopes },
+                          { subject: signal.definition.title.toLowerCase() },
+                        )}
+                      />
+                    </div>
+                  ) : (
                     <div
                       role="status"
                       className="portal-standard-status portal-standard-status-warning mt-3 flex items-start gap-2 rounded-lg p-3 text-sm"
@@ -578,13 +644,11 @@ export default function TenantDriftClient() {
                         aria-hidden="true"
                       />
                       <span>
-                        {signal.status === 'unauthorized'
-                          ? 'Not collected — your account needs additional consent or admin rights.'
-                          : 'Not collected.'}
+                        Not collected.
                         {signal.note ? ` ${signal.note}` : ''}
                       </span>
                     </div>
-                  )}
+                  ))}
 
                   {signal.status === 'ok' && signal.note && (
                     <p className="portal-standard-muted mt-2 text-xs">{signal.note}</p>

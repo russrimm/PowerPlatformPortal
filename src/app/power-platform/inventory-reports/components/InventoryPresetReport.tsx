@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { formatAbsoluteDateTime } from '@/lib/time'
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
+import { AccessStateNotice } from '@/components/ui/access-state'
+import { resolveAccessState, type AccessState } from '@/lib/accessState'
 import {
   INVENTORY_RESOURCE_TYPES,
   inventoryPresetPageSchema,
@@ -29,12 +31,7 @@ interface SubmittedQuery {
 
 type PresetTableRow = { row: InventoryPresetPage['data'][number]; key: string }
 
-function safeFailure(status: number, payload: unknown): string {
-  if (payload && typeof payload === 'object' && 'error' in payload && payload.error === 'reauth_required') {
-    return 'consentRequired' in payload && payload.consentRequired === true
-      ? 'Delegated consent is required. Resolve the reported consent requirement before rerunning this report.'
-      : 'Sign in again to restore the delegated session.'
-  }
+function safeFailure(status: number): string {
   if (status === 401) return 'Sign in again before running this report.'
   if (status === 403) return 'You do not have access to this inventory report in the selected tenant.'
   if (status === 409) return 'Inventory reporting is not available for the selected tenant scope. Select the signed-in tenant and try again.'
@@ -57,6 +54,8 @@ function ScopedInventoryPresetReport({ preset, requestedTenantId, initialPresetF
   const [report, setReport] = useState<InventoryPresetPage | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // Why the report could not run, from the server's own flags and codes (never guessed from the status).
+  const [access, setAccess] = useState<AccessState | null>(null)
   const [validationError, setValidationError] = useState<string | null>(null)
   const [copyStatus, setCopyStatus] = useState<string | null>(null)
 
@@ -67,6 +66,7 @@ function ScopedInventoryPresetReport({ preset, requestedTenantId, initialPresetF
     setLoading(true)
     setReport(null)
     setError(null)
+    setAccess(null)
     setCopyStatus(null)
     void (async () => {
       // Same-tick cleanup can cancel a closed/replaced report before any query starts.
@@ -83,7 +83,11 @@ function ScopedInventoryPresetReport({ preset, requestedTenantId, initialPresetF
         })
         const payload: unknown = await response.json().catch(() => null)
         if (!response.ok) {
-          if (active) setError(safeFailure(response.status, payload))
+          if (active) {
+            const state = resolveAccessState({ status: response.status, body: payload }, { subject: `the ${preset.name} report`, canRetry: true })
+            setAccess(state)
+            setError(state ? null : safeFailure(response.status))
+          }
           return
         }
         const parsed = inventoryPresetPageSchema.safeParse(payload)
@@ -215,6 +219,7 @@ function ScopedInventoryPresetReport({ preset, requestedTenantId, initialPresetF
       </form>
       {loading && <p role="status">Loading inventory report...</p>}
       {error && <p role="alert" className="portal-strip rounded-xl border p-4">{error}</p>}
+      {access && <AccessStateNotice state={access} onRetry={() => setQuery({ filters: query.filters, cursors: query.cursors })} />}
       {report && <>
         <div className="space-y-1 text-sm">
           <p className="break-all">Tenant: {report.tenantId}</p>

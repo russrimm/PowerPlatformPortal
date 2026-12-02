@@ -4,7 +4,9 @@ import { requireCsrf, requirePermission, UNAUTHORIZED_RESPONSE, verifyAuth } fro
 import { toClientError } from '@/lib/api-errors'
 import { AddonInstallSchema } from '@/lib/schemas/payg-guardrails'
 import { logSensitiveActionFailure, logSensitiveActionSuccess } from '@/lib/securityAudit'
-import { getAddonState, resolveGuardrailTenantId, setAddonInstalled } from '@/lib/power-platform/payg-guardrails/store'
+import { getAddonStateOrThrow, resolveGuardrailTenantId, setAddonInstalled } from '@/lib/power-platform/payg-guardrails/store'
+import { isStoreUnavailableError } from '@/lib/storageHealth/unavailable'
+import { storeUnavailableResponse } from '@/lib/storageHealth/unavailableResponse'
 
 export const runtime = 'nodejs'
 
@@ -18,7 +20,8 @@ export const runtime = 'nodejs'
  * being enforced — including the scheduled sweep — without deleting saved
  * guardrail configuration, so reinstalling resumes rather than starting over.
  *
- * GET — current install state.
+ * GET — current install state. An unreadable store answers 503
+ *       `storage_unavailable`, not "not installed".
  * PUT — install or uninstall.
  */
 export async function GET() {
@@ -27,9 +30,10 @@ export async function GET() {
 
   try {
     const tenantId = await resolveGuardrailTenantId()
-    const state = await getAddonState(tenantId)
+    const state = await getAddonStateOrThrow(tenantId)
     return NextResponse.json(state)
   } catch (error) {
+    if (isStoreUnavailableError(error)) return storeUnavailableResponse(error, session)
     return toClientError(error, {
       fallback: 'Failed to load the guardrails add-on state',
       logPrefix: 'PAYG Guardrails Add-on',

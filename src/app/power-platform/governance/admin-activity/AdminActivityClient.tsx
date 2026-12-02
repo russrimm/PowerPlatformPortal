@@ -9,8 +9,10 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import PageHeader from '@/app/components/PageHeader'
+import { AccessStateNotice } from '@/components/ui/access-state'
 import { DataTable, type DataTableColumn, type DataTableState } from '@/components/ui/data-table'
 import { useConfirm } from '@/components/ui/use-confirm'
+import { resolveAccessState } from '@/lib/accessState'
 import {
   ADMIN_ACTIVITY_RESULTS,
   MAX_INCIDENT_LOOKBACK_HOURS,
@@ -21,6 +23,7 @@ import {
   type AdminActivityResult,
   type FreezeWindowState,
 } from '@/lib/adminActivity'
+import { readFailureBody } from '@/lib/readFailureBody'
 import { formatAbsoluteDateTime } from '@/lib/time'
 
 interface Filters {
@@ -55,6 +58,8 @@ interface RequestFailure {
   message: string
   status: number
   code?: string
+  /** The server's flags and codes, kept so the page can say why instead of guessing from the status. */
+  body?: Record<string, unknown>
 }
 
 const DEFAULT_FILTERS: Filters = {
@@ -121,12 +126,9 @@ function localInputToIso(value: string): string | undefined {
 }
 
 async function readFailure(response: Response): Promise<RequestFailure> {
-  const body = (await response.json().catch(() => null)) as { error?: string; code?: string } | null
-  return {
-    message: body?.error || `Request failed with HTTP ${response.status}`,
-    status: response.status,
-    code: body?.code,
-  }
+  const body = await readFailureBody(response)
+  const message = typeof body.error === 'string' && body.error ? body.error : `Request failed with HTTP ${response.status}`
+  return { message, status: response.status, code: typeof body.code === 'string' ? body.code : undefined, body }
 }
 
 function buildQuery(filters: Filters): { params: URLSearchParams } | { error: string } {
@@ -484,11 +486,18 @@ export default function AdminActivityClient() {
   )
 
   const summary = useMemo(() => summarizeAdminActivity(entries), [entries])
-  const denied = failure?.status === 403
-  const storageUnavailable = failure?.code === 'audit_storage_unavailable'
+  // Decided by the server's own flags and codes (see `resolveAccessState`); never guessed from a status alone.
+  const access = useMemo(
+    () => (failure ? resolveAccessState({ status: failure.status, body: failure.body }, { subject: 'admin activity', canRetry: true }) : null),
+    [failure],
+  )
+  const windowsAccess = useMemo(
+    () => (windowsFailure ? resolveAccessState({ status: windowsFailure.status, body: windowsFailure.body }, { subject: 'change freeze windows' }) : null),
+    [windowsFailure],
+  )
   const tableState: DataTableState = loading
     ? 'loading'
-    : denied
+    : access?.cause === 'portal_permission'
       ? 'denied'
       : failure && entries.length === 0
         ? 'error'
@@ -515,32 +524,17 @@ export default function AdminActivityClient() {
           refreshing={loading}
         />
 
-        {failure && !denied && !storageUnavailable && (
+        {failure && access && (
+          <AccessStateNotice state={access} onRetry={() => void loadActivity(applied)} />
+        )}
+
+        {failure && !access && (
           <div
             role="alert"
             className="portal-standard-status portal-standard-status-danger flex items-start gap-2 rounded-lg p-3 text-sm"
           >
             <ExclamationTriangleIcon className="portal-standard-status-icon h-5 w-5 flex-shrink-0" aria-hidden="true" />
             <span>{failure.message}</span>
-          </div>
-        )}
-
-        {storageUnavailable && (
-          <div role="status" className="portal-card flex items-start gap-2 rounded-xl p-4 text-sm">
-            <InformationCircleIcon className="h-5 w-5 flex-shrink-0" aria-hidden="true" />
-            <span>
-              {failure?.message} Configure Cosmos DB (see the environment variables guide) to record and review portal
-              actions.
-            </span>
-          </div>
-        )}
-
-        {denied && (
-          <div role="alert" className="portal-standard-status portal-standard-status-warning flex items-start gap-2 rounded-lg p-3 text-sm">
-            <ExclamationTriangleIcon className="portal-standard-status-icon h-5 w-5 flex-shrink-0" aria-hidden="true" />
-            <span>
-              Admin activity needs the Portal Operator or Portal Admin role. Ask a portal administrator to assign it.
-            </span>
           </div>
         )}
 
@@ -758,8 +752,8 @@ export default function AdminActivityClient() {
             rows={entries}
             getRowKey={(entry) => entry.id}
             state={tableState}
-            deniedMessage="Your portal role does not include audit access."
-            errorMessage={failure?.message}
+            deniedMessage={access?.compactNote}
+            errorMessage={access ? access.compactNote : failure?.message}
             onRetry={() => void loadActivity(applied)}
             emptyMessage="No portal actions match these filters. Actions are recorded as people make changes in this portal."
             defaultSort={{ key: 'time', direction: 'desc' }}
@@ -808,13 +802,19 @@ export default function AdminActivityClient() {
               Cosmos DB is not configured, so windows are kept in memory and are lost when the portal restarts.
             </p>
           )}
-          {windowsFailure && (
-            <p role="alert" className="text-sm text-(--portal-standard-danger-text)">
-              {windowsFailure.status === 403
-                ? 'Change freeze windows need the Portal Operator or Portal Admin role.'
-                : windowsFailure.message}
-            </p>
-          )}
+          {windowsFailure && (windowsAccess
+            ? (
+              <AccessStateNotice
+                state={windowsAccess}
+                variant={access && access.cause === windowsAccess.cause ? 'compact' : 'panel'}
+                headingLevel={3}
+              />
+            )
+            : (
+              <p role="alert" className="text-sm text-(--portal-standard-danger-text)">
+                {windowsFailure.message}
+              </p>
+            ))}
           {windowStatus && (
             <p role="status" className="flex items-center gap-2 text-sm text-(--portal-standard-success-text)">
               <CheckCircleIcon className="h-5 w-5 flex-shrink-0" aria-hidden="true" />

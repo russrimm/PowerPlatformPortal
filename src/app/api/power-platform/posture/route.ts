@@ -8,6 +8,7 @@ import {
 } from '@/lib/api-auth'
 import { toClientError } from '@/lib/api-errors'
 import { TenantAccessError, authorizeTenant } from '@/lib/dal/authorized-tenant'
+import { tenantAccessErrorBody } from '@/lib/accessErrors'
 import { buildPostureReport } from '@/lib/power-platform/posture.server'
 
 /**
@@ -42,7 +43,7 @@ export async function GET() {
   } catch (error) {
     if (error instanceof TenantAccessError) {
       return NextResponse.json(
-        { error: error.status === 401 ? 'Unauthorized' : 'You do not have access to this tenant.' },
+        tenantAccessErrorBody(error, 'You do not have access to this tenant.'),
         { status: error.status, headers: NO_STORE },
       )
     }

@@ -1,6 +1,7 @@
 import 'server-only'
 
 import type { DriftSignalResult, DriftSnapshot } from '../types'
+import { causeFromDelegatedAuth } from '@/lib/accessCause'
 import { safeCollect, unavailable, type CollectorContext } from './shared'
 import { collectEnvironments } from './environments'
 import { collectAllocations } from './allocations'
@@ -84,13 +85,14 @@ async function safeCollectEnvironments() {
           status: 'unauthorized' as const,
           facts: [],
           note: 'Your account needs to re-consent before environments can be read.',
+          ...causeFromDelegatedAuth(error),
         },
         environments: [],
       }
     }
     console.error('[pp-drift:environments] collector failed:', error)
     return {
-      result: unavailable('environments', 'This signal could not be collected.'),
+      result: unavailable('environments', 'This signal could not be collected.', undefined, { cause: 'service_unavailable' }),
       environments: [],
     }
   }

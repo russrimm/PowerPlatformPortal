@@ -13,6 +13,9 @@ import {
 import { isCosmosConfigured } from '@/lib/cosmos/cosmosClient'
 import { queryAuditLogs } from '@/lib/dal/auditLogs'
 import { TenantAccessError } from '@/lib/dal/authorized-tenant'
+import { tenantAccessErrorBody } from '@/lib/accessErrors'
+import { toStoreUnavailable } from '@/lib/storageHealth/unavailable'
+import { storeUnavailableResponse } from '@/lib/storageHealth/unavailableResponse'
 
 /**
  * GET /api/power-platform/admin-activity
@@ -95,8 +98,11 @@ export async function GET(request: NextRequest) {
     })
   } catch (error) {
     if (error instanceof TenantAccessError) {
-      return json({ error: error.status === 401 ? 'Unauthorized' : 'You do not have access to this tenant\u2019s activity.' }, error.status)
+      return json(tenantAccessErrorBody(error, 'You do not have access to this tenant\u2019s activity.'), error.status)
     }
+    // Cosmos DB is configured but did not answer: say so, instead of a generic failure.
+    const unavailable = toStoreUnavailable('audit', error)
+    if (unavailable.reason !== 'unexpected_error') return storeUnavailableResponse(unavailable, session)
     return toClientError(error, {
       fallback: 'Failed to load admin activity',
       logPrefix: 'Power Platform Admin Activity',
