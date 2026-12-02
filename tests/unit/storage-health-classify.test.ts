@@ -55,6 +55,37 @@ describe('storage health classifier', () => {
     for (const secret of SECRETS) expect(serialized).not.toContain(secret)
   })
 
+  it('classifies the real node-redis error classes, which do not set an error name', () => {
+    // node-redis defines `class ErrorReply extends Error {}` and subclasses without setting `name`,
+    // so only the constructor name and the reply text distinguish them.
+    class SimpleError extends Error {}
+    class ConnectionTimeoutError extends Error { constructor() { super('Connection timeout') } }
+    class SocketClosedUnexpectedlyError extends Error { constructor() { super('Socket closed unexpectedly') } }
+    class ReconnectStrategyError extends Error {
+      constructor(readonly originalError: Error, readonly socketError: Error) { super(originalError.message) }
+    }
+    const noauth = new SimpleError(`NOAUTH HELLO must be called with the client already authenticated ${leaky}`)
+    expect(noauth.name).toBe('Error')
+    expect(classifyBackendError(noauth)).toEqual({ status: 'unauthorized', reason: 'auth_failed' })
+    expect(classifyBackendError(new SimpleError(`WRONGPASS invalid username-password pair ${leaky}`)))
+      .toEqual({ status: 'unauthorized', reason: 'auth_failed' })
+    expect(classifyBackendError(new SimpleError(`ERR invalid password ${leaky}`)))
+      .toEqual({ status: 'unauthorized', reason: 'auth_failed' })
+    expect(classifyBackendError(new ConnectionTimeoutError())).toEqual({ status: 'unreachable', reason: 'timeout' })
+    expect(classifyBackendError(new SocketClosedUnexpectedlyError())).toEqual({ status: 'unreachable', reason: 'connection_lost' })
+
+    const refused = Object.assign(new Error(`connect ECONNREFUSED 10.20.30.40:6380 ${leaky}`), { code: 'ECONNREFUSED' })
+    const wrapped = classifyBackendError(new ReconnectStrategyError(new Error(leaky), refused))
+    expect(wrapped).toEqual({ status: 'unreachable', reason: 'connect_failed' })
+    expect(JSON.stringify(wrapped)).not.toContain('10.20.30.40')
+  })
+
+  it('still recognizes a Redis reply when a bundler has renamed the error class', () => {
+    class a extends Error {}
+    expect(classifyBackendError(new a('NOPERM this user has no permissions')))
+      .toEqual({ status: 'unauthorized', reason: 'write_denied' })
+  })
+
   it('lets the caller say what a 404 means for the resource it was reading', () => {
     expect(classifyBackendError(Object.assign(new Error('x'), { code: 404 }), { notFound: 'container_not_found' }))
       .toEqual({ status: 'misconfigured', reason: 'container_not_found' })

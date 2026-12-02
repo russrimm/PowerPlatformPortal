@@ -93,6 +93,18 @@ const REDIS_REPLY_RULES: Record<string, ClassifiedError> = {
   OOM: { status: 'degraded', reason: 'service_unavailable' },
 }
 
+// node-redis defines its error classes without setting `name`, and a bundler can rename a class,
+// so a few of its fixed messages are also recognized. Only these exact texts are matched.
+const NODE_REDIS_MESSAGES: Array<{ text: string; exact: boolean; result: ClassifiedError }> = [
+  { text: 'Connection timeout', exact: true, result: { status: 'unreachable', reason: 'timeout' } },
+  { text: 'Socket timeout', exact: false, result: { status: 'unreachable', reason: 'timeout' } },
+  { text: 'Socket closed unexpectedly', exact: true, result: { status: 'unreachable', reason: 'connection_lost' } },
+  { text: 'The client is closed', exact: true, result: { status: 'unreachable', reason: 'connection_lost' } },
+  { text: 'The client is offline', exact: true, result: { status: 'unreachable', reason: 'connection_lost' } },
+]
+
+const REDIS_REPLY_CLASSES = new Set(['ErrorReply', 'SimpleError', 'BlobError', 'VerbatimError', 'MultiErrorReply'])
+
 function readString(source: object, key: string): string | undefined {
   const value = (source as Record<string, unknown>)[key]
   return typeof value === 'string' ? value : undefined
@@ -116,8 +128,21 @@ function classifyHttpStatus(status: number, options: ClassifyOptions): Classifie
   return null
 }
 
-export function classifyBackendError(error: unknown, options: ClassifyOptions = {}): ClassifiedError {
-  if (typeof error !== 'object' || error === null) return { status: 'degraded', reason: 'unexpected_error' }
+const UNEXPECTED: ClassifiedError = { status: 'degraded', reason: 'unexpected_error' }
+
+function classifyRedisReply(message: string, replyClass: boolean): ClassifiedError | null {
+  const text = message.trimStart()
+  const firstWord = text.split(/\s+/, 1)[0]?.toUpperCase() ?? ''
+  // The fixed tokens are specific enough to trust even when the class name is not available.
+  if (REDIS_REPLY_RULES[firstWord]) return REDIS_REPLY_RULES[firstWord]
+  if (firstWord === 'ERR' && /^ERR\s+(invalid password|AUTH\b)/i.test(text)) {
+    return { status: 'unauthorized', reason: 'auth_failed' }
+  }
+  return replyClass ? UNEXPECTED : null
+}
+
+export function classifyBackendError(error: unknown, options: ClassifyOptions = {}, depth = 0): ClassifiedError {
+  if (typeof error !== 'object' || error === null) return UNEXPECTED
 
   const code = readString(error, 'code')
   if (options.target === 'file' && code) {
@@ -136,18 +161,29 @@ export function classifyBackendError(error: unknown, options: ClassifyOptions = 
     if (TLS_CODES.has(code) || code.startsWith('ERR_TLS_')) return { status: 'unreachable', reason: 'tls_failure' }
   }
 
-  const name = readString(error, 'name')
-  if (name === 'ErrorReply') {
-    const message = readString(error, 'message') ?? ''
-    const firstWord = message.trimStart().split(/\s+/, 1)[0]?.toUpperCase() ?? ''
-    const rule = REDIS_REPLY_RULES[firstWord]
-    if (rule) return rule
-    if (firstWord === 'ERR' && /^ERR\s+(invalid password|AUTH\b)/i.test(message.trimStart())) {
-      return { status: 'unauthorized', reason: 'auth_failed' }
-    }
-    return { status: 'degraded', reason: 'unexpected_error' }
-  }
-  if (name && NAME_RULES[name]) return NAME_RULES[name]
+  const constructorName = (error as { constructor?: { name?: unknown } }).constructor?.name
+  const kinds = [readString(error, 'name'), typeof constructorName === 'string' ? constructorName : undefined]
+  const message = readString(error, 'message') ?? ''
 
-  return { status: 'degraded', reason: 'unexpected_error' }
+  const reply = classifyRedisReply(message, kinds.some(kind => kind !== undefined && REDIS_REPLY_CLASSES.has(kind)))
+  if (reply) return reply
+
+  for (const kind of kinds) if (kind && NAME_RULES[kind] && kind !== 'ReconnectStrategyError') return NAME_RULES[kind]
+
+  const known = NODE_REDIS_MESSAGES.find(entry => (entry.exact ? message === entry.text : message.startsWith(entry.text)))
+  if (known) return known.result
+
+  // A wrapper (for example node-redis' ReconnectStrategyError) carries the real failure one level down.
+  if (depth < 2) {
+    for (const key of ['socketError', 'originalError', 'cause']) {
+      const inner = (error as Record<string, unknown>)[key]
+      if (typeof inner === 'object' && inner !== null) {
+        const result = classifyBackendError(inner, options, depth + 1)
+        if (result !== UNEXPECTED && result.reason !== 'unexpected_error') return result
+      }
+    }
+  }
+
+  if (kinds.includes('ReconnectStrategyError')) return NAME_RULES.ReconnectStrategyError
+  return UNEXPECTED
 }
