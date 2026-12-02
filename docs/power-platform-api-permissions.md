@@ -145,6 +145,30 @@ grant the interactive user additional access, and an application user cannot
 repair a missing consent grant or a missing user role.
 
 ### Power Platform API namespaces
+#### Conversation transcript access
+
+The Copilot Studio agent list counts sessions from the Dataverse Conversation
+Transcript table, which needs its own privilege. Per
+[Secure your Copilot Studio projects](https://learn.microsoft.com/microsoft-copilot-studio/guidance/sec-gov-phase3#assign-copilot-studio-authoring-permissions-by-using-security-roles),
+only **System Administrator** (organization-wide) and **Bot Transcript Viewer**
+(user-level read) can read it; **Environment Maker** and **System Customizer**
+cannot. Without it Dataverse returns HTTP 403 with `0x80040220` (missing
+`prvReadconversationtranscript`), and the page says the account has no read
+access to conversation transcripts in that environment. Counts stay unavailable
+there until an administrator assigns **Bot Transcript Viewer**.
+
+- Assign it per user, not to everyone. In the default environment every
+  licensed user is an Environment Maker, and the role exposes conversation
+  content (see
+  [Share agents with other users](https://learn.microsoft.com/microsoft-copilot-studio/admin-share-bots#assign-the-bot-transcript-viewer-security-role-during-agent-sharing)).
+- Its read is user-level, so counts cover agents the user created or that are
+  shared with them. Environment-wide counts need an organization-level read of
+  the Conversation Transcript table (for example System Administrator).
+- Counts also read 0 when the environment does not save transcripts in
+  Dataverse or retention has deleted them; see
+  [Control transcript access and retention](https://learn.microsoft.com/microsoft-copilot-studio/admin-transcript-controls).
+- An environment where the table does not exist (HTTP 404) is not reported.
+
 
 Use the [current REST reference](https://learn.microsoft.com/rest/api/power-platform/)
 for the **exact operation's** delegated permissions and preview availability.
