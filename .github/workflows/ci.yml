@@ -1,0 +1,59 @@
+name: CI
+
+# Runs the project's own checks on every pull request and every push to main:
+# install, typecheck, lint, tests, and the production build.
+#
+# This workflow needs no secrets and no environment values. pnpm-lock.yaml
+# records only package names, versions and integrity hashes, so the install
+# resolves from the public npm registry. The build does not read Entra, Redis or
+# Cosmos settings (auth is validated when the server starts, not when it builds).
+# Keep it that way: do not add credentials, do not use pull_request_target, and
+# do not interpolate event data (branch names, PR titles) into shell commands.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Install, typecheck, lint, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # No `version` input: pnpm/action-setup reads `packageManager` from package.json.
+      - uses: pnpm/action-setup@v6
+
+      # Node version comes from .nvmrc; the pnpm store is cached by lockfile hash.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      # Fails on lint errors only. The inherited warnings are reported but do not fail the job.
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
