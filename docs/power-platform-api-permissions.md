@@ -66,6 +66,7 @@ Microsoft's service and the signed-in user's roles remain the final authority.
 | Copilot Studio Application Insights queries | Azure Monitor Logs, `https://api.loganalytics.io/.default` | API's delegated data-read access and readable component/workspace resources; partial-access results are not complete evidence |
 | Copilot Studio botmanagement/App Insights configuration | Power Virtual Agents, `96ff4394-9197-43aa-b393-6a41652e21f8/.default` | Provider-approved delegated `user_impersonation` for this audience; availability/consent can be restricted |
 | Environment telemetry | Azure Resource Manager `https://management.azure.com/.default` (Resource Graph) and Azure Monitor Logs `https://api.loganalytics.io/.default`; optionally the undocumented Power Platform admin analytics service `https://adminanalytics.powerplatform.microsoft.com/.default` | Azure Service Management `user_impersonation`, Log Analytics API `Data.Read`, and the user's own Azure RBAC; the admin analytics audience is optional and may not be available to a custom registration; see [Environment telemetry](#environment-telemetry) |
+| Microsoft Purview data governance | Azure Purview API, application ID `73c2949e-da2d-457a-9607-fcc665198967`, `https://purview.azure.net/.default`; Azure Resource Manager (Resource Graph) only to list classic accounts | Delegated `Purview.DelegatedAccess` on the Azure Purview API, plus the user's own Purview collection and Unified Catalog roles; see [Microsoft Purview](#microsoft-purview) |
 | Optional assistant and Managed Apps generation | `https://cognitiveservices.azure.com/.default` or the supported Azure AI endpoint's audience | Appropriate inference RBAC, compatible deployment, and any resource-specific delegated requirements |
 
 Match API application IDs when similar display names appear in Entra.
@@ -210,6 +211,131 @@ Insufficient Azure access is reported as such (never as an empty chart);
 partial-access results are flagged because they are not complete evidence. See
 [Azure Monitor Logs resource queries](https://learn.microsoft.com/azure/azure-monitor/logs/api/azure-resource-queries#partial-access).
 
+### Microsoft Purview
+
+The Microsoft Purview page (Governance) reads the Purview **data governance** REST
+APIs with your own delegated token: the classic Data Map and scanning planes, and
+the Unified Catalog. It is read-only, stores nothing, and has no app-only path.
+Everything it shows is limited by **your** Purview roles, so most gaps are role
+assignments in Purview, not consent. All steps below are **not executed** by this
+repository; replace every placeholder.
+
+> **Retirement notice.** Microsoft is consolidating Purview data governance
+> (classic Data Map and Unified Catalog) in Microsoft Fabric. New data governance
+> accounts can no longer be created, and existing capabilities stay in maintenance
+> mode through November 12, 2027. Purview data security and compliance capabilities
+> are not affected, and this page does not read them. See the
+> [retirement announcement](https://aka.ms/DG-Deprecation) and the
+> [API authentication tutorial](https://learn.microsoft.com/purview/data-gov-api-rest-data-plane).
+
+**1. Delegated consent (an Entra administrator, once per organization).** The
+audience is the first-party **Azure Purview** application (application ID
+`73c2949e-da2d-457a-9607-fcc665198967`, identifier URI `https://purview.azure.net`);
+the portal requests `https://purview.azure.net/.default`. The delegated permission
+that application publishes in a verified tenant is **`Purview.DelegatedAccess`**
+("Purview Delegated API Access", user-consentable by default). Microsoft's REST
+reference lists only the `.default` scope, so the permission name comes from the
+service principal, not from the reference; if your tenant publishes a different
+name, grant the one delegated permission it offers. Without consent the page
+shows "Administrator consent required" and no section loads.
+
+Entra allows an app registration at most 10 external APIs. If a slot is free, add
+**Azure Purview** under **API permissions** > **APIs my organization uses** >
+**Delegated permissions** and grant admin consent. If not, create a tenant-wide
+delegated grant instead, as for [Work IQ](#delegated-resource-inventory):
+
+```powershell
+# NOT EXECUTED. Object IDs are placeholders; read them with the first two commands.
+az ad sp show --id "<portal-application-id>" --query id -o tsv
+az ad sp show --id 73c2949e-da2d-457a-9607-fcc665198967 --query id -o tsv   # if missing: az ad sp create --id 73c2949e-da2d-457a-9607-fcc665198967
+az rest --method post --url "https://graph.microsoft.com/v1.0/oauth2PermissionGrants" `
+  --body '{"clientId":"<portal-service-principal-object-id>","consentType":"AllPrincipals","resourceId":"<azure-purview-service-principal-object-id>","scope":"Purview.DelegatedAccess"}'
+```
+
+Listing classic accounts uses the already-required Azure Service Management
+`user_impersonation` (Azure Resource Graph) and needs **Reader** on a subscription
+that holds the account. If that is missing the page says so and still works
+through the tenant endpoint or an account you name.
+
+**2. Purview roles (a Purview administrator, per person).** Consent does not grant
+data access. Roles are assigned in Purview, never by this portal:
+[Data Map roles](https://learn.microsoft.com/purview/data-map-collections-manage-classic#add-roles-and-restrict-access-through-collections)
+on collections, and [Unified Catalog roles](https://learn.microsoft.com/purview/data-governance-roles-permissions)
+on governance domains. The Microsoft docs name the role for the API family; the
+page repeats it next to every section that Purview refuses.
+
+| Page sections | Role Microsoft documents |
+| --- | --- |
+| Collections, collection role assignments | Collection Admin (the REST tutorial's role for the account and metadata-policy planes) |
+| Data sources, scans, scan configuration | Data Source Administrator |
+| Asset estate, asset search, lineage, glossary, type definitions | Data Reader or Data Curator on the collections that hold the assets |
+| DevOps policies | Policy Author |
+| Workflows, data shares | Not documented for reads; shown only if the account allows it |
+| Governance domains, data products, terms, critical data elements, objectives, catalog assets | Global Catalog Reader (published items); Data Steward or Data Product Owner also see drafts; Local Catalog Reader only within its domain |
+| Data access policies | Data Steward, Data Product Owner, or Governance Domain Owner |
+| Data estate health | Data Health Owner or Data Governance Administrator (not documented for reads) |
+
+**Account endpoints.** Data Map sections follow the selected account:
+`https://{accountName}.purview.azure.com` (classic accounts) or the tenant
+endpoint `https://api.purview-service.microsoft.com`, which also serves every
+Unified Catalog API. A host that is not one of those two forms is rejected before
+any request, and the account name you type is rebuilt into a host by the server.
+
+**What the page shows for each section.**
+
+| Status | Meaning |
+| --- | --- |
+| Available / Available, none found | Purview answered. "None found" is not proof that nothing exists: items your role cannot see are not counted. |
+| No access | Purview returned HTTP 401 or 403 for the call. Names the role above. An upstream 401 never triggers portal sign-in. |
+| Not provisioned | HTTP 404, or the account host does not resolve. The account, or the Unified Catalog service, is not there for this tenant. |
+| Unavailable | Timeout, throttling (429), 5xx, an unexpected redirect, or a response the page cannot read. Retry; for preview APIs the shape may have changed. |
+
+**API inventory.** Versions are the `api-version` the code sends. "Preview" means
+Microsoft labels that version preview. Source: the
+[Purview REST reference](https://learn.microsoft.com/rest/api/purview/) and its
+Swagger specifications.
+
+| Surface | Version | Maturity | Built | Notes |
+| --- | --- | --- | --- | --- |
+| Account data plane: collections (`/account/collections`) | 2019-11-01-preview | Preview | Yes | Listed with `$skipToken` paging; `nextLink` is never followed. |
+| Account data plane: account properties, access keys, resource set rules | 2019-11-01-preview | Preview | No | Properties duplicate the Azure listing; access keys are secrets and are never read; rules are low-level tuning. |
+| Scanning: data sources, scans (with last run), custom rulesets, classification rules, integration runtimes, key vault connections, credentials (`/scan/...`) | 2023-09-01 | GA | Yes | Names and kinds only. Credential and key vault properties, integration runtime auth keys, and secrets are never copied. Scans are read per data source (first 25). |
+| Scanning: run history, triggers, filters, managed VNets and private endpoints, system rulesets, run or cancel | 2023-09-01 | GA | No | Run history is summarized by each scan's last run; the rest is per-scan detail, a static catalog, or a write. |
+| Data Map: search (`POST /datamap/api/search/query`) | 2023-09-01 | GA | Yes | A documented read-only POST. Facets for counts, plus a search with validated filters and paging. |
+| Data Map: type definitions headers, glossary, lineage | 2023-09-01 | GA | Yes | Lineage depth is capped at 5 hops and 200 nodes. |
+| Data Map: entity, relationship, suggest, auto complete, bulk and write operations | 2023-09-01 | GA | No | Search results and lineage already carry the displayed fields; suggest and auto complete are typeahead. |
+| Data Map: navigate, audit query, entity operations monitor | 2023-10-01 and 2024-03-01 previews | Preview | No | Per-asset history and a browse tree, not an estate overview. |
+| Metadata policy data plane: metadata policies (`/policyStore/metadataPolicies`) | 2021-07-01-preview | Preview | Yes | Role assignments counted per collection; principal IDs are never copied. |
+| DevOps policy data plane: policy list | 2022-11-01-preview | Preview | Yes | Names and descriptions. |
+| Workflow data plane: workflows | 2023-10-01-preview | Preview | Yes | Workflow runs, tasks, approvals, and user requests are per-person queues and are not listed. |
+| Share data plane: sent shares, detached received shares | 2023-02-15-preview | Preview | Yes | Shapes were not verifiable on non-empty data. Attached received shares are tracked per collection and skipped. |
+| PDS data plane (policy elements, events, data source preferences) | 2023-01-01 | Not labeled | No | Policy sync used by data sources, scoped per resource. |
+| Unified Catalog: governance domains, data products (with data quality score), terms, critical data elements, objectives, policies, data assets | 2026-03-20-preview | Preview (public) | Yes | Always on the tenant endpoint. Only features that are GA in Unified Catalog are covered. Lists are capped at 200 items. |
+| Unified Catalog: data columns, key results, relationships, facets, counts, queries, writes | 2026-03-20-preview | Preview | No | Per-item detail or aggregation the list views already cover. |
+| Data Estate Health: controls and assessments | 2024-02-01-preview | Preview | Yes | Scores are on the control records; the scores query needs control IDs and is skipped. |
+| Data Quality (rules, snapshots, runs, alerts) | 2026-01-12-preview | Preview | No | Reached through domain, data product, and asset IDs, so an overview would need an unbounded fan-out. The data product score is shown instead. |
+| Data Access (subscriptions, policy sets, workflows) | 2023-10-01-preview | Preview | No | Per-requester subscription records and per-object policy sets. |
+| Resource Manager (`Microsoft.Purview/accounts`) | 2021-12-01 | GA | Partly | Accounts are listed through Azure Resource Graph. Default account, features, usages, private endpoints, and Kafka configuration are skipped. |
+| Information Protection, Compliance Manager, audit | n/a | n/a | No | Not part of the Purview REST reference. The Compliance Manager audience in `scopeMap.ts` is a different API and is not used here. |
+
+**Verified, and not.** Read-only probes in a development tenant with an
+administrator's delegated token returned HTTP 200 for the classic account planes
+(collections, scanning, search, type definitions, glossary, metadata policies,
+workflows, shares) and for Data Map search and collections on the tenant
+endpoint, and HTTP 403 with code `Unauthorized` ("Not authorized to access
+account") for every Unified Catalog and Data Estate Health call from a user with
+no Unified Catalog role. That account holds no sources, scans, or assets, so the
+parsers for sources, scans, assets, lineage, glossary terms, shares, and every
+Unified Catalog list follow the published schemas and the unit-test fixtures but
+have not run against live records. Preview shapes can change without notice.
+
+**Safety.** All calls are GET, plus the documented read-only search POST (which
+requires CSRF). Results are capped with visible truncation notices, calls have a
+25-second timeout and bounded concurrency, answers are cached per user for five
+minutes (a transient outage is never cached, and Refresh bypasses the cache), and
+free text from Purview is stripped of markup and truncated. Only status codes and
+short error codes are logged, never tokens or response bodies.
+
 ### Power Platform API namespaces
 
 Use the [current REST reference](https://learn.microsoft.com/rest/api/power-platform/)
@@ -295,6 +421,7 @@ not trigger automatic sign-out/retry loops for a still-valid portal session.
 - [Use OAuth authentication with Microsoft Dataverse](https://learn.microsoft.com/power-apps/developer/data-platform/authenticate-oauth)
 - [Create an oAuth2PermissionGrant](https://learn.microsoft.com/graph/api/oauth2permissiongrant-post)
 - [Power Platform REST reference](https://learn.microsoft.com/rest/api/power-platform/)
+- [Microsoft Purview REST reference](https://learn.microsoft.com/rest/api/purview/) and [Purview API authentication](https://learn.microsoft.com/purview/data-gov-api-rest-data-plane)
 - [Microsoft identity platform account types](https://learn.microsoft.com/entra/identity-platform/v2-supported-account-types)
 - [App registration redirect URI restrictions](https://learn.microsoft.com/entra/identity-platform/reply-url)
 - [Environment configuration](ENVIRONMENT-VARIABLES.md)

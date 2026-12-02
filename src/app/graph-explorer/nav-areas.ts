@@ -130,6 +130,7 @@ export const NAV_CATALOG_AREAS: NavArea[] = [
           { name: 'Role Assignments', href: '/power-platform/role-assignments', description: 'Power Platform role-based access control', icon: UserGroupIcon },
           { name: 'Admin Activity', href: '/power-platform/governance/admin-activity', description: 'Who changed what in the portal, what changed before an incident, and change freeze windows', icon: ClipboardDocumentListIcon },
           { name: 'Alerts', href: '/power-platform/governance/alerts', description: 'Teams or webhook notifications for drift, failed admin actions, and pending reviews', icon: ExclamationTriangleIcon },
+          { name: 'Microsoft Purview', href: '/power-platform/purview', description: 'Data Map collections, sources and scans, glossary, lineage, and Unified Catalog from the Microsoft Purview data governance APIs, read with your own roles', icon: ShieldCheckIcon },
         ]
       },
       {
@@ -226,6 +227,7 @@ export const NAV_TASKS: NavSubPage[] = [
       workspace('power-data-policies', 'Data policies', 'Data loss prevention policies, impact analysis, and environment policies'),
       workspace('power-connector-governance', 'Connectors & approvals', 'Connector catalog, advanced policies, flow operations, and human review'),
       workspace('power-tenant-administration', 'Tenant settings & roles', 'Tenant settings, role assignments, cross-tenant reports, admin activity, and alerts'),
+      page('/power-platform/purview', 'Microsoft Purview'),
     ],
   },
   {

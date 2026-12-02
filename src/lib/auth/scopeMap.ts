@@ -95,6 +95,14 @@ export const DELEGATED_SCOPES = {
   // rebrand, it would break token acquisition. See docs/DELEGATED-PERMISSION-GAPS.md.
   purviewComplianceDefault: ['https://compliance.microsoft.com/.default'] as const,
 
+  // ----- Microsoft Purview data governance (Data Map, scanning, Unified Catalog) -----
+  // The "Azure Purview" first-party API, identifier URI `https://purview.azure.net`,
+  // serves every Purview data plane (`{account}.purview.azure.com` and the tenant
+  // endpoint `api.purview-service.microsoft.com`). It is delegated-only here: the
+  // signed-in user's collection and Unified Catalog roles decide what is returned.
+  // This is a DIFFERENT audience from `purviewComplianceDefault` above.
+  purviewDataGovernanceDefault: ['https://purview.azure.net/.default'] as const,
+
   // ----- Azure OpenAI / Cognitive Services data plane -----
   cognitiveServicesDefault: ['https://cognitiveservices.azure.com/.default'] as const,
 

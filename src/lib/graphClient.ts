@@ -882,6 +882,17 @@ export async function getPurviewComplianceTokenForUser(
 }
 
 /**
+ * Microsoft Purview data governance token (`https://purview.azure.net`) on behalf
+ * of the signed-in user. Purview applies the caller's own collection and Unified
+ * Catalog roles, so there is no app-only equivalent.
+ */
+export async function getPurviewDataGovernanceTokenForUser(
+  scopes: DelegatedScopeKey | readonly string[] = 'purviewDataGovernanceDefault'
+): Promise<string> {
+  return getDelegatedResourceToken(scopes, 'purviewDataGovernance')
+}
+
+/**
  * Dataverse org token **on behalf of the signed-in user**.
  *
  * Dataverse applies the caller's own security roles, so this is strictly safer

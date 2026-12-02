@@ -557,6 +557,38 @@ Copilot Studio environment-level export. The Power Automate queries follow the
 documented schema but were not run against flow data, and live use in the portal
 needs a signed-in session.
 
+## Microsoft Purview
+
+`/power-platform/purview` (Governance) is a read-only view of the Microsoft
+Purview **data governance** APIs, run as you: Data Map collections, registered
+sources, scans and their last run, scan configuration, asset counts by type and
+classification, asset search, lineage, glossary terms, type and classification
+definitions (with the Dataverse, Power BI, and Fabric entity types), collection
+role assignments, workflows, and the Unified Catalog (governance domains, data
+products with data quality score, terms, critical data elements, objectives,
+policies, catalog assets, and data estate health). It adds no environment
+variables and stores nothing. Microsoft is retiring Purview data governance into
+Fabric (maintenance mode through November 12, 2027), and the page says so; Purview
+data security and compliance are not read.
+
+- **Accounts.** The tenant endpoint (`api.purview-service.microsoft.com`) is always
+  offered; classic accounts come from Azure Resource Graph with your own access,
+  or you can type an account name. Only `*.purview.azure.com` and the tenant
+  endpoint are ever called. Unified Catalog sections always use the tenant endpoint.
+- **Overview tab.** One row per API surface with its status (Available, No access,
+  Not provisioned, Unavailable), `api-version`, GA or Preview, and the Purview role
+  it needs, exportable as CSV. A role gap or a missing service never blanks the
+  page: each section reports its own status.
+- **Power Platform link.** Dataverse, Power BI, and Fabric are flagged only where
+  Purview itself says so: data source kinds `Dataverse`, `PowerBI`, `Fabric`, and
+  `Trident`, and Data Map types whose names start with `dataverse_`, `powerbi_`, or
+  `fabric_`. The page does not map Purview assets to portal environments.
+- **Access.** Consent for the Azure Purview API, the Purview roles each section
+  needs, the full API inventory (built and skipped, GA and preview), and what was
+  and was not verified are in
+  [permissions](power-platform-api-permissions.md#microsoft-purview). Several
+  surfaces are preview versions whose response shapes can change.
+
 ## Copilot Credit reporting
 
 Credit Governance at `/power-platform/copilot-studio/credit-governance` follows

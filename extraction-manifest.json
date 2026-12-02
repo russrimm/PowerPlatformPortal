@@ -408,7 +408,8 @@
     "pages": [
       "/power-platform/governance/admin-activity",
       "/power-platform/governance/alerts",
-      "/power-platform/environment-telemetry"
+      "/power-platform/environment-telemetry",
+      "/power-platform/purview"
     ],
     "apiRoutes": [
       "/api/power-platform/admin-activity",
@@ -419,7 +420,11 @@
       "/api/power-platform/environment-telemetry/destinations",
       "/api/power-platform/environment-telemetry/drilldown",
       "/api/power-platform/environment-telemetry/overview",
-      "/api/power-platform/posture"
+      "/api/power-platform/posture",
+      "/api/power-platform/purview/accounts",
+      "/api/power-platform/purview/lineage",
+      "/api/power-platform/purview/search",
+      "/api/power-platform/purview/section"
     ]
   },
   "preservedHashes": {
