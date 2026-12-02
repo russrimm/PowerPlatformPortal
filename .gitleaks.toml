@@ -1,0 +1,26 @@
+# gitleaks configuration for .github/workflows/secret-scan.yml.
+#
+# The default rules stay on. The only exemptions are demonstrable false
+# positives, each limited to one file and to the exact line shape that triggers
+# it, so a real secret added to the same file is still reported. Do not add a
+# broad path or pattern allowlist: rotate the secret instead.
+title = "Power Platform portal gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "extraction-manifest.json maps source paths to SHA-256 file hashes. They look like high-entropy keys to the generic rule but are not credentials."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^extraction-manifest\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"[^"]+":\s*"[0-9a-f]{64}",?\s*$''']
+
+[[allowlists]]
+description = "Microsoft first-party application (client) ID GUIDs for the Power Platform and Power Apps services. They are public identifiers documented by Microsoft, not secrets."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^src/lib/ppToken\.ts$''']
+regexTarget = "line"
+regexes = ['''(?:_APP_ID = '|API GUID: )[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}''']

@@ -277,7 +277,20 @@ The production build needs no environment values: Entra, Redis and Cosmos
 settings are read when the server starts, not when it builds, so CI supplies
 none. The isolated `.next-production-check` output is only for building beside a
 running development server and is not used in CI. `.github/workflows/pages.yml`
-is separate and unchanged; it publishes only the public landing page.
+is separate and unchanged apart from its actions being pinned to commit SHAs; it
+publishes only the public landing page.
+
+### Dependency updates, pinned actions and secret scanning
+
+Dependabot (`.github/dependabot.yml`) proposes npm and GitHub Actions updates
+weekly, with minor and patch updates grouped and a cooldown on new releases.
+Every third-party action in `.github/workflows` is pinned to a commit SHA, and
+`.github/workflows/secret-scan.yml` runs gitleaks over the full history on every
+pull request and push to `main`. GitHub-native secret scanning is not available
+for this private, personal-account repository.
+[docs/SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) explains each piece, how to run the scan
+locally, and the repository settings only the owner can turn on;
+[SECURITY.md](../SECURITY.md) says how to report a vulnerability.
 
 Production build/start require a valid `AUTH_URL` and `AUTH_SECRET`; production
 startup fails closed if they are missing. Configure credentials separately for
@@ -295,7 +308,8 @@ supporting endpoints, scoped navigation/search/assistant tools, theme assets,
 and unauthenticated page protection. `extraction-manifest.json` records the
 source commit and coverage baseline without requiring access to the source;
 `standaloneHashes` records intentional tenant-routing, account-boundary,
-report-scoping, transport and diagnostic changes separately from the unchanged
+report-scoping, transport and diagnostic changes, and the corrected links, labels
+and user agent that still named the original repository, separately from the unchanged
 source baseline.
 Local checks cannot certify tenant permissions, data accuracy, external CLI
 enrollment, or live writes without fresh credentials and explicit operator

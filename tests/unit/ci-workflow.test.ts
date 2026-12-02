@@ -1,10 +1,22 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
 const root = path.resolve(import.meta.dirname, '..', '..')
 const read = (...parts: string[]) => readFileSync(path.join(root, ...parts), 'utf8')
+const workflowFiles = readdirSync(path.join(root, '.github', 'workflows')).filter(file => /\.ya?ml$/.test(file)).sort()
+
+interface WorkflowJob {
+  permissions?: Record<string, string>
+  env?: Record<string, string>
+  steps: Array<{ uses?: string; run?: string; with?: Record<string, unknown> }>
+}
+const workflow = (file: string) => parse(read('.github', 'workflows', file)) as {
+  on: Record<string, unknown>
+  permissions?: Record<string, string>
+  jobs: Record<string, WorkflowJob>
+}
 
 describe('clean install and CI', () => {
   it('keeps pnpm-lock.yaml registry-neutral so a fresh install needs no private feed', () => {
@@ -79,5 +91,78 @@ describe('Redis integration workflow', () => {
     const uses = (steps: Array<{ uses?: string }>) => steps.flatMap(step => (step.uses ? [step.uses] : [])).sort()
     const ciSteps = Object.values<{ steps: Array<{ uses?: string }> }>(ci.jobs).flatMap(entry => entry.steps)
     expect(uses(job.steps)).toEqual(uses(ciSteps))
+  })
+})
+
+describe('GitHub Actions workflows', () => {
+  it('pin every third-party action to a full commit SHA with a version comment', () => {
+    for (const file of workflowFiles) {
+      const uses = read('.github', 'workflows', file).split(/\r?\n/).filter(line => /^\s*(-\s+)?uses:/.test(line))
+      expect(uses.length, `${file} uses no actions`).toBeGreaterThan(0)
+      for (const line of uses) {
+        // owner/repo@<40 hex> # v1.2.3 : Dependabot keeps the SHA and the comment in step.
+        expect(line, `${file}: ${line.trim()}`)
+          .toMatch(/uses:\s+[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@[0-9a-f]{40}\s+#\s+v\d+\.\d+\.\d+\s*$/)
+      }
+    }
+  })
+
+  it('never use pull_request_target or secrets', () => {
+    for (const file of workflowFiles) {
+      const parsed = workflow(file)
+      expect(Object.keys(parsed.on), file).not.toContain('pull_request_target')
+      expect(JSON.stringify(parsed), file).not.toContain('secrets.')
+    }
+  })
+
+  it('grant only the permissions each workflow needs, at the workflow level', () => {
+    const expected: Record<string, Record<string, string>> = {
+      'ci.yml': { contents: 'read' },
+      'pages.yml': { contents: 'read', pages: 'write', 'id-token': 'write' },
+      'redis-integration.yml': { contents: 'read' },
+      'secret-scan.yml': { contents: 'read' },
+    }
+    expect(workflowFiles).toEqual(Object.keys(expected).sort())
+    for (const file of workflowFiles) {
+      const parsed = workflow(file)
+      expect(parsed.permissions, file).toEqual(expected[file])
+      for (const job of Object.values(parsed.jobs)) expect(job.permissions, file).toBeUndefined()
+    }
+  })
+
+  it('keep the public page workflow limited to publishing the assembled _site folder', () => {
+    const pages = workflow('pages.yml')
+    expect(Object.keys(pages.on).sort()).toEqual(['push', 'workflow_dispatch'])
+    const steps = Object.values(pages.jobs)[0].steps
+    expect(steps.filter(step => step.uses?.startsWith('actions/upload-pages-artifact@')).map(step => step.with?.path))
+      .toEqual(['_site'])
+    expect(steps.some(step => step.uses?.startsWith('actions/deploy-pages@'))).toBe(true)
+  })
+})
+
+describe('secret scan workflow', () => {
+  const scan = workflow('secret-scan.yml')
+  const job = Object.values(scan.jobs)[0]
+  const text = read('.github', 'workflows', 'secret-scan.yml')
+
+  it('runs on pull requests and pushes to main with a full history checkout and no stored credentials', () => {
+    expect(Object.keys(scan.on).sort()).toEqual(['pull_request', 'push'])
+    const checkout = job.steps.find(step => step.uses?.startsWith('actions/checkout@'))
+    expect(checkout?.with).toMatchObject({ 'fetch-depth': 0, 'persist-credentials': false })
+  })
+
+  it('installs a pinned gitleaks release and verifies its checksum before running it', () => {
+    expect(job.env?.GITLEAKS_VERSION).toMatch(/^\d+\.\d+\.\d+$/)
+    expect(job.env?.GITLEAKS_SHA256).toMatch(/^[0-9a-f]{64}$/)
+    expect(text).toContain('https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/')
+    expect(text.indexOf('sha256sum --check')).toBeGreaterThan(text.indexOf('curl '))
+    expect(text.indexOf('sha256sum --check')).toBeLessThan(text.indexOf('tar '))
+  })
+
+  it('scans the full history with the repository config and redacts anything it finds', () => {
+    const scanCommand = job.steps.flatMap(step => (step.run ? [step.run] : [])).find(run => run.includes(' git '))
+    expect(scanCommand).toContain('--config .gitleaks.toml')
+    expect(scanCommand).toContain('--redact')
+    expect(scanCommand).toContain('--exit-code 1')
   })
 })
