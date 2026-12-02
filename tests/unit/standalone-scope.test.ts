@@ -11,6 +11,12 @@ import { mapAreasToNavGroups } from '@/components/nav/navModel'
 import { resolveNavScopesFromClaims, ALL_NAV_SCOPES } from '@/lib/navPermissions'
 
 const root = path.resolve(import.meta.dirname, '..', '..')
+// The manifest hashes were recorded from Windows (CRLF) checkouts. Hash the CRLF form of
+// each text file so the same content verifies on LF checkouts such as CI.
+function fileHash(file: string): string {
+  const crlf = readFileSync(path.join(root, file), 'latin1').replace(/\r?\n/g, '\r\n')
+  return createHash('sha256').update(crlf, 'latin1').digest('hex')
+}
 function files(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
     const full = path.join(directory, entry.name)
@@ -44,24 +50,23 @@ describe('standalone Power Platform extraction', () => {
     expect(manifest.apiRoutes).toHaveLength(255)
     expect(routes('power-platform', 'page.tsx'))
       .toEqual(['/power-platform', ...manifest.pages, ...manifest.standaloneAdditions.pages].sort())
-    expect(routes('api\\power-platform', 'route.ts'))
+    expect(routes(path.join('api', 'power-platform'), 'route.ts'))
       .toEqual([...manifest.apiRoutes, ...manifest.standaloneAdditions.apiRoutes].sort())
   })
 
   it('retains original implementations and visuals except documented standalone fixes', () => {
     const standaloneHashes: Record<string, string> = manifest.standaloneHashes
     for (const [file, hash] of Object.entries(manifest.preservedHashes)) {
-      expect(createHash('sha256').update(readFileSync(path.join(root, file))).digest('hex'), file)
-        .toBe(standaloneHashes[file] ?? hash)
+      expect(fileHash(file), file).toBe(standaloneHashes[file] ?? hash)
     }
     for (const [file, hash] of Object.entries(standaloneHashes)) {
-      expect(createHash('sha256').update(readFileSync(path.join(root, file))).digest('hex'), file).toBe(hash)
+      expect(fileHash(file), file).toBe(hash)
     }
   })
 
   it('retains the original global styles and light/dark/system theme implementation', () => {
     for (const [file, hash] of Object.entries(manifest.themeHashes)) {
-      expect(createHash('sha256').update(readFileSync(path.join(root, file))).digest('hex'), file).toBe(hash)
+      expect(fileHash(file), file).toBe(hash)
     }
   })
 
