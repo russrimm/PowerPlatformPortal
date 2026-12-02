@@ -12,10 +12,12 @@ tenant data, or runtime directories.
 | Cookie isolation | `AUTH_COOKIE_NAMESPACE`, `NEXT_PUBLIC_AUTH_COOKIE_NAMESPACE` | Same unique namespace for this app's authentication, CSRF, and active-tenant cookies; never a secret. Cookies are shared across localhost ports. Legacy unnamespaced auth/tenant cookies are not imported or cleared when a namespace is configured. Rebuild after public-variable changes. |
 | RBAC | `RBAC_DEFAULT_ROLE`, `RBAC_ADMIN_GROUPS`, `RBAC_OPERATOR_GROUPS`, `RBAC_VIEWER_GROUPS`, corresponding `RBAC_*_EMAILS` and `RBAC_*_DOMAINS` | Viewer default; app roles preferred; configure grants deliberately |
 | Dataverse application identity | `DATAVERSE_TENANT_ID`, `DATAVERSE_CLIENT_ID`, `DATAVERSE_CLIENT_SECRET` | Optional feature-specific identity; delegated APIs continue to use the signed-in user's access |
-| Redis | `REDIS_URL` / `AZURE_REDIS_CONNECTION_STRING`, or `AZURE_REDIS_HOST` and `AZURE_REDIS_USE_ENTRA_ID=true` | Shared tokens/rate limits; mandatory for production human review. Redis is bypassed in development. Entra uses TLS port 6380; optional `AZURE_REDIS_USERNAME` and `AZURE_MANAGED_IDENTITY_CLIENT_ID` select its identity. |
-| Redis startup policy | `PORTAL360_REQUIRE_REDIS=1` | Fail startup when durable Redis is not configured |
-| Cosmos DB | `COSMOS_DB_ENDPOINT`, `COSMOS_DB_DATABASE_ID`, optional `COSMOS_DB_MANAGED_IDENTITY_CLIENT_ID` | Required for saved user settings and durable audit/drift/PAYG stores. Runtime identity needs Cosmos DB data-plane access; the database must already exist. |
-| Cosmos startup policy | `PORTAL360_REQUIRE_COSMOS=1` | Require Cosmos configuration at startup |
+| Redis | `REDIS_URL` / `AZURE_REDIS_CONNECTION_STRING`, or `AZURE_REDIS_HOST` and `AZURE_REDIS_USE_ENTRA_ID=true` | Shared tokens/rate limits; mandatory for production human review. Redis is bypassed in development. Entra uses TLS port 6380; optional `AZURE_REDIS_USERNAME` and `AZURE_MANAGED_IDENTITY_CLIENT_ID` select its identity. A host without the Entra flag is ignored and reported as misconfigured. See [STORAGE.md](STORAGE.md). |
+| Redis startup policy | `PORTAL360_REQUIRE_REDIS=1` | Fail startup when Redis is not configured. Checks configuration only, not connectivity; use the storage health check for that. |
+| Cosmos DB | `COSMOS_DB_ENDPOINT`, `COSMOS_DB_DATABASE_ID`, optional `COSMOS_DB_MANAGED_IDENTITY_CLIENT_ID` | Required for saved user settings and durable audit/drift/PAYG stores. The `https://` account endpoint. The database and the containers must already exist; the runtime identity needs the Cosmos DB built-in **Data Contributor** data-plane role (it includes `readMetadata`). See [STORAGE.md](STORAGE.md). |
+| Cosmos container names | `COSMOS_DB_AUDIT_CONTAINER_ID` (`audit-logs`), `COSMOS_DB_USER_SETTINGS_CONTAINER_ID` (`user-settings`), `COSMOS_DB_DRIFT_SNAPSHOTS_CONTAINER_ID` (`drift-snapshots`), `COSMOS_DB_PAYG_GUARDRAILS_CONTAINER_ID` (`payg-guardrails`) | Optional overrides of the default container names; partition keys are `/tenantId`, except `/userId` for user settings. |
+| Cosmos startup policy | `PORTAL360_REQUIRE_COSMOS=1` | Require Cosmos configuration at startup. Checks configuration only, not connectivity or permissions. |
+| Storage health check | `PORTAL360_STORAGE_HEALTH_INTERVAL_MIN` | Optional. A whole number of minutes from 1 to 1440 runs the storage health check inside the portal process on that interval and logs each backend's status change once. Unset or `0` is off; it never runs in local development. On-demand checks need no setting: `GET /api/admin/storage-health` (administrators only) and the **Storage and durability** panel on **Tenants & roles**. |
 | Human-review connector | `PORTAL360_HITL_CONNECTOR_SECRET` | New private shared connector secret and matching callbacks |
 | Scheduled jobs | `PORTAL360_CRON_SECRET` | New random secret (32+ characters) shared with the scheduler. Authorizes `POST /api/power-platform/alerts/run` and the pay-as-you-go guardrail sweep as a non-user caller. Unset means no request is treated as scheduled. |
 | Alert notifications | `PORTAL360_ALERT_WEBHOOK_URL`, optional `PORTAL360_ALERT_WEBHOOK_FORMAT` (`teams` or `generic`), optional `PORTAL360_ALERT_WEBHOOK_ALLOWED_HOSTS` | HTTPS webhook on a public DNS name. Defaults allow `webhook.office.com`, `logic.azure.com`, `powerplatform.com`, and `hooks.slack.com`; the allowed-hosts setting adds comma-separated domains. The URL is a secret: keep it server-side and out of source control. Alerts stay off per tenant until an operator enables them on the Alerts page. |
@@ -27,7 +29,7 @@ tenant data, or runtime directories.
 | Reverse proxy | `SERVER_ACTIONS_ALLOWED_ORIGINS` | Additional host[:port] values for Server Actions only, not API CSRF exemptions. Set HTTPS and canonical `AUTH_URL`; strip untrusted forwarding headers at the proxy. |
 | Build resources | `PORTAL360_BUILD_CPUS`, `PORTAL360_ISOLATED_BUILD` | Optional worker-count control (1–8). Set isolated build to `1` for dedicated `.next-production-check` output without replacing the running dev output. |
 | Cosmos retention | `KPI_SNAPSHOT_RETENTION_DAYS` (default 90, clamped to 7–730), `DRIFT_SNAPSHOT_RETENTION_DAYS` (default 180, 30–730), `PAYG_EVALUATION_RETENTION_DAYS` (default 180, 30–730) | Applied as the container's default time to live when the portal creates it. An existing container keeps its current setting, so change it in the portal or infrastructure as code. The approved drift baseline and the guardrail configuration never expire. |
-| Storage history | `PORTAL_STORAGE_HISTORY_DIR` | Directory for the environment storage trend files. Defaults to a `power-platform-portal` folder in the operating system's temporary directory, which is cleared on some hosts; set a persistent private directory to keep history. Each tenant's file lives in a subdirectory named for its tenant ID, and a signed-in tenant only reads and writes its own. A file from an earlier layout cannot be attributed to a tenant and is not read. |
+| Storage history | `PORTAL_STORAGE_HISTORY_DIR` | Directory for the environment storage trend files. Defaults to a `power-platform-portal` folder in the operating system's temporary directory, which is cleared on some hosts; set a persistent private directory to keep history. Each tenant's file lives in a subdirectory named for its tenant ID, and a signed-in tenant only reads and writes its own. A file from an earlier layout cannot be attributed to a tenant and is not read. An unreadable file returns an error (HTTP 503) rather than empty history and is never overwritten. The health panel flags the default location as one the host may clear. |
 | Cache switches | `PORTAL360_RESPONSE_CACHE=off`, `PORTAL360_DELEGATED_TOKEN_CACHE=off` | Bypass the in-memory response cache or the in-memory delegated-token cache at runtime, for example to rule out stale data while diagnosing. Delegated tokens never leave server memory. |
 | In-memory sessions | `MAX_MEMORY_STORE_SIZE` (default 500) | Maximum session token entries kept in process memory (the fallback when Redis is not configured or unreachable) before the oldest is evicted. |
 | Token audit log | `PORTAL360_DISABLE_TOKEN_AUDIT_LOG=1` | Stops the one-line `[token-audit]` JSON log of each token acquisition. Leave it unset unless log volume is a problem. |
@@ -65,21 +67,35 @@ grant consent, bypass policies, or claim a live authenticated read was verified.
 
 ## Persistence and production constraints
 
+[STORAGE.md](STORAGE.md) is the single guide to what is stored where, which
+settings make it durable, how to check it, and how to verify a restart. This
+section keeps only the constraints that bear on environment settings.
+
 `PORTAL360_REQUIRE_REDIS` and `PORTAL360_REQUIRE_COSMOS` check **configuration
 presence only**, not connectivity, permissions, retention, or successful
-writes. Test those separately using an approved isolated fixture, monitor
-runtime failures, and do not claim durable audit compliance based on boot
-success. Token/rate-limit paths can fall back to process memory if Redis fails;
-production human-review operations fail unavailable without their durable
-backend. Development Redis is intentionally disabled.
+writes. Use the **Storage and durability** panel on **Tenants & roles** (or
+`GET /api/admin/storage-health`, administrators only) to see whether each
+backend is reachable and authorized right now, and the restart procedure in
+STORAGE.md to prove data survives. Do not claim durable audit compliance based
+on boot success. Token and rate-limit paths fall back to process memory if
+Redis fails (lost on restart, not shared across instances) and the portal now
+reports that fallback once per change in the log and in the panel; production
+human-review operations fail as unavailable without their durable backend.
+Development Redis is intentionally disabled.
 
-For Cosmos, provision the database first. `COSMOS_DB_DATABASE_ID` defaults to
-`portal360` in code; `.env.example` explicitly uses `power-platform-portal`.
-The runtime creates missing containers, so its approved data-plane permissions
-must cover the used operations, including container creation when needed.
-Defaults are `audit-logs` (`/tenantId`), `user-settings` (`/userId`),
-`kpi-snapshots`, `drift-snapshots`, and `payg-guardrails` (all `/tenantId`).
-Their names can be overridden with the corresponding
+For Cosmos, provision the database **and the containers** first.
+`COSMOS_DB_DATABASE_ID` defaults to `portal360` in code; `.env.example`
+explicitly uses `power-platform-portal`. The runtime authenticates with
+Microsoft Entra ID and Cosmos DB's native data-plane roles, which cannot create
+databases or containers, so a missing container is a configuration problem the
+health panel reports (`container_not_found`), not something the runtime repairs.
+Assign the runtime identity the built-in Data Contributor role
+(`00000000-0000-0000-0000-000000000002`); an identity with no data-plane role
+fails the SDK's metadata read with HTTP 403 on
+`Microsoft.DocumentDB/databaseAccounts/readMetadata`, shown as
+**Cosmos DB not authorized**. Defaults are `audit-logs` (`/tenantId`),
+`user-settings` (`/userId`), `drift-snapshots` and `payg-guardrails` (both
+`/tenantId`). Their names can be overridden with the corresponding
 `COSMOS_DB_*_CONTAINER_ID` settings in `src/lib/cosmos/cosmosClient.ts`.
 The credential is the host managed identity when a host identity endpoint is
 present, optionally selected with `COSMOS_DB_MANAGED_IDENTITY_CLIENT_ID`;
@@ -89,7 +105,8 @@ Entra sign-in is not proof of Cosmos access.
 Saved settings have no local-memory persistence fallback. Protect and back up
 `App_Data` for tenant registrations, role overrides, and file-backed stores.
 The registry/RBAC files serialize only within one process: **do not use multiple
-writers**, even if Redis and Cosmos are configured.
+writers**, even if Redis and Cosmos are configured. A data file that cannot be
+read or parsed fails closed with an error and is never overwritten.
 
 Leave `MULTITENANT_HEALTH_INTERVAL_MIN` unset or `0`: the inherited scheduler's
 `/api/multi-tenant/health-refresh` target is not included in this standalone

@@ -169,21 +169,33 @@ at `/multi-tenant/admin`, accessible through the tenant switcher.
 
 ## Feature prerequisites and persistence
 
+[docs/STORAGE.md](STORAGE.md) is the single guide to what the portal stores, which
+backend holds it, what survives a restart, how to set up durable storage, and how
+to check it. This section summarizes the dependencies; follow that guide for
+setup and verification. Administrators can see the live answer at **Tenants &
+roles** (`/multi-tenant/admin`), under **Storage and durability**, which reads the
+authenticated `GET /api/admin/storage-health` endpoint. The unauthenticated
+`/api/auth/check` stays a minimal liveness probe.
+
 - **Redis:** production human review requires Redis and returns an explicit
   unavailable error without it. Redis also persists sessions/tokens and shared
   rate-limit state. Configure `REDIS_URL` or the supported Azure Redis/Entra
   settings; set `PORTAL360_REQUIRE_REDIS=1` to require configuration at startup.
-  This checks configuration presence, not connectivity or durability. Monitor
-  Redis health and test restart behavior separately; token/rate-limit paths can
-  fall back to process memory on runtime Redis failures.
-  Development human-review memory storage is ephemeral and logs a warning.
+  That checks configuration presence, not connectivity: use the storage health
+  check for reachability and authorization. Without a working Redis, sessions
+  and rate limits fall back to process memory (lost on restart, not shared across
+  instances) and the portal reports the fallback once per change in the log and
+  in the panel. Development human-review memory storage is ephemeral and logs a
+  warning.
 - **Cosmos DB:** optional durable audit/preferences/drift/pay-as-you-go stores.
-  Configure `COSMOS_DB_ENDPOINT`, `COSMOS_DB_DATABASE_ID`, and the runtime
-  identity's Cosmos data-plane role; use `PORTAL360_REQUIRE_COSMOS=1` to require
-  configuration at startup, not connectivity. **Saved user settings require
-  Cosmos DB** and return an error when it is unavailable. Audit write failures
-  are logged but do not necessarily block the sensitive action; this is not
-  sufficient for compliance-critical operation without health monitoring.
+  Configure `COSMOS_DB_ENDPOINT`, `COSMOS_DB_DATABASE_ID`, pre-created
+  containers, and the runtime identity's Cosmos DB data-plane role (the built-in
+  Data Contributor role, which includes `readMetadata`); use
+  `PORTAL360_REQUIRE_COSMOS=1` to require configuration at startup, not
+  connectivity. **Saved user settings require Cosmos DB** and return an error when
+  it is unavailable. Audit write failures are logged and recorded for the health
+  panel but do not block the sensitive action, so watch the panel (or enable
+  `PORTAL360_STORAGE_HEALTH_INTERVAL_MIN`) where audit data matters.
 - **Local state:** tenant registrations, role overrides, and file-backed stores
   create a new private `App_Data` directory here when used. Mount durable,
   access-controlled storage for single-instance deployment. Never copy the
@@ -192,6 +204,8 @@ at `/multi-tenant/admin`, accessible through the tenant switcher.
   Redis does not make the file-backed tenant registry or per-tenant RBAC safe
   for concurrent multi-instance writes. Do not deploy this extraction as
   multiple writers without implementing shared transactional storage first.
+  A data file that cannot be read fails closed (an error, never "no data") and
+  is not overwritten.
 - **Human review:** configure a new `PORTAL360_HITL_CONNECTOR_SECRET`, register
   the custom connector against this app's origin, and configure its callbacks
   and Redis. Existing requests and external flow subscriptions are not migrated.
@@ -305,7 +319,10 @@ non-admin users, or when `ENABLE_DEBUG_ENDPOINTS` is not `1`. Admin diagnostics
 are uncached and distinguish Redis configuration, runtime enablement, current
 connection readiness, and a connection observed earlier in this process.
 These are passive observations, not connectivity probes or persistence tests;
-even a ready connection does not prove an individual operation succeeded.
+even a ready connection does not prove an individual operation succeeded. For a
+real reachability and authorization check of Redis, Cosmos DB and the local data
+directories, an administrator uses the **Storage and durability** panel or
+`GET /api/admin/storage-health` described in [STORAGE.md](STORAGE.md).
 Production fallback and development's disabled Redis mode are labeled explicitly.
 Cookie names/diagnostic hints are limited to this app's namespace (including
 session chunks), never cookie values or other applications' cookies. A legitimate
@@ -382,6 +399,21 @@ force-signout with 403; the helper server was stopped afterward. These are
 fixture and negative-access checks: no signed-in modal, recovery redirect, or
 storage write was exercised against a live tenant.
 
+The storage durability and health pass (see [STORAGE.md](STORAGE.md)) passed
+**453 tests (5 skipped: the Redis integration tests, which need a real Redis) in
+48 files**, typecheck, lint (131 warnings, zero errors, unchanged), and the
+production build. A signed-out isolated production server returned 401 for
+`GET /api/admin/storage-health` (with and without `?refresh=1`), 405 for `POST`,
+and the minimal `/api/auth/check` liveness response; the helper server was
+stopped afterward. The panel was rendered from fixture reports (healthy, needs
+attention, action needed) in Edge headless, light and dark, at desktop and
+375 px widths, with zero automated WCAG 2.0/2.1 A and AA violations and no
+horizontal overflow. These are fixture and negative-access checks: locally,
+nothing contacted a real Redis, a Cosmos DB account or any Azure resource, and no
+signed-in administrator page was exercised against a live tenant. Local tests use
+an in-process fake Redis client and a Cosmos DB SDK fixture; the real-Redis
+integration test runs only in the `Redis integration` GitHub Actions workflow.
+
 An isolated production server without live integration credentials exercised
 all **366 explicitly exported non-auth API methods**: 364 returned 401, the
 disabled Copilot debug GET returned 404, and the POST-only guardrail evaluator's
@@ -413,10 +445,15 @@ Remaining gates, in priority order:
    only in an explicitly approved disposable environment.
 2. **High, production operation:** verify Redis/Cosmos connectivity, roles,
    restart persistence, callback delivery, audit retention and failure alerts.
-   Local development bypasses Redis; the production build observed Redis
-   `ENOTFOUND` fallback warnings, not a healthy durable backend. Do not treat
-   startup presence checks as health checks or deploy multiple file-store
-   writers.
+   The **Storage and durability** panel now reports reachability, authorization
+   and the durability of each store, and its probes are tested against a real
+   Redis in CI and against a Cosmos DB SDK fixture; live Entra-authenticated Redis
+   and Cosmos DB, restart persistence on the real deployment, and audit retention
+   remain operator acceptance steps (see the restart procedure in
+   [STORAGE.md](STORAGE.md)). Local development bypasses Redis; the production
+   build observed Redis `ENOTFOUND` fallback warnings, not a healthy durable
+   backend. Do not treat startup presence checks as health checks or deploy
+   multiple file-store writers.
 
 **Fresh installation is no longer a gate.** The CI workflow runs
 `pnpm install --frozen-lockfile`, typecheck, lint (zero errors), the full test
