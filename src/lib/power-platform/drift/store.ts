@@ -1,6 +1,5 @@
 import 'server-only'
 
-import { promises as fs } from 'fs'
 import path from 'path'
 
 import {
@@ -10,6 +9,7 @@ import {
   getCosmosTenantId,
   isCosmosConfigured,
 } from '@/lib/cosmos/cosmosClient'
+import { readJsonObjectFile, writeJsonFileAtomic } from '@/lib/fileStore'
 
 import type { DriftBaseline, DriftSnapshot } from './types'
 
@@ -101,26 +101,21 @@ interface FileStore {
 
 let memCache: FileStore | null = null
 
+// A missing file is a new installation. An unreadable or corrupt one throws,
+// because reading it as empty would show "no baseline" for an outage and let
+// the next write replace the real data.
 async function readFileStore(): Promise<FileStore> {
   if (memCache) return memCache
-  try {
-    const raw = await fs.readFile(STORE_PATH, 'utf-8')
-    const parsed = JSON.parse(raw) as Partial<FileStore>
-    memCache = {
-      baselines: parsed.baselines ?? {},
-      snapshots: parsed.snapshots ?? {},
-    }
-  } catch {
-    memCache = { baselines: {}, snapshots: {} }
+  const parsed = (await readJsonObjectFile(STORE_PATH)) as Partial<FileStore>
+  memCache = {
+    baselines: parsed.baselines ?? {},
+    snapshots: parsed.snapshots ?? {},
   }
   return memCache
 }
 
 async function writeFileStore(store: FileStore): Promise<void> {
-  await fs.mkdir(STORE_DIR, { recursive: true })
-  const tmp = `${STORE_PATH}.${process.pid}.${Date.now()}.tmp`
-  await fs.writeFile(tmp, JSON.stringify(store), 'utf-8')
-  await fs.rename(tmp, STORE_PATH)
+  await writeJsonFileAtomic(STORE_PATH, store)
   memCache = store
 }
 

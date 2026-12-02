@@ -1,9 +1,9 @@
 import 'server-only'
 
-import { promises as fs } from 'fs'
 import path from 'path'
 
 import { ADMIN_ACTIVITY_CATEGORY } from '@/lib/adminActivity'
+import { readJsonObjectFile, writeJsonFileAtomic } from '@/lib/fileStore'
 import {
   getDriftSnapshotsContainer,
   getDriftSnapshotsContainerReadOnly,
@@ -74,20 +74,16 @@ interface FileStore {
   states: Record<string, AlertState>
 }
 
+// A missing file is a new installation. An unreadable or corrupt one throws:
+// reading it as empty would make saved alert settings look "off" and let the
+// next write replace them.
 async function readFileStore(): Promise<FileStore> {
-  try {
-    const parsed = JSON.parse(await fs.readFile(STORE_PATH, 'utf-8')) as Partial<FileStore>
-    return { configs: parsed.configs ?? {}, states: parsed.states ?? {} }
-  } catch {
-    return { configs: {}, states: {} }
-  }
+  const parsed = (await readJsonObjectFile(STORE_PATH)) as Partial<FileStore>
+  return { configs: parsed.configs ?? {}, states: parsed.states ?? {} }
 }
 
 async function writeFileStore(store: FileStore): Promise<void> {
-  await fs.mkdir(STORE_DIR, { recursive: true })
-  const tmp = `${STORE_PATH}.${process.pid}.${Date.now()}.tmp`
-  await fs.writeFile(tmp, JSON.stringify(store), 'utf-8')
-  await fs.rename(tmp, STORE_PATH)
+  await writeJsonFileAtomic(STORE_PATH, store)
 }
 
 function statusCodeOf(error: unknown): number | undefined {
