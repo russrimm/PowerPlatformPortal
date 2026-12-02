@@ -417,12 +417,17 @@ Remaining gates, in priority order:
    `ENOTFOUND` fallback warnings, not a healthy durable backend. Do not treat
    startup presence checks as health checks or deploy multiple file-store
    writers.
-3. **Medium, fresh installation:** obtain approved feed access, then run
-   `pnpm install --frozen-lockfile` and the documented commands in a new private
-   directory. No dependency installation was performed during this run.
-   A secret-free source-copy build using an existing dependency junction failed
-   because the cross-drive junction could not be resolved by the bundlers;
-   the in-folder isolated production build passed.
+
+**Fresh installation is no longer a gate.** The CI workflow runs
+`pnpm install --frozen-lockfile`, typecheck, lint (zero errors), the full test
+suite and the production build from a fresh checkout on Ubuntu, with no
+credentials, installing from the public npm registry. A fresh Windows clone
+passed the same commands with no `node_modules`, `.env.local` or `.npmrc`
+(installed through an organization package mirror because the author's network
+blocked `registry.npmjs.org`). Not verified: macOS, or a network that blocks the
+public registry without a mirror. An earlier secret-free source-copy build using
+an existing dependency junction failed because the cross-drive junction could
+not be resolved by the bundlers; the in-folder isolated production build passed.
 
 No cloud permissions, tenant resources, consent grants, or deployments were
 changed. This folder remains independent of the original source repository.
