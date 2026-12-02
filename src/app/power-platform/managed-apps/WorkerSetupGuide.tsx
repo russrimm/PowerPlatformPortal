@@ -1,10 +1,10 @@
 import type { ManagedAppsSetup } from '@/lib/managed-apps/contracts'
+import { portalDocUrl } from '@/lib/portalRepo'
 
-const docsBase = 'https://github.com/russrimm/PortalofPortals/blob/main/docs'
 const links = [
-  { href: `${docsBase}/managed-apps.md#portal-configuration`, label: 'Portal configuration and setting reference' },
-  { href: `${docsBase}/managed-apps-worker.md`, label: 'Worker installation and enrollment runbook' },
-  { href: `${docsBase}/ENVIRONMENT-VARIABLES.md`, label: 'Environment variables reference' },
+  { href: portalDocUrl('managed-apps.md', 'portal-configuration'), label: 'Portal configuration and setting reference' },
+  { href: portalDocUrl('managed-apps-worker.md'), label: 'Worker installation and enrollment runbook' },
+  { href: portalDocUrl('ENVIRONMENT-VARIABLES.md'), label: 'Environment variables reference' },
 ]
 
 const intro = {

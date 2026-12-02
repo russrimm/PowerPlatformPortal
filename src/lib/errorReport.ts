@@ -10,7 +10,9 @@
  * GUIDs, and occasionally bearer tokens from failed upstream calls.
  */
 
-export const DEFAULT_ISSUES_REPO = 'russrimm/PortalofPortals'
+import { PORTAL_REPO } from '@/lib/portalRepo'
+
+export const DEFAULT_ISSUES_REPO = PORTAL_REPO
 
 /** Keeps the final URL clear of browser and GitHub query-length limits. */
 const MAX_URL_LENGTH = 7000

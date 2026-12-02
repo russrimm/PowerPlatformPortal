@@ -14,7 +14,7 @@
  */
 import os from 'os'
 
-const APPLICATION_ID = 'PortalofPortals'
+const APPLICATION_ID = 'PowerPlatformPortal'
 const APP_VERSION = process.env.npm_package_version ?? '0.1.0'
 
 /** User-Agent string that satisfies the Azure Core telemetry policy. */

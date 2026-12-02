@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
           reason: disableCode || 'UserRequested'
         }
       : {
-          reason: reason || 'Enabled via Portal of Portals'
+          reason: reason || 'Enabled via Power Platform Portal'
         }
 
     logger.debug(`[Environment State] Request body:`, requestBody)
