@@ -40,7 +40,7 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
     navigation: 'page', views: [],
   },
 {
-    id: 'copilot-studio-analytics', label: 'Agent analytics', href: '/power-platform/copilot-studio',
+    id: 'copilot-studio-analytics', label: 'All agents', href: '/power-platform/copilot-studio',
     members: [
       '/power-platform/copilot-studio', '/power-platform/copilot-studio/dashboard',
       '/power-platform/copilot-studio/connector-report', '/power-platform/copilot-studio/tool-call-report',
@@ -56,7 +56,7 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
     ],
   },
 {
-    id: 'copilot-studio-build', label: 'Agent build & review', href: '/power-platform/copilot-studio/agent-builder',
+    id: 'copilot-studio-build', label: 'Build, review & debug', href: '/power-platform/copilot-studio/agent-builder',
     members: [
       '/power-platform/copilot-studio/agent-builder', '/power-platform/copilot-studio/agent-review',
       '/power-platform/copilot-studio/agent-debugger',
@@ -69,7 +69,7 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
     ],
   },
 {
-    id: 'copilot-studio-governance', label: 'Agent governance', href: '/power-platform/copilot-studio/credit-governance',
+    id: 'copilot-studio-governance', label: 'Agent safety & credits', href: '/power-platform/copilot-studio/credit-governance',
     members: [
       '/power-platform/copilot-studio/credit-governance', '/power-platform/copilot-studio/threat-protection',
       '/power-platform/copilot-governance',
@@ -82,7 +82,7 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
     ],
   },
 {
-    id: 'dataverse-administration', label: 'Dataverse administration', href: '/power-platform/dataverse-admin',
+    id: 'dataverse-administration', label: 'Dataverse admin & analytics', href: '/power-platform/dataverse-admin',
     members: [
       '/power-platform/dataverse-admin', '/power-platform/dataverse-analytics',
       '/power-platform/global-option-sets', '/power-platform/erd-generator',
@@ -98,7 +98,7 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
     ],
   },
 {
-    id: 'dataverse-access', label: 'Dataverse access', href: '/power-platform/security-roles',
+    id: 'dataverse-access', label: 'Security roles & user access', href: '/power-platform/security-roles',
     members: ['/power-platform/security-roles', '/power-platform/user-access', '/power-platform/team-templates'],
     navigation: 'shell',
     views: [
@@ -108,7 +108,7 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
     ],
   },
 {
-    id: 'power-tenant-administration', label: 'Tenant administration', href: '/power-platform/tenant-settings',
+    id: 'power-tenant-administration', label: 'Tenant settings & roles', href: '/power-platform/tenant-settings',
     members: [
       '/power-platform/tenant-settings', '/power-platform/role-assignments',
       '/power-platform/governance/cross-tenant-reports', '/power-platform/governance/admin-activity',
@@ -124,7 +124,7 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
     ],
   },
 {
-    id: 'power-data-policies', label: 'Data policies', href: '/power-platform/dlp-policies',
+    id: 'power-data-policies', label: 'Data policies (DLP)', href: '/power-platform/dlp-policies',
     members: [
       '/power-platform/dlp-policies', '/power-platform/dlp-impact',
       '/power-platform/governance/rule-based-policies', '/power-platform/governance/environment-policies',
@@ -138,7 +138,7 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
     ],
   },
 {
-    id: 'power-connector-governance', label: 'Connector governance', href: '/power-platform/connectors',
+    id: 'power-connector-governance', label: 'Connectors & human review', href: '/power-platform/connectors',
     members: [
       '/power-platform/connectors', '/power-platform/governance/advanced-connector-policies',
       '/power-platform/flow-operations', '/power-platform/governance/human-review',
@@ -148,11 +148,11 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
       { label: 'Connector catalog', href: '/power-platform/connectors' },
       { label: 'Advanced policies', href: '/power-platform/governance/advanced-connector-policies' },
       { label: 'Flow operations', href: '/power-platform/flow-operations' },
-      { label: 'Human review queue', href: '/power-platform/governance/human-review' },
+      { label: 'Human review requests', href: '/power-platform/governance/human-review' },
     ],
   },
 {
-    id: 'power-billing', label: 'Billing & spend', href: '/power-platform/licensing/billing-policies',
+    id: 'power-billing', label: 'Billing & pay-as-you-go', href: '/power-platform/licensing/billing-policies',
     members: ['/power-platform/licensing/billing-policies', '/power-platform/licensing/payg-guardrails'],
     navigation: 'shell',
     views: [

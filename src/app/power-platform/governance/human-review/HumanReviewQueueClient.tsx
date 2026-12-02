@@ -120,7 +120,7 @@ export default function HumanReviewQueueClient() {
       const response = await fetch('/api/hitl/requests')
       if (!response.ok) {
         const body = await readFailureBody(response)
-        const state = resolveAccessState({ status: response.status, body }, { subject: 'the human review queue', canRetry: true })
+        const state = resolveAccessState({ status: response.status, body }, { subject: 'human review requests', canRetry: true })
         setAccess(state)
         throw new Error(typeof body.error === 'string' && body.error ? body.error : `HTTP ${response.status}`)
       }
@@ -205,7 +205,7 @@ export default function HumanReviewQueueClient() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="Power Platform"
-        title="Human review queue"
+        title="Human review requests"
         description="Central queue for Copilot Studio connector-risk reviews created by human-in-the-loop custom connector actions."
         icon={ShieldExclamationIcon}
         accent="amber"

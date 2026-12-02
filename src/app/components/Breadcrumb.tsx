@@ -72,8 +72,8 @@ const Breadcrumb = () => {
         <Link 
           href="/power-platform" 
           className="portal-nav-icon"
-          title="Power Platform & Copilot Studio overview"
-          aria-label="Portal overview"
+          title="Power Platform admin home"
+          aria-label="Power Platform admin home"
         >
           <InformationCircleIcon className="h-4 w-4 md:h-5 md:w-5" aria-hidden="true" />
         </Link>

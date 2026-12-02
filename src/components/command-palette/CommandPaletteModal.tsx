@@ -256,9 +256,9 @@ export default function CommandPaletteModal({ open, onClose, returnFocusTarget }
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Search pages, users, devices, or commands…"
+              placeholder="Search pages, environments, or commands…"
               className="portal-nav-search w-full rounded-lg border pl-9 pr-3 sm:pr-20 py-2.5 text-sm"
-              aria-label="Search pages, users, devices, or commands"
+              aria-label="Search pages, environments, or commands"
               aria-describedby={keyboardHelpId}
               autoComplete="off"
               spellCheck={false}

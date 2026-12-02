@@ -35,11 +35,14 @@ there are no unrelated Microsoft 365, Intune, Azure, Foundry, Fabric, or DevOps
 product pages. Shared Graph/Azure token helpers are integration dependencies,
 not additional product surfaces.
 
-Navigation is organized by task: **Agents**, **Environments**, **Apps & flows**,
-**Data & access**, **Governance**, and **Costs & usage**, in that order. Each menu
-has at most five destinations; opening a menu closes the other menus. Related
-reports and advanced tools appear in workspace tabs instead of long sidebar
-lists. The home page uses the same order, with less-used tools behind **More**.
+Navigation is organized by task: **Agents**, **Environments & releases**,
+**Apps & flows**, **Dataverse & security**, **Governance & audit**, and
+**Costs, capacity & usage**, in that order. Each menu (an "area" in the left
+navigation) has at most five destinations; opening a menu closes the other menus.
+Related reports and advanced tools appear in workspace tabs instead of long
+sidebar lists, and each workspace carries the same name as the link that opens
+it. The home page lists the same areas in the same order under **Browse by
+area**, with every destination and a one-line description of what is inside it.
 Menu search still finds individual reports, and saved page favorites remain
 direct links.
 
@@ -378,7 +381,7 @@ instead of "0 records".
 
 Gated and unavailable states on the home page tiles, Admin activity, Alerts,
 Tenant drift, Pay-as-you-go guardrails, Copilot Studio agents, inventory
-reports, and the human review queue share one presentation. It gives a plain
+reports, and human review requests share one presentation. It gives a plain
 title, the cause, who can fix it (you, your portal administrator, your Entra
 administrator, or your portal operator), and one next action: **Sign in again**
 (the shared recovery above, which returns you to the page), **Copy a request for
@@ -545,13 +548,15 @@ configuration-managed and cannot be removed in the UI. Without Cosmos, declared
 windows live in memory and are lost on restart. Removal can only ever delete a
 window document, never an audit record.
 
-**Tenant posture** is a panel at the top of the home page. It lists what needs
+**Needs attention** (the tenant posture panel) is at the top of the home page. It lists what needs
 attention (high-severity drift, capacity at or above 85%, failed admin actions,
-change-freeze overrides, pending human reviews, unmanaged production or default
-environments) and shows environment, capacity, drift, review, and activity
-tiles. Each tile loads independently and reports its own state with its cause and
+change-freeze overrides, pending human review requests, unmanaged production or default
+environments, and a missing drift snapshot or baseline) and shows environment, capacity, drift,
+human review request, and activity tiles under **At a glance**. Each tile loads independently and reports its own state with its cause and
 who can fix it (see [Why you cannot see something](#why-you-cannot-see-something));
-an absent value is never shown as zero. Environments and
+an absent value is never shown as zero. The panel says "Nothing needs attention" only
+when all five checks ran; otherwise it reads "No issues found in N of 5 checks; M could
+not run." Environments and
 capacity use your delegated token and are cached for five minutes. Drift reads
 the **latest stored snapshot** and never triggers a live collection, so it is
 only as current as the last time someone opened the drift report.
@@ -589,7 +594,7 @@ redirect). They do not verify live Teams delivery, Cosmos behavior, or tenant da
 
 ## Environment telemetry
 
-`/power-platform/environment-telemetry` (Costs & usage) shows, for each environment
+`/power-platform/environment-telemetry` (Costs, capacity & usage) shows, for each environment
 you can see, whether it sends telemetry to an Application Insights resource and,
 if so, the errors and metrics that matter to admins. It is read-only, adds no
 environment variables, stores nothing, and uses only your delegated tokens (there

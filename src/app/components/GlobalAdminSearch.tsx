@@ -40,12 +40,12 @@ export default function GlobalAdminSearch({ mode = 'inline' }: GlobalAdminSearch
       type="button"
       onClick={open}
       className="portal-nav-search relative w-full flex items-center rounded-xl border pl-9 pr-3 sm:pr-24 py-2 text-left text-sm hover:bg-[var(--portal-btn-ghost-bg-hover)]"
-      aria-label="Search pages, cloud objects, or commands"
+      aria-label="Search pages, environments, or commands"
       aria-haspopup="dialog"
       title="Search or run command (Ctrl/Cmd + K)"
     >
       <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-2.5 h-4 w-4" aria-hidden="true" />
-      <span className="min-w-0 flex-1">Search pages, cloud objects, or commands</span>
+      <span className="min-w-0 flex-1">Search pages, environments, or commands</span>
       <kbd className="portal-nav-muted pointer-events-none absolute right-3 top-2.5 hidden sm:inline text-xs" aria-hidden="true">
         Ctrl/Cmd + K
       </kbd>

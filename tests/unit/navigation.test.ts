@@ -18,11 +18,17 @@ vi.mock('next-auth/react', () => ({
 const groups = mapAreasToNavGroups(AREAS)
 const items = groups.flatMap(group => group.items)
 const search = collectNavSearchResults(groups)
+const escapeHtml = (value: string) => value
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')
 
 describe('task-first navigation', () => {
   it('uses short, ordered task groups with no more than five destinations each', () => {
     expect(groups.map(group => group.label)).toEqual([
-      'Agents', 'Environments', 'Apps & flows', 'Data & access', 'Governance', 'Costs & usage',
+      'Agents', 'Environments & releases', 'Apps & flows', 'Dataverse & security',
+      'Governance & audit', 'Costs, capacity & usage',
+    ])
+    expect(groups.map(group => group.id)).toEqual([
+      'agents', 'environments', 'apps-flows', 'data-access', 'governance', 'costs-usage',
     ])
     for (const group of groups) {
       expect(group.items.length).toBeGreaterThan(0)
@@ -51,7 +57,7 @@ describe('task-first navigation', () => {
 
   })
 
-  it('keeps every navigable static page accessible instead of dropping the old More tools links', () => {
+  it('keeps every navigable static page accessible instead of dropping any link', () => {
     for (const [href, config] of Object.entries(ROUTES)) {
       if (!config.navigable || !href.startsWith('/power-platform/') || href.includes('[')) continue
       expect(search.some(result => result.href === href), href).toBe(true)
@@ -59,18 +65,75 @@ describe('task-first navigation', () => {
     }
   })
 
-  it('renders the same ordered home sections with secondary tools behind native disclosures', () => {
+  it('renders every task group in order with all its links and a visible description for each', () => {
     const markup = renderToStaticMarkup(createElement(Overview))
     let previous = -1
     for (const group of groups) {
       const position = markup.indexOf(`id="task-${group.id}"`)
       expect(position).toBeGreaterThan(previous)
       previous = position
+      for (const item of group.items) {
+        expect(markup, item.label).toContain(`href="${item.href}"`)
+        expect(item.description, item.label).toBeTruthy()
+        expect(markup, item.label).toContain(escapeHtml(item.description!))
+      }
     }
-    expect(markup).toContain('<details class="group mt-1">')
-    expect(markup).not.toContain('<details open')
-    expect(markup).toMatch(/<details[^>]*>[\s\S]*href="\/power-platform\/release-planner"/)
-    expect(markup).not.toContain('More Power Platform tools')
+    // Descriptions are text, not hover tooltips, and nothing hides behind a disclosure.
+    expect(markup).not.toMatch(/<a [^>]*title=/)
+    expect(markup).not.toContain('<details')
+    expect(markup).not.toContain('More tools')
+    expect(markup).toContain('href="/power-platform/release-planner"')
+    expect(markup).toContain('href="/power-platform/purview"')
+    expect(markup).toContain('href="/power-platform/environment-telemetry"')
+  })
+
+  it('names each link by its label and describes it by its description', () => {
+    const markup = renderToStaticMarkup(createElement(Overview))
+    const link = items.find(item => item.href === '/power-platform/purview')!
+    expect(markup).toContain(`aria-labelledby="home-${link.id}-label"`)
+    expect(markup).toContain(`aria-describedby="home-${link.id}-description"`)
+  })
+
+  it('opens with a statement of purpose, then needs attention, then the area map', () => {
+    const markup = renderToStaticMarkup(createElement(Overview))
+    const title = markup.indexOf('Power Platform admin home')
+    const attention = markup.indexOf('id="posture-heading"')
+    const browse = markup.indexOf('id="browse-heading"')
+    expect(title).toBeGreaterThan(-1)
+    expect(attention).toBeGreaterThan(title)
+    expect(browse).toBeGreaterThan(attention)
+    expect(markup).toContain('See what needs attention in your tenant')
+    expect(markup).toContain('Search pages, environments, or commands')
+    expect(markup).not.toMatch(/What do you need to manage|View agents|Review approvals|inside each workspace/)
+  })
+
+  it('keeps one name for the review queue and does not mention retired labels', () => {
+    const queue = search.find(result => result.href === '/power-platform/governance/human-review')!
+    expect(queue.label).toBe('Human Review Requests')
+    expect(queue.id).toBe('power-human-review-queue')
+    expect(ROUTES['/power-platform/governance/human-review'].title).toBe('Human Review Requests')
+    const workspace = NAVIGATION_WORKSPACES.find(entry => entry.id === 'power-connector-governance')!
+    expect(workspace.views.map(view => view.label)).toContain('Human review requests')
+    expect(workspace.views.map(view => view.label)).not.toContain('Human review queue')
+  })
+
+  it('keeps saved-preference ids stable when labels change', () => {
+    const ids = items.map(item => item.id)
+    expect(ids).toEqual(expect.arrayContaining([
+      'workspace-copilot-studio-analytics', 'workspace-copilot-studio-build', 'workspace-copilot-studio-governance',
+      'workspace-dataverse-administration', 'workspace-dataverse-access', 'workspace-power-data-policies',
+      'workspace-power-connector-governance', 'workspace-power-billing', 'power-service-principal-access',
+      'power-power-platform-readiness', 'power-power-apps',
+    ]))
+  })
+
+  it('gives each workspace link the same label as its destination header', () => {
+    for (const group of groups) {
+      for (const item of group.items.filter(entry => entry.matchHrefs)) {
+        const workspace = NAVIGATION_WORKSPACES.find(entry => `workspace-${entry.id}` === item.id)!
+        expect(workspace.label, item.id).toBe(item.label)
+      }
+    }
   })
 
   it('selects only the correct workspace, including on nested detail pages', () => {

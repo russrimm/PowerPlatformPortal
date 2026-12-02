@@ -9,7 +9,8 @@ import { accessStateForCause, resolveAccessState, type AccessState } from '@/lib
 import { readFailureBody } from '@/lib/readFailureBody'
 import {
   buildAttentionItems,
-  hasUnavailableSignals,
+  countPostureChecks,
+  describeNoAttention,
   type AttentionItem,
   type AttentionLevel,
   type PostureReport,
@@ -84,6 +85,29 @@ function AttentionRow({ item }: { item: AttentionItem }) {
   )
 }
 
+export function AttentionCard({ report, now }: { report: PostureReport; now?: Date }) {
+  const attention = buildAttentionItems(report, now)
+  const { couldNotRun, total } = countPostureChecks(report)
+  return (
+    <div className="portal-card mb-3 min-h-24 rounded-xl px-4 py-2">
+      {attention.length > 0 ? (
+        <>
+          <ul className="divide-y divide-(--portal-standard-border)/40">
+            {attention.map(item => <AttentionRow key={item.id} item={item} />)}
+          </ul>
+          {couldNotRun > 0 && (
+            <p className="portal-standard-muted border-t border-(--portal-standard-border)/40 py-2 text-xs">
+              {couldNotRun} of {total} checks could not run, so this list may be incomplete.
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="py-2 text-sm" role="status">{describeNoAttention(report)}</p>
+      )}
+    </div>
+  )
+}
+
 function capacityDetail(report: PostureReport): string | undefined {
   const known = report.capacity.buckets.filter(bucket => bucket.consumptionPercent !== null)
   if (known.length === 0) return undefined
@@ -120,7 +144,7 @@ export default function PosturePanel() {
       if (!response.ok) {
         const body = await readFailureBody(response)
         // Only the server's own signals decide the cause; any other failure keeps the generic message.
-        setFailure(resolveAccessState({ status: response.status, body }, { subject: 'tenant posture', canRetry: true }))
+        setFailure(resolveAccessState({ status: response.status, body }, { subject: 'the tenant checks', canRetry: true }))
         throw new Error(`HTTP ${response.status}`)
       }
       setReport((await response.json()) as PostureReport)
@@ -137,15 +161,13 @@ export default function PosturePanel() {
     return () => controller.current?.abort()
   }, [load])
 
-  const attention = report ? buildAttentionItems(report) : []
-
   return (
     <section aria-labelledby="posture-heading" className="mb-10" aria-busy={loading}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 id="posture-heading" className="text-lg font-semibold">Tenant posture</h2>
+          <h2 id="posture-heading" className="text-lg font-semibold">Needs attention</h2>
           <p className="portal-standard-muted text-xs">
-            {report ? `Updated ${formatRelativeTime(report.generatedAt)}` : 'Live signals from your tenant'}
+            {report ? `Updated ${formatRelativeTime(report.generatedAt)}` : 'Checking your tenant...'}
           </p>
         </div>
         <button
@@ -169,35 +191,28 @@ export default function PosturePanel() {
         ? <AccessStateNotice state={failure} onRetry={() => void load()} />
         : (
           <p role="alert" className="portal-standard-status portal-standard-status-danger rounded-lg p-3 text-sm">
-            Tenant posture could not be loaded. Try refreshing.
+            The tenant checks could not be loaded. Try refreshing.
           </p>
         ))}
 
       {!report && loading && (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" role="status">
+        <div role="status">
           <span className="sr-only">Loading tenant posture</span>
-          {Array.from({ length: 5 }, (_, index) => (
-            <div key={index} className="portal-tile min-h-28 animate-pulse rounded-xl" aria-hidden="true" />
-          ))}
+          {/* Same footprint as the loaded attention card and tiles, so the page below does not jump. */}
+          <div className="portal-card mb-3 min-h-24 animate-pulse rounded-xl" aria-hidden="true" />
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            {Array.from({ length: 5 }, (_, index) => (
+              <div key={index} className="portal-tile min-h-28 animate-pulse rounded-xl" aria-hidden="true" />
+            ))}
+          </div>
         </div>
       )}
 
       {report && (
         <>
-          <div className="portal-card mb-3 rounded-xl px-4 py-2">
-            <h3 className="sr-only">Needs attention</h3>
-            {attention.length > 0 ? (
-              <ul className="divide-y divide-(--portal-standard-border)/40">
-                {attention.map(item => <AttentionRow key={item.id} item={item} />)}
-              </ul>
-            ) : (
-              <p className="py-2 text-sm" role="status">
-                Nothing needs attention based on the signals available.
-                {hasUnavailableSignals(report) && ' Some signals are unavailable.'}
-              </p>
-            )}
-          </div>
+          <AttentionCard report={report} />
 
+          <h3 className="mb-2 mt-5 text-sm font-semibold">At a glance</h3>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <PostureTile
               title="Environments" href="/power-platform/environments" tile={report.environments}
@@ -217,7 +232,7 @@ export default function PosturePanel() {
               ].filter(Boolean).join(' · ')}
             />
             <PostureTile
-              title="Human review" href="/power-platform/governance/human-review" tile={report.review}
+              title="Human review requests" href="/power-platform/governance/human-review" tile={report.review}
               value={`${report.review.pending.toLocaleString('en-US')} pending`}
               detail={report.review.pending === 0 ? 'No requests waiting' : 'Requests waiting for a decision'}
             />

@@ -91,7 +91,8 @@ describe('standalone Power Platform extraction', () => {
     }
     AREAS.forEach(area => inspect(area.subpages ?? []))
     expect(mapAreasToNavGroups(AREAS).map(group => group.label)).toEqual([
-      'Agents', 'Environments', 'Apps & flows', 'Data & access', 'Governance', 'Costs & usage',
+      'Agents', 'Environments & releases', 'Apps & flows', 'Dataverse & security',
+      'Governance & audit', 'Costs, capacity & usage',
     ])
     expect(Object.keys(ROUTES).every(route =>
       route.startsWith('/power-platform') || ['/', '/profile', '/signout', '/force-signout', '/multi-tenant/admin'].includes(route),

@@ -4,7 +4,7 @@ import { CardSkeleton } from '@/app/components/Skeleton'
 import HumanReviewQueueClient from './HumanReviewQueueClient'
 
 export const metadata = {
-  title: 'Human Review Queue | Portal 360°',
+  title: 'Human Review Requests | Portal 360°',
   description: 'Central review queue for Copilot Studio connector-risk approvals and human-in-the-loop workflow responses.',
 }
 

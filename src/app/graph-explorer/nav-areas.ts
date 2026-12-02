@@ -14,7 +14,8 @@ export type NavChild = {
   external?: boolean
   children?: NavChild[]
   workspace?: string
-  // Catalog group name before it collapsed into a workspace; resolves old home bookmarks.
+  // Name this entry had before it was renamed or collapsed into a workspace. It seeds the saved-preference id,
+  // so favorites and hidden pages survive a rename.
   formerName?: string
 }
 
@@ -125,7 +126,7 @@ export const NAV_CATALOG_AREAS: NavArea[] = [
           { name: 'Advanced Connector Policies', href: '/power-platform/governance/advanced-connector-policies', description: 'Connector allowlists, allowed actions, and where each ACP is enforced', icon: LinkIcon },
           { name: 'Environment Governance Policies', href: '/power-platform/governance/environment-policies', description: 'Every ACP and DLP policy applied to each environment, in one matrix', icon: ShieldExclamationIcon },
           { name: 'Flow Operations Catalog', href: '/power-platform/flow-operations', description: 'Browse connector operations available in your environment', icon: BoltIcon },
-          { name: 'Human Review Queue', href: '/power-platform/governance/human-review', description: 'Review Copilot Studio connector-risk requests before workflows resume', icon: ClipboardDocumentListIcon },
+          { name: 'Human Review Requests', formerName: 'Human Review Queue', href: '/power-platform/governance/human-review', description: 'Review Copilot Studio connector-risk requests before workflows resume', icon: ClipboardDocumentListIcon },
           { name: 'Cross Tenant Reports', href: '/power-platform/governance/cross-tenant-reports', description: 'Cross-tenant connection reports', icon: ArrowsRightLeftIcon },
           { name: 'Role Assignments', href: '/power-platform/role-assignments', description: 'Power Platform role-based access control', icon: UserGroupIcon },
           { name: 'Admin Activity', href: '/power-platform/governance/admin-activity', description: 'Who changed what in the portal, what changed before an incident, and change freeze windows', icon: ClipboardDocumentListIcon },
@@ -166,10 +167,13 @@ export const NAV_CATALOG_AREAS: NavArea[] = [
 const catalogPages = NAV_CATALOG_AREAS.flatMap(area =>
   (area.subpages ?? []).flatMap(section => section.children ?? [section]))
 
-function page(href: string, name?: string): NavChild {
+function page(href: string, name?: string, description?: string): NavChild {
   const original = catalogPages.find(item => item.href === href)
   if (!original) throw new Error(`Missing navigation page: ${href}`)
-  return { ...original, name: name ?? original.name, formerName: original.name, children: undefined }
+  return {
+    ...original, name: name ?? original.name, description: description ?? original.description,
+    formerName: original.name, children: undefined,
+  }
 }
 
 function workspace(id: string, name: string, description: string): NavChild {
@@ -178,66 +182,68 @@ function workspace(id: string, name: string, description: string): NavChild {
   return { name, href: entry.href, workspace: id, description }
 }
 
+// Group ids, workspace ids, and `formerName` seeds stay fixed: saved favorites, hidden pages, and collapsed
+// groups are keyed by them. Labels and descriptions are shown on the home page, so each link says what is inside.
 export const NAV_TASKS: NavSubPage[] = [
   {
     id: 'agents', name: 'Agents', icon: RobotIcon,
-    description: 'Find agents, review conversations, and build safely.',
+    description: 'See every Copilot Studio agent, build new ones, and debug conversations.',
     children: [
-      workspace('copilot-studio-analytics', 'Agents & analytics', 'Agent inventory, dashboards, connectors, tool calls, and user prompts'),
+      workspace('copilot-studio-analytics', 'All agents', 'Agent inventory, dashboard, connector and tool-call reports, and user prompts'),
       page('/power-platform/copilot-studio/agent-request', 'Create a modern agent'),
-      workspace('copilot-studio-build', 'Build & review', 'Create a classic agent draft, review an export, or debug a conversation'),
-      workspace('copilot-studio-governance', 'Safety & credits', 'Agent credit limits, threat protection, and AI governance'),
+      workspace('copilot-studio-build', 'Build, review & debug', 'Create a classic agent draft, review an export, or debug a conversation'),
+      workspace('copilot-studio-governance', 'Agent safety & credits', 'Agent credit limits, threat protection, and AI governance'),
     ],
   },
   {
-    id: 'environments', name: 'Environments', icon: ServerIcon,
-    description: 'Manage environments and prepare solutions for release.',
+    id: 'environments', name: 'Environments & releases', icon: ServerIcon,
+    description: 'Find environments, request new ones, and check solutions before you deploy.',
     children: [
       page('/power-platform/environments'),
       { name: 'Request an environment', href: '/power-platform/environments/request', description: 'Submit a new environment request' },
-      page('/power-platform/readiness', 'Deployment readiness'),
+      page('/power-platform/readiness', 'Check deployment readiness', 'Check prerequisites, connection impact, Checker results, and pipelines before you deploy'),
       { name: 'Analyze a solution', href: '/power-platform/solutions/analyze', description: 'Inspect a solution before deployment' },
       page('/power-platform/release-planner'),
     ],
   },
   {
     id: 'apps-flows', name: 'Apps & flows', icon: BoltIcon,
-    description: 'Browse inventory, build apps, and investigate automation.',
+    description: 'Inventory of apps and flows, run logs, and the managed app builder.',
     children: [
-      workspace('inventory-reports', 'All inventory', 'Reports for apps, code apps, desktop flows, and agent flows'),
-      page('/power-platform/apps', 'Apps'),
+      workspace('inventory-reports', 'Inventory reports', 'Reports for apps, code apps, desktop flows, and agent flows'),
+      page('/power-platform/apps'),
       page('/power-platform/flows', 'Cloud flows'),
-      page('/power-platform/managed-apps', 'Build a managed app'),
+      page('/power-platform/managed-apps', 'Managed app builder'),
       workspace('power-run-logs', 'Run logs', 'Desktop flow run logs and Dataverse elastic table logs'),
     ],
   },
   {
-    id: 'data-access', name: 'Data & access', icon: CircleStackIcon,
-    description: 'Administer Dataverse data and control who can use it.',
+    id: 'data-access', name: 'Dataverse & security', icon: CircleStackIcon,
+    description: 'Dataverse admin, security roles, and who can access data.',
     children: [
-      workspace('dataverse-administration', 'Data & analytics', 'Dataverse administration, analytics, choice sets, and relationship diagrams'),
-      workspace('dataverse-access', 'Users & security roles', 'Dataverse security roles, user access, and access teams'),
-      { name: 'Service principal access', href: '/power-platform/grant-spn-bulk', description: 'Grant application identities Dataverse System Administrator access' },
+      workspace('dataverse-administration', 'Dataverse admin & analytics', 'Dataverse administration, analytics, choice sets, and relationship diagrams'),
+      workspace('dataverse-access', 'Security roles & user access', 'Dataverse security roles, user access, and access teams'),
+      { name: 'Grant service principal access', formerName: 'Service principal access', href: '/power-platform/grant-spn-bulk', description: 'Grant application identities Dataverse System Administrator access' },
     ],
   },
   {
-    id: 'governance', name: 'Governance', icon: ShieldCheckIcon,
-    description: 'Set policies, review requests, and manage tenant controls.',
+    id: 'governance', name: 'Governance & audit', icon: ShieldCheckIcon,
+    description: 'Data policies, connector controls, tenant settings, and who changed what.',
     children: [
-      workspace('power-data-policies', 'Data policies', 'Data loss prevention policies, impact analysis, and environment policies'),
-      workspace('power-connector-governance', 'Connectors & approvals', 'Connector catalog, advanced policies, flow operations, and human review'),
+      workspace('power-data-policies', 'Data policies (DLP)', 'Data loss prevention policies, impact analysis, and environment policies'),
+      workspace('power-connector-governance', 'Connectors & human review', 'Connector catalog, advanced policies, flow operations, and human review requests'),
       workspace('power-tenant-administration', 'Tenant settings & roles', 'Tenant settings, role assignments, cross-tenant reports, admin activity, and alerts'),
-      page('/power-platform/purview', 'Microsoft Purview'),
+      page('/power-platform/purview', 'Microsoft Purview', 'Data Map, scans, glossary, lineage, and Unified Catalog, read with your own roles'),
     ],
   },
   {
-    id: 'costs-usage', name: 'Costs & usage', icon: CurrencyDollarIcon,
-    description: 'Track spending, available capacity, and adoption.',
+    id: 'costs-usage', name: 'Costs, capacity & usage', icon: CurrencyDollarIcon,
+    description: 'Billing, capacity, adoption trends, and environment telemetry.',
     children: [
-      workspace('power-billing', 'Billing & spend', 'Billing plans and pay-as-you-go spending controls'),
+      workspace('power-billing', 'Billing & pay-as-you-go', 'Billing plans and pay-as-you-go spending controls'),
       workspace('power-capacity', 'Capacity & storage', 'Tenant capacity, Dataverse storage, and license entitlements'),
-      workspace('power-usage', 'Usage & insights', 'Usage trends, app launches, recommendations, drift, and known issues'),
-      page('/power-platform/environment-telemetry', 'Environment telemetry'),
+      workspace('power-usage', 'Usage & insights', 'Usage trends, app launches, recommendations, tenant drift, and known issues'),
+      page('/power-platform/environment-telemetry', 'Environment telemetry', "Errors and metrics from each environment's Application Insights resource"),
     ],
   },
 ]

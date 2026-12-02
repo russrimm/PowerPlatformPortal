@@ -243,6 +243,15 @@ export function buildAttentionItems(report: PostureReport, now: Date = new Date(
     })
   }
 
+  // A readable but empty store means nobody has opened the drift report yet. An unreadable store
+  // (cause `storage_unavailable`) says nothing about snapshots, so it raises no guidance here.
+  if (drift.status === 'unavailable' && drift.cause === 'no_data') {
+    items.push({
+      id: 'drift-baseline', level: 'info', href: '/power-platform/tenant-drift', linkLabel: 'Open drift report',
+      message: 'No drift snapshot has been captured yet, so changes are not being compared.',
+    })
+  }
+
   if (drift.status === 'ok') {
     if (!drift.hasBaseline) {
       items.push({
@@ -264,7 +273,31 @@ export function buildAttentionItems(report: PostureReport, now: Date = new Date(
   return items.sort((a, b) => rank[a.level] - rank[b.level])
 }
 
-export function hasUnavailableSignals(report: PostureReport): boolean {
+function postureTiles(report: PostureReport): PostureTileBase[] {
   return [report.environments, report.capacity, report.drift, report.review, report.activity]
-    .some(tile => tile.status !== 'ok')
+}
+
+export interface PostureCheckCounts {
+  total: number
+  /** Checks that returned data. Only these can say "no issues". */
+  ran: number
+  couldNotRun: number
+}
+
+export function countPostureChecks(report: PostureReport): PostureCheckCounts {
+  const tiles = postureTiles(report)
+  const ran = tiles.filter(tile => tile.status === 'ok').length
+  return { total: tiles.length, ran, couldNotRun: tiles.length - ran }
+}
+
+/**
+ * What to say when nothing needs attention. A plain all-clear is only honest when
+ * every check ran; otherwise it names how many could not, so a gap is never read
+ * as a healthy result.
+ */
+export function describeNoAttention(report: PostureReport): string {
+  const { total, ran, couldNotRun } = countPostureChecks(report)
+  if (couldNotRun === 0) return `Nothing needs attention. All ${total} checks ran.`
+  if (ran === 0) return `None of the ${total} checks could run, so the portal cannot tell whether anything needs attention.`
+  return `No issues found in ${ran} of ${total} checks; ${couldNotRun} could not run.`
 }

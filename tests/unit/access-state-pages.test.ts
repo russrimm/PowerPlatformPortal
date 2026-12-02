@@ -33,7 +33,7 @@ describe('home overview access gate', () => {
   it('does not show the gate to an account that holds the area', () => {
     session.navScopes = ['powerPlatform']
     const html = renderToStaticMarkup(createElement(Overview))
-    expect(html).toContain('What do you need to manage?')
+    expect(html).toContain('Power Platform admin home')
     expect(html).not.toContain('data-access-cause')
   })
 })

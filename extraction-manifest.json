@@ -84,7 +84,8 @@
     "src/app/api/power-platform/licensing/payg-guardrails/route.ts": "dab05f8239addb5229c8d6f5feda761874e2fd909613d8bd33a67199886302d8",
     "src/app/api/power-platform/tenant-drift/baseline/route.ts": "c883b5e5504f6761dea47e268bf32fbe6d1b803ff8154e62833dae93a5a85a22",
     "src/app/api/power-platform/tenant-drift/route.ts": "c2f68ebf7c8f8b2c0183454d6d65f00f08058f75d5be9d7cbfedca80dd5a96fa",
-    "src/app/power-platform/governance/human-review/HumanReviewQueueClient.tsx": "75c4cd30b6166d2f53eb06c02eaf3f6aea74661fdd681a8cba0222ecc4000245",
+    "src/app/power-platform/governance/human-review/HumanReviewQueueClient.tsx": "31f03b36bd6482a0de474b25d79cbe76ad0aadd26be8a7767cfd7cde14d058a2",
+    "src/app/power-platform/governance/human-review/page.tsx": "82fd48371061a04f64706d2876d351745fe5978aa1102340572434872b97af1d",
     "src/app/power-platform/inventory-reports/components/InventoryPresetReport.tsx": "2411e44aeee3608dcd0a4a3287e5566fe32e9a935ea0ca6963dd6b2d04ff751e",
     "src/app/power-platform/tenant-drift/TenantDriftClient.tsx": "1dc848d960185a7e5b9287eb1f40b44d603751be5088bdd3376c62cde48e1118",
     "src/app/power-platform/managed-apps/WorkerSetupGuide.tsx": "7a92190a8b75dc7bd1727ed9c29463d7f01bcb41b09d678507f7d3a2a19e55d8",
@@ -1036,7 +1037,7 @@
     "src/app/power-platform/user-access/page.tsx": "8d982eb709f3b4ba65d3baf5313675177ff632647db7865d2c2aaf95eb044100"
   },
   "themeHashes": {
-    "src/app/globals.css": "1e6c0eb8ef5636f417cb2612de2ce8985a7261212f0431e60d7ca0ea436f4ca1",
+    "src/app/globals.css": "82ada48e21465762934e5a1cf8de9e7bd105a9fb864c252a4d9877aafda9b036",
     "src/app/components/ThemeProvider.tsx": "95a689b9864e1bfb367c2db5990267737518e02a59886c9ccf12f7c635b7ced4",
     "src/app/components/ThemeSelector.tsx": "ac101feddc7714cfa8e8c6bce14389b3a60dc0a567f94842bb99267874606fe2"
   }

@@ -283,9 +283,9 @@ export default function LeftNav({ inDrawer = false, onCloseNavigation, initialTe
                   </ul>
                 : <p className="portal-nav-muted px-2 text-xs">Use the star beside any page to keep it here.</p>}
             </section>
-            <section aria-label="Browse workspaces">
+            <section aria-label="Browse areas">
               <div className="mb-1 flex items-center justify-between gap-2">
-                <h2 className="portal-sidenav-section-title">Workspaces</h2>
+                <h2 className="portal-sidenav-section-title">Areas</h2>
                 <button type="button" onClick={() => collapseAllGroups(navGroups.map(entry => entry.id))}
                   disabled={collapsedGroups.length >= visibleGroups.length && expandedItems.length === 0}
                   className="portal-sidenav-link min-h-0 px-2 py-0.5 text-xs disabled:opacity-50">

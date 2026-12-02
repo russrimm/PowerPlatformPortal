@@ -266,7 +266,7 @@ export const ROUTES: Record<string, RouteConfig> = {
     navigable: true,
   },
 '/power-platform/governance/human-review': {
-    title: 'Human Review Queue',
+    title: 'Human Review Requests',
     navigable: true,
     parent: '/power-platform/governance',
   },

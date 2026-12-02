@@ -2228,6 +2228,11 @@ select.portal-input,
   text-transform: uppercase;
 }
 
+/* The dark accent (#0284c7) is about 4.1:1 on a dark tile, under 4.5:1 for 12px text. */
+.dark .portal-standard-eyebrow {
+  color: #38bdf8;
+}
+
 .portal-standard-muted {
   color: var(--portal-standard-muted);
 }

@@ -33,7 +33,8 @@ vi.mock('@/lib/changeFreeze', () => ({ listChangeFreezeWindows: mocks.windows })
 import { GET } from '@/app/api/power-platform/posture/route'
 import { DelegatedAuthRequiredError } from '@/lib/auth/errors'
 import {
-  buildAttentionItems, summarizeCapacity, summarizeEnvironments, type PostureReport,
+  buildAttentionItems, countPostureChecks, describeNoAttention, summarizeCapacity, summarizeEnvironments,
+  type PostureReport,
 } from '@/lib/power-platform/posture'
 import type { DriftSnapshot } from '@/lib/power-platform/drift/types'
 import { StoreUnavailableError } from '@/lib/storageHealth/unavailable'
@@ -113,6 +114,38 @@ describe('attention items', () => {
     expect(buildAttentionItems(okReport({
       drift: { status: 'ok', hasBaseline: true, capturedAt: '2026-11-15T12:00:00.000Z', findings: 0, high: 0, medium: 0 },
     }), now).map(item => item.id)).toEqual(['drift-stale'])
+  })
+
+  it('guides a new tenant with no drift snapshot, but not when the store could not be read', () => {
+    const empty = { hasBaseline: false, capturedAt: null, findings: 0, high: 0, medium: 0 }
+    const items = buildAttentionItems(okReport({
+      drift: { status: 'unavailable', cause: 'no_data', note: 'No drift snapshot has been captured yet.', ...empty },
+    }), now)
+    expect(items).toEqual([expect.objectContaining({
+      id: 'drift-baseline', level: 'info', href: '/power-platform/tenant-drift', linkLabel: 'Open drift report',
+    })])
+    expect(items[0].message).toContain('No drift snapshot has been captured yet')
+    expect(buildAttentionItems(okReport({
+      drift: { status: 'unavailable', cause: 'storage_unavailable', note: 'Portal storage is unavailable.', ...empty },
+    }), now)).toEqual([])
+  })
+})
+
+describe('check counts and the no-attention message', () => {
+  const blocked = { status: 'unavailable' as const, note: 'x' }
+
+  it('counts only checks that returned data as having run', () => {
+    expect(countPostureChecks(okReport())).toEqual({ total: 5, ran: 5, couldNotRun: 0 })
+    expect(countPostureChecks(okReport({
+      review: { ...blocked, pending: 0 },
+      capacity: { status: 'unauthorized', note: 'x', buckets: [], highestPercent: null, highestLabel: null },
+    }))).toEqual({ total: 5, ran: 3, couldNotRun: 2 })
+  })
+
+  it('reassures only when every check ran', () => {
+    expect(describeNoAttention(okReport())).toBe('Nothing needs attention. All 5 checks ran.')
+    expect(describeNoAttention(okReport({ review: { ...blocked, pending: 0 } })))
+      .toBe('No issues found in 4 of 5 checks; 1 could not run.')
   })
 })
 

@@ -27,9 +27,9 @@ const EnvironmentPageSchema = z.object({
 
 export const QUICK_ACTIONS = [
   { id: 'pp-environments', label: 'Environments', description: 'Manage environment lifecycle and access', href: '/power-platform/environments' },
-  { id: 'pp-agents', label: 'Copilot Studio', description: 'Inspect agents, telemetry, and governance', href: '/power-platform/copilot-studio' },
-  { id: 'pp-readiness', label: 'Deployment readiness', description: 'Analyze solutions and deployment prerequisites', href: '/power-platform/readiness' },
-  { id: 'pp-human-review', label: 'Human review', description: 'Review connector-risk approval requests', href: '/power-platform/governance/human-review' },
+  { id: 'pp-agents', label: 'All agents', description: 'Inspect Copilot Studio agents, telemetry, and governance', href: '/power-platform/copilot-studio' },
+  { id: 'pp-readiness', label: 'Check deployment readiness', description: 'Analyze solutions and deployment prerequisites', href: '/power-platform/readiness' },
+  { id: 'pp-human-review', label: 'Human review requests', description: 'Review connector-risk approval requests', href: '/power-platform/governance/human-review' },
 ]
 
 export async function GET(request: NextRequest) {
