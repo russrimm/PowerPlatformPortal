@@ -60,7 +60,11 @@ Copy-Item .env.example .env.local   # then fill in your Entra app registration s
 pnpm dev                            # http://localhost:3100
 ```
 
-You need Node 24 (see `.nvmrc`), pnpm 10, and a dedicated Entra web app registration. The lockfile resolves packages through an Azure Artifacts feed, so installation needs access to that feed. Full setup, permissions, and optional services (Redis, Cosmos DB, the assistant) are in the [reference](docs/REFERENCE.md#local-setup).
+You need Node 24 (see `.nvmrc`), pnpm 10, and a dedicated Entra web app registration. Installation needs no private package feed or credentials: the lockfile records package versions and integrity hashes, and pnpm downloads from the public npm registry (`https://registry.npmjs.org/`) unless your own npm configuration says otherwise. Full setup, permissions, and optional services (Redis, Cosmos DB, the assistant) are in the [reference](docs/REFERENCE.md#local-setup).
+
+## Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`. On a clean Ubuntu runner, with Node from `.nvmrc` and pnpm from `package.json`, it runs `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`, in that order. It uses no secrets or environment values, and lint fails on errors only, not on the existing warnings. Run the same commands locally before opening a pull request.
 
 ## Learn more
 

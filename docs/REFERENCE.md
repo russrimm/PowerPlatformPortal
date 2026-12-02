@@ -48,13 +48,22 @@ Node 23 and 25 are not supported. Local readiness checks used Node 26.13.0.
 Install Node and pnpm before running these commands; Corepack is not bundled
 with every supported Node release.
 
-**Dependency-feed prerequisite:** the checked-in lockfile currently resolves
-tarballs through `ms-feed-25.pkgs.visualstudio.com`. A fresh frozen install
-requires network access and any organization-approved authentication for that
-feed. No feed credentials are included. Ask the feed owner for approved setup
-if installation returns 401/403; do not put credentials in the lockfile or
-disable TLS. Existing dependencies were exercised locally, but a fresh install
-was **not** executed or independently verified.
+**Dependency source:** `pnpm-lock.yaml` records package names, versions and
+integrity hashes only. It contains no registry host or tarball URL, so pnpm
+downloads from the registry configured for your machine, which is the public
+npm registry (`https://registry.npmjs.org/`) unless your own `.npmrc` says
+otherwise, and verifies every tarball against the recorded hash. No private
+feed or credentials are needed, and the repository has no `.npmrc`. If your
+network requires a private mirror or proxy, set `registry` in your user-level
+`.npmrc`; the lockfile works with any registry that serves identical package
+contents. Do not put credentials or tarball URLs in the lockfile, and do not
+disable TLS. A test (`tests/unit/ci-workflow.test.ts`) fails if tarball URLs or
+hosts are added back to the lockfile.
+
+pnpm 10 skips dependency build scripts by default and prints an "Ignored build
+scripts" notice after install (for `core-js`, `esbuild`, `protobufjs` and
+`unrs-resolver`). That is expected; typecheck, lint, tests and the production
+build all pass without approving them.
 
 ```powershell
 Set-Location D:\repos\PowerPlatformPortal
@@ -233,6 +242,28 @@ Remove-Item Env:\PORTAL360_ISOLATED_BUILD
 
 The default build/start directory remains `.next`.
 
+### Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`.
+It has read-only repository permissions, uses no secrets, and cancels
+superseded runs of the same pull request. On a clean `ubuntu-latest` runner,
+with Node from `.nvmrc` and pnpm from the `packageManager` field, it runs these
+commands in order and stops at the first failure:
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm lint      # fails on errors only; the existing warnings do not fail it
+pnpm test
+pnpm build     # the normal .next build, no PORTAL360_ISOLATED_BUILD
+```
+
+The production build needs no environment values: Entra, Redis and Cosmos
+settings are read when the server starts, not when it builds, so CI supplies
+none. The isolated `.next-production-check` output is only for building beside a
+running development server and is not used in CI. `.github/workflows/pages.yml`
+is separate and unchanged; it publishes only the public landing page.
+
 Production build/start require a valid `AUTH_URL` and `AUTH_SECRET`; production
 startup fails closed if they are missing. Configure credentials separately for
 live sign-in. `pnpm start` listens on port 3100. For another production port,
@@ -386,12 +417,17 @@ Remaining gates, in priority order:
    `ENOTFOUND` fallback warnings, not a healthy durable backend. Do not treat
    startup presence checks as health checks or deploy multiple file-store
    writers.
-3. **Medium, fresh installation:** obtain approved feed access, then run
-   `pnpm install --frozen-lockfile` and the documented commands in a new private
-   directory. No dependency installation was performed during this run.
-   A secret-free source-copy build using an existing dependency junction failed
-   because the cross-drive junction could not be resolved by the bundlers;
-   the in-folder isolated production build passed.
+
+**Fresh installation is no longer a gate.** The CI workflow runs
+`pnpm install --frozen-lockfile`, typecheck, lint (zero errors), the full test
+suite and the production build from a fresh checkout on Ubuntu, with no
+credentials, installing from the public npm registry. A fresh Windows clone
+passed the same commands with no `node_modules`, `.env.local` or `.npmrc`
+(installed through an organization package mirror because the author's network
+blocked `registry.npmjs.org`). Not verified: macOS, or a network that blocks the
+public registry without a mirror. An earlier secret-free source-copy build using
+an existing dependency junction failed because the cross-drive junction could
+not be resolved by the bundlers; the in-folder isolated production build passed.
 
 No cloud permissions, tenant resources, consent grants, or deployments were
 changed. This folder remains independent of the original source repository.
