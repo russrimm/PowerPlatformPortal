@@ -155,7 +155,7 @@ export const ROUTES: Record<string, RouteConfig> = {
     parent: '/power-platform/copilot-studio',
   },
 '/power-platform/copilot-studio/agent-request': {
-    title: 'Request a Modern Agent',
+    title: 'Create a Modern Agent',
     navigable: true,
     parent: '/power-platform/copilot-studio',
   },

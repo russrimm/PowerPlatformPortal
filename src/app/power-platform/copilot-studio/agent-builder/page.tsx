@@ -13,8 +13,8 @@ export default function AgentBuilderPage() {
     <div className="min-h-screen portal-surface">
       <div className="max-w-5xl mx-auto p-4 sm:p-6">
         <div className="portal-card mb-5 rounded-xl border p-4 text-sm">
-          This builder creates classic agent drafts. For the GitHub Copilot harness, use the{' '}
-          <Link className="underline" href="/power-platform/copilot-studio/agent-request">modern agent request form</Link>.
+          This builder creates classic agent drafts. For the GitHub Copilot harness, use{' '}
+          <Link className="underline" href="/power-platform/copilot-studio/agent-request">Create a modern agent</Link>.
         </div>
         <Suspense>
           <AgentBuilderWizard />

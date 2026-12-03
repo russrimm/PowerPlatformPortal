@@ -21,6 +21,7 @@ steps only a person can do.
 [Copilot credit reports](#copilot-credit-reports) ·
 [Settings, approvals, callbacks and alerts](#settings-approvals-callbacks-and-alerts) ·
 [Governance and provider writes](#governance-and-provider-writes) ·
+[Create a modern agent automatically](#create-a-modern-agent-automatically) ·
 [Assistant inference](#assistant-inference) ·
 [Managed Apps](#managed-apps) ·
 [Storage restart durability (Redis and Cosmos DB)](#storage-restart-durability-redis-and-cosmos-db) ·
@@ -554,6 +555,89 @@ provider's refusal, not success.
 | 5 Governance policy and group | Created and removed | | | | |
 | 6 Billing policy | Changed and restored, or skipped | | | | |
 | 7 Viewer refused | Every action refused | | | | |
+
+## Create a modern agent automatically
+
+> **WRITE STEP. NOT YET EXECUTED. Run it only in an approved, disposable
+> environment, never in production.** It creates a real solution and agent in the
+> environment. The automation that wrote this checklist has no tenant credentials
+> and did not run it. Every test and screenshot for this feature used synthetic
+> responses, so whether a real environment accepts the generated package is
+> **unverified** until a person completes this section.
+
+**Risk:** write (async job). **Setup verification:** none (manual only). The create
+is one import; do not repeat it.
+
+**Prerequisites**
+
+- A disposable Dataverse environment with Copilot Studio available (open it in
+  Copilot Studio once), and a signed-in account with `portal.write` (Portal Operator
+  or Admin) in your home tenant.
+- Dataverse delegated consent granted ([Dataverse consent and environment access](power-platform-api-permissions.md#dataverse-consent-and-environment-access)).
+- In that environment, the **System Customizer** or **System Administrator** role
+  for the signed-in account, and an existing publisher (the default one is enough).
+- Audit storage working (see [Storage restart durability](#storage-restart-durability-redis-and-cosmos-db)).
+  Creation refuses to run without it.
+
+**Steps**
+
+1. Open **Copilot Studio** > **Create a modern agent**. Choose the disposable
+   environment, enter a throwaway name (for example `Acceptance test agent`) and one
+   sentence, then press **Review**. Confirm that the review lists the defaults it
+   derived and that nothing has been created.
+2. Press **Check the environment**. Expect every row to pass, or a warning for a
+   security role the portal cannot confirm. Note the schema name and publisher prefix
+   shown.
+3. If a row is blocked, change the name or the schema name under **Advanced
+   options** and check again. Do not try to override a block.
+4. Check the confirmation box and press **Create agent**. Expect a progress message
+   within seconds. Refresh the page while it runs and confirm it resumes watching the
+   same job instead of starting a new one.
+5. Wait for **The agent was created.** Press **Open in Copilot Studio** and confirm
+   the agent opens in the disposable environment, is not published, and shows the
+   modern (GitHub Copilot) harness, the chosen model, the instructions, and Microsoft
+   sign-in with reader-only access. Record anything that differs; a package that
+   imports but opens wrongly is a finding.
+6. In **Solutions** in the environment, confirm one new unmanaged solution named
+   after the schema name exists, version 1.0.0.0, and no other solution or agent
+   changed.
+7. Open `/power-platform/governance/admin-activity` and expect audit records for the
+   request, the acceptance, and the finish. Expect no agent name, instructions, or
+   owner in them.
+8. Try the failure paths you can reach safely: use a Portal Viewer (expect refusal),
+   select a secondary tenant (expect an explanation, not a create), run the create a
+   second time for the same name (expect a blocked check, not an overwrite), and, if
+   you can, a user without the Dataverse role (expect "A Dataverse security role is
+   needed").
+9. Clean up: delete the test agent and its solution in the environment. The portal
+   has no delete.
+
+**Expected result:** the import finishes, the agent is found and opens, nothing else
+changes, the audit trail has the records, and every refusal is plain and specific.
+
+**Common failures and fixes**
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| "Admin consent is needed" | Dataverse delegated consent is missing | Have an Entra administrator review it; signing in again does not fix it |
+| "An extra sign-in step is needed" | Conditional Access or multifactor challenge | Sign in again and finish the step |
+| "A Dataverse security role is needed" | The account cannot import solutions here | Assign System Customizer or System Administrator in that environment |
+| Check blocks on the publisher | No publisher uses the chosen prefix | Use the prefix of an existing publisher |
+| Import fails | The package was rejected or the environment is not ready | Open **Solutions** > **History**, download the log, and record the cause; a new environment can take a few minutes before the first import works |
+| "Audit logging is unavailable" | The audit store is down | Restore it; nothing was created |
+| Import finished but the agent cannot be found | The package imported without the agent | Record it as a finding and check **Solutions** |
+
+**Results**
+
+| Step | Expected | Result | Date | Who | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 1 Review | Derived defaults shown, nothing created | | | | |
+| 2 Check | Pass, or role warning only | | | | |
+| 4 Create and refresh | One import, resumed after refresh | | | | |
+| 5 Agent opens | Modern harness, not published, reader-only | | | | |
+| 6 Solution | One new unmanaged solution | | | | |
+| 7 Audit | Three records, no free text | | | | |
+| 8 Refusals | Viewer, secondary tenant, collision, missing role | | | | |
 
 ## Assistant inference
 

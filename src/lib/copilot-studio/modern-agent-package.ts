@@ -39,10 +39,75 @@ function psLiteral(value: string): string {
   return `'${value.replace(/'/g, "''")}'`
 }
 
+export interface ModernAgentComponent {
+  schemaName: string
+  componentType: number
+  name: string
+  /** The component's definition exactly as Dataverse stores it in the botcomponent data column. */
+  data: string
+  /** Where the same definition lives in the downloadable workspace, with its metadata header. */
+  workspacePath: string
+  workspaceFile: string
+}
+
+/**
+ * The optional knowledge source and reusable procedure of a request. The
+ * downloadable workspace and the automatic-creation package are both built from
+ * these, so what a person reviews is what either path creates.
+ */
+export function buildModernAgentComponents(request: ModernAgentRequest): ModernAgentComponent[] {
+  const schema = request.schemaName
+  const components: ModernAgentComponent[] = []
+  // Fully qualified identities stop the modern reader from prepending the bot
+  // schema a second time. Validation reserves room for each component infix.
+  if (request.knowledgeUrl) {
+    const definition = {
+      kind: 'KnowledgeSourceConfiguration',
+      source: { kind: 'SharePointKnowledgeSource', siteUrl: request.knowledgeUrl, targetKind: 'Folder' },
+    }
+    components.push({
+      schemaName: `${schema}${MODERN_KNOWLEDGE_SUFFIX}`, componentType: 16,
+      name: request.knowledgeName, data: modernYaml(definition),
+      workspacePath: `workspace/capabilities/knowledge/${schema}${MODERN_KNOWLEDGE_SUFFIX}.mcs.yml`,
+      workspaceFile: modernYaml({
+        'mcs.metadata': {
+          componentName: request.knowledgeName,
+          description: `Reference material for ${request.displayName}`,
+        },
+        ...definition,
+      }),
+    })
+  }
+  if (request.procedure) {
+    // Front matter is serialized separately so procedure titles stay data.
+    const frontMatter = stringify({
+      name: `${schema.slice(0, 40).toLowerCase().replace(/_/g, '-')}-procedure`,
+      description: request.procedureName,
+    }).trimEnd()
+    const definition = {
+      kind: 'InlineAgentSkill',
+      content: `---\n${frontMatter}\n---\n\n${request.procedure}\n\nFollow the agent's confirmation and access rules. Stop and escalate when a required tool or input is unavailable.\n`,
+    }
+    components.push({
+      schemaName: `${schema}${MODERN_PROCEDURE_SUFFIX}`, componentType: 9,
+      name: request.procedureName, data: modernYaml(definition),
+      workspacePath: `workspace/behaviors/${schema}${MODERN_PROCEDURE_SUFFIX}.mcs.yml`,
+      workspaceFile: modernYaml({
+        'mcs.metadata': {
+          componentName: request.procedureName,
+          description: `Reusable procedure for ${request.displayName}`,
+        },
+        ...definition,
+      }),
+    })
+  }
+  return components
+}
+
 export function buildModernAgentPackage(input: unknown): ModernAgentPackage {
   const request = ModernAgentRequestSchema.parse(input)
   const schema = request.schemaName
-  const components: Array<{ schemaName: string; componentType: number; name: string; data: string }> = []
+  const components = buildModernAgentComponents(request)
   const files: Record<string, string> = {
     'workspace/settings.mcs.yml': modernYaml({
       displayName: request.displayName,
@@ -74,50 +139,11 @@ export function buildModernAgentPackage(input: unknown): ModernAgentPackage {
       pendingSetup: ['Tool and connection binding', 'Model and channel availability', 'Sharing and owner assignment', 'Evaluation and publication'],
     }, null, 2) + '\n',
   }
-  // Fully qualified identities stop the modern reader from prepending the bot
-  // schema a second time. Validation reserves room for each component infix.
-  if (request.knowledgeUrl) {
-    const definition = {
-      kind: 'KnowledgeSourceConfiguration',
-      source: { kind: 'SharePointKnowledgeSource', siteUrl: request.knowledgeUrl, targetKind: 'Folder' },
-    }
-    files[`workspace/capabilities/knowledge/${schema}${MODERN_KNOWLEDGE_SUFFIX}.mcs.yml`] = modernYaml({
-      'mcs.metadata': {
-        componentName: request.knowledgeName,
-        description: `Reference material for ${request.displayName}`,
-      },
-      ...definition,
-    })
-    components.push({
-      schemaName: `${schema}${MODERN_KNOWLEDGE_SUFFIX}`, componentType: 16,
-      name: request.knowledgeName, data: modernYaml(definition),
-    })
-  }
-  if (request.procedure) {
-    // Front matter is serialized separately so procedure titles stay data.
-    const frontMatter = stringify({
-      name: `${schema.slice(0, 40).toLowerCase().replace(/_/g, '-')}-procedure`,
-      description: request.procedureName,
-    }).trimEnd()
-    const definition = {
-      kind: 'InlineAgentSkill',
-      content: `---\n${frontMatter}\n---\n\n${request.procedure}\n\nFollow the agent's confirmation and access rules. Stop and escalate when a required tool or input is unavailable.\n`,
-    }
-    files[`workspace/behaviors/${schema}${MODERN_PROCEDURE_SUFFIX}.mcs.yml`] = modernYaml({
-      'mcs.metadata': {
-        componentName: request.procedureName,
-        description: `Reusable procedure for ${request.displayName}`,
-      },
-      ...definition,
-    })
-    components.push({
-      schemaName: `${schema}${MODERN_PROCEDURE_SUFFIX}`, componentType: 9,
-      name: request.procedureName, data: modernYaml(definition),
-    })
-  }
+  for (const component of components) files[component.workspacePath] = component.workspaceFile
   files['expected-package.json'] = JSON.stringify({
     schemaName: schema, displayName: request.displayName, language: Number(request.language),
-    model: request.model, instructions: buildModernAgentInstructions(request), components,
+    model: request.model, instructions: buildModernAgentInstructions(request),
+    components: components.map(({ schemaName, componentType, name, data }) => ({ schemaName, componentType, name, data })),
   }, null, 2) + '\n'
   const steps = [
     '# Run from the extracted package folder in PowerShell.',

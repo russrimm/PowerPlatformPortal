@@ -176,6 +176,45 @@ an error with a **Try again** button, never as "no transcripts".
   [Control transcript access and retention](https://learn.microsoft.com/microsoft-copilot-studio/admin-transcript-controls).
 - An environment where the table does not exist (HTTP 404) is not reported.
 
+#### Creating a modern agent automatically
+
+**Create a modern agent** can create the agent for you instead of handing you a
+workspace to import. It changes the environment, so it needs more than reading:
+
+- **Portal permission:** `portal.write` (Portal Operator or Admin) in the tenant you
+  signed in to. A selected secondary tenant is refused with an explanation. The
+  portal never falls back to the home tenant for it.
+- **Entra consent:** no new grant. It uses the same Dataverse delegated
+  `user_impersonation` grant described above. Without it the page shows "Admin
+  consent is needed". A Conditional Access or multifactor challenge shows "An extra
+  sign-in step is needed"; sign in again and finish it.
+- **Dataverse security role:** the signed-in person imports a solution, so they need
+  the create privilege on every component it brings in. Microsoft documents
+  **System Customizer** (most components) and **System Administrator** (all) for
+  this; see [Import solutions](https://learn.microsoft.com/power-apps/maker/data-platform/import-update-export-solutions).
+  A custom role with solution import privileges also works. Environment Maker has
+  user-level create on the agent tables, but Microsoft documents the two roles above
+  for solution import, so the environment check reports "Security role not
+  confirmed" for any other role. Dataverse makes the final decision; a refusal shows
+  "A Dataverse security role is needed".
+- **Publisher:** the agent is created under an existing publisher in the
+  environment (its default publisher unless you choose another prefix). The portal
+  never creates a publisher.
+- **What it creates:** one new unmanaged solution named after the agent's schema
+  name, version 1.0.0.0, containing the agent and its optional knowledge source and
+  procedure. It does not publish the agent, activate flows, or change any existing
+  solution or component. A name collision blocks creation instead of updating the
+  existing item.
+- **Optional AI draft:** "Draft the details for me" uses the same delegated Azure
+  AI token and `AZURE_ENDPOINT` / `AZURE_AI_DEPLOYMENT` as the other AI features and
+  sends only the agent name and purpose. With no valid endpoint configured nothing
+  is sent and the page says AI is not configured.
+
+If an import fails, the portal shows a fixed, plain message. For the cause, open
+**Solutions** > **History** in the environment and download the import log.
+`0x80040220` there is the missing-privilege case; see
+[Your Dataverse security role does not include it](#your-dataverse-security-role-does-not-include-it).
+
 ### Environment telemetry
 
 The Environment telemetry page reads Application Insights with your own token,
@@ -579,6 +618,8 @@ not trigger automatic sign-out/retry loops for a still-valid portal session.
 - [Power Platform API authentication](https://learn.microsoft.com/power-platform/admin/programmability-authentication-v2) (use this portal's Web callback above, not the SDK guide's native-client redirect)
 - [Power Platform delegated permission reference](https://learn.microsoft.com/power-platform/admin/programmability-permission-reference)
 - [Use OAuth authentication with Microsoft Dataverse](https://learn.microsoft.com/power-apps/developer/data-platform/authenticate-oauth)
+- [Solution staging, with asynchronous import and export](https://learn.microsoft.com/power-platform/alm/solution-async) and the [ImportSolutionAsync action](https://learn.microsoft.com/power-apps/developer/data-platform/webapi/reference/importsolutionasync)
+- [Service protection API limits](https://learn.microsoft.com/power-apps/developer/data-platform/api-limits#retry-operations)
 - [Create an oAuth2PermissionGrant](https://learn.microsoft.com/graph/api/oauth2permissiongrant-post)
 - [Power Platform REST reference](https://learn.microsoft.com/rest/api/power-platform/)
 - [Microsoft Purview REST reference](https://learn.microsoft.com/rest/api/purview/) and [Purview API authentication](https://learn.microsoft.com/purview/data-gov-api-rest-data-plane)
