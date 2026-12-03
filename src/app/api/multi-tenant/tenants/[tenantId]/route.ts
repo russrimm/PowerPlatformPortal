@@ -12,7 +12,7 @@ import {
 import { toClientError } from '@/lib/api-errors'
 import { removeTenant, getTenant } from '@/lib/tenants/registry'
 import { GUID_RE } from '@/lib/validators'
-import { logSensitiveActionSuccess, logSensitiveActionFailure } from '@/lib/securityAudit'
+import { logSensitiveActionFailure, persistAuditOutcome } from '@/lib/securityAudit'
 import { getRoleFromSession } from '@/lib/rbac'
 
 const TENANT_REGISTRY_UPSTREAM = 'portal/tenants/registry'
@@ -44,21 +44,6 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
   }
   try {
     await removeTenant(tenantId)
-    // Removing a tenant drops the portal's entire management relationship with
-    // it, including every per-tenant role override scoped to it.
-    await logSensitiveActionSuccess({
-      request,
-      session,
-      operation: 'MultiTenantRegistryRemove',
-      service: 'Portal',
-      targetType: 'tenant',
-      targetId: tenantId,
-      details: {
-        upstreamApi: TENANT_REGISTRY_UPSTREAM,
-        actorRole: getRoleFromSession(session),
-      },
-    })
-    return NextResponse.json({ ok: true })
   } catch (err) {
     await logSensitiveActionFailure({
       request,
@@ -75,4 +60,21 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
     })
     return toClientError(err, { fallback: "Failed to remove tenant" })
   }
+  // Removing a tenant drops the portal's entire management relationship with
+  // it, including every per-tenant role override scoped to it. The removal is
+  // already saved; if its audit record cannot be, say so.
+  const auditRecorded = await persistAuditOutcome({
+    request,
+    session,
+    operation: 'MultiTenantRegistryRemove',
+    service: 'Portal',
+    resultStatus: 'success',
+    targetType: 'tenant',
+    targetId: tenantId,
+    details: {
+      upstreamApi: TENANT_REGISTRY_UPSTREAM,
+      actorRole: getRoleFromSession(session),
+    },
+  })
+  return NextResponse.json({ ok: true, auditRecorded })
 }
