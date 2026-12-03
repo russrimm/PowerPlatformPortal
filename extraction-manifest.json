@@ -8,7 +8,7 @@
     "src/app/api/auth/check/route.ts": "bf6f32733153a4f2fc9ee19213f030c62c92fc8bad20d4dcc8664e259a3befb7",
     "src/app/power-platform/inventory-reports/inventoryTableView.ts": "f2a8d5caab536cfe6f7ca3cb6b615f099efd989d82ef6bed13eab66b83c2dec8",
     "src/lib/appInsights.ts": "2b8c2e8ed1ff4ac1edf469fa9a9b06574ed89ecffd93c36294dbc8d148a2376f",
-    "src/app/layout.tsx": "7546ce51c34801f5dca1f2e0b2e826383312906e45a235f524435806bbad7bbc",
+    "src/app/layout.tsx": "7b81b9a24e61dbd0634bfcc9ba5687fc3cd7707dd453085a6f383ba6d18aab25",
     "src/app/api/power-platform/dataverse/query/route.ts": "724ec42f666c7c4ca96b752b02eb85bc1724f070ecaeaafdf9aec4a8e9bd0ddd",
     "src/lib/authCookies.ts": "caa6141d36e5cebaba50a87d0934b160ff70c5aa024781b1630d54c7fd5e929d",
     "src/lib/csrf-client.ts": "817ed038945d132a5a704e93597a0fd85ee003a7bdfb986cc073c401aef2d395",
@@ -65,7 +65,7 @@
     "src/app/power-platform/environments/components/ConversationModal.tsx": "b592324b93ad41d0ebcd1d19a929fa4d4a1f8784db6a51b6c94994756579df34",
     "src/app/power-platform/environments/components/TablesModal.tsx": "41bbafd7c3b9cacda14cdbef7c3f02e97cdf7e24fa850f31c4821f9b59d018c2",
     "src/app/power-platform/environments/hooks/useModalStates.ts": "31685aae3977ed9846ea587745deae391232377f5edbb1c56aab8f549231a2e5",
-    "src/app/power-platform/environments/components/AppsModal.tsx": "bfab42678f6a04c58ba0afa855e6c55c615da197ad4b8613d2d00e518ca1bcd7",
+    "src/app/power-platform/environments/components/AppsModal.tsx": "5fc29eea0c879ddeb590efae15ebf9da6ee42a06e8d299fb1564b1e6ff2e408c",
     "src/app/power-platform/environments/components/CodeAppsCspSection.tsx": "6e10f10378391f043e7160a3353be6713e1c11dd66cf4a8f8f65588c52a9bbe4",
     "src/app/power-platform/environments/components/EnvironmentDetailsCards.tsx": "5f6959eca960f0b8e1d3e13ff775df198487cb281b6ac9af94210371a771246c",
     "src/app/power-platform/environments/components/FlowsModal.tsx": "3d90f9ce84c7cb790406b3aa20889d7d9bcaa6fdcdd0580374475a7a9b66a291",
@@ -113,7 +113,8 @@
     "src/app/power-platform/environments/request/page.tsx": "a1b99f1491a5123f1862fbb200d47e4a540dfa0cc3421b55f4a7668f526b1119",
     "src/app/power-platform/erd-generator/ERDGeneratorClient.tsx": "7a8c675eb522c8557ebe6071d4421333013e8a786af083c98d901d744afdce92",
     "src/app/power-platform/inventory-reports/components/InventoryRelationshipsReport.tsx": "f5b3bf43a11dfb93a89fe95e10e6d29559cdcd82d51c2eec7d4f2b7fb49ad5a4",
-    "src/app/power-platform/licensing/payg-guardrails/components/EnvironmentLimitsPanel.tsx": "e5d2467cdec174bf7fd43003edf8b2a5f465e4a9b5c0ca1397afa9a059ca8cad"
+    "src/app/power-platform/licensing/payg-guardrails/components/EnvironmentLimitsPanel.tsx": "e5d2467cdec174bf7fd43003edf8b2a5f465e4a9b5c0ca1397afa9a059ca8cad",
+    "src/app/power-platform/apps/page.tsx": "197e512701020c0c943aa9cae9ef7cd3b336397d800fe5324510dae00625da18"
   },
   "pages": [
     "/power-platform/apps",

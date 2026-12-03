@@ -19,7 +19,7 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: "Power Platform & Copilot Studio",
-  icons: { icon: "/PowerPlatform_scalable.svg" },
+  icons: { icon: "/portal-icon.svg" },
   description: "Power Platform and Copilot Studio administration, inventory, governance, and development.",
   keywords: "Power Platform, Copilot Studio, Power Apps, Power Automate, Dataverse, governance",
   openGraph: {
