@@ -2,19 +2,43 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { PostureTileBase } from '@/lib/power-platform/posture'
+import {
+  POSTURE_SIGNALS,
+  applyPostureResult,
+  checkProblems,
+  initialPostureEntries,
+  postureChecks,
+  postureSignals,
+  type PostureEntries,
+  type PostureSignal,
+  type PostureTileBase,
+} from '@/lib/power-platform/posture'
 
 const session = vi.hoisted(() => ({ navScopes: [] as string[] | null }))
 vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { user: { navScopes: session.navScopes } } }) }))
 
 import Overview from '@/app/power-platform/Overview'
-import { PostureTile } from '@/app/power-platform/PosturePanel'
+import { GlanceRow } from '@/app/power-platform/PosturePanel'
 
 const tile = (overrides: Partial<PostureTileBase>): PostureTileBase => ({ status: 'unavailable', ...overrides })
-const render = (props: Partial<Parameters<typeof PostureTile>[0]>) =>
-  renderToStaticMarkup(createElement(PostureTile, {
-    title: 'Admin activity, 24 hours', href: '/power-platform/governance/admin-activity', tile: tile({}), value: '0', ...props,
+
+/** The browser state after each named check answered with its tile; the others are still loading. */
+function entriesWith(tiles: Partial<Record<PostureSignal, PostureTileBase>>): PostureEntries {
+  let entries = initialPostureEntries()
+  for (const signal of POSTURE_SIGNALS) {
+    const answer = tiles[signal]
+    if (answer) entries = applyPostureResult(entries, signal, { ok: true, tile: answer as never, generatedAt: '2026-11-22T12:00:00.000Z' })
+  }
+  return entries
+}
+
+const render = (entries: PostureEntries) =>
+  renderToStaticMarkup(createElement(GlanceRow, {
+    signals: postureSignals(entries), checks: postureChecks(entries), problems: checkProblems(entries),
   }))
+
+/** One blocked check whose reason is the only one on the page. */
+const renderBlocked = (blocked: Partial<PostureTileBase>) => render(entriesWith({ activity: tile(blocked) }))
 
 describe('home overview access gate', () => {
   beforeEach(() => { session.navScopes = [] })
@@ -38,61 +62,56 @@ describe('home overview access gate', () => {
   })
 })
 
-describe('tenant posture tiles', () => {
-  it('shows a healthy tile as before', () => {
-    const html = render({ tile: { status: 'ok' }, value: '12 actions', detail: '0 failed' })
-    expect(html).toContain('12 actions')
+describe('tenant posture checks that could not run', () => {
+  it('shows a healthy check as a figure, with no explanation', () => {
+    const html = render(entriesWith({ activity: { status: 'ok', actions: 12, capped: false } as never }))
+    expect(html).toContain('12')
+    expect(html).toContain('Admin actions, 24 hours')
     expect(html).not.toContain('data-access-cause')
+    expect(html).not.toContain('unavailable: why?')
   })
 
   it('says a missing portal permission needs a role, and who to ask', () => {
-    const html = render({ tile: tile({ status: 'unauthorized', cause: 'portal_permission', requiredPermission: 'audit.view' }) })
+    const html = renderBlocked({ status: 'unauthorized', cause: 'portal_permission', requiredPermission: 'audit.view' })
     expect(html).toContain('data-access-cause="portal_permission"')
-    expect(html).toContain('Role needed')
-    expect(html).toContain('Needs Portal Operator or Portal Admin. Ask your portal administrator.')
+    expect(html).toContain('Your portal role does not include this')
+    expect(html).toContain('audit.view: Portal Operator or Portal Admin')
+    expect(html).toContain('Your portal administrator')
   })
 
   it('tells consent, an extra sign-in step, an expired session and a Microsoft denial apart', () => {
     const expected: Record<string, string> = {
-      consent_required: 'Consent needed',
-      interaction_required: 'Extra sign-in needed',
-      session_expired: 'Sign-in expired',
-      service_denied: 'Denied by Microsoft',
+      consent_required: 'Admin consent is needed',
+      interaction_required: 'An extra sign-in step is needed',
+      session_expired: 'Your sign-in expired',
+      service_denied: 'Microsoft denied access',
     }
-    for (const [cause, label] of Object.entries(expected)) {
-      const html = render({ tile: tile({ status: 'unauthorized', cause: cause as never }) })
-      expect(html, cause).toContain(label)
+    for (const [cause, title] of Object.entries(expected)) {
+      const html = renderBlocked({ status: 'unauthorized', cause: cause as never })
+      expect(html, cause).toContain(title)
       expect(html).toContain(`data-access-cause="${cause}"`)
     }
   })
 
   it('never shows an unreadable store as empty, and keeps it distinct from "no data yet" and "not set up"', () => {
-    const storage = render({ tile: tile({ cause: 'storage_unavailable' }) })
-    expect(storage).toContain('Storage unavailable')
-    expect(storage).toContain('Ask your portal operator to check storage.')
-    expect(storage).not.toContain('No data yet')
-    expect(render({ tile: tile({ cause: 'no_data' }) })).toContain('No data yet')
-    expect(render({ tile: tile({ cause: 'not_configured' }) })).toContain('Not set up')
+    const storage = renderBlocked({ cause: 'storage_unavailable' })
+    expect(storage).toContain('Portal storage is unavailable')
+    expect(storage).toContain('This is not the same as having no data')
+    expect(storage).not.toContain('Nothing to show yet')
+    expect(renderBlocked({ cause: 'no_data' })).toContain('Nothing to show yet')
+    expect(renderBlocked({ cause: 'not_configured' })).toContain('This feature is not set up')
   })
 
   it('falls back to a neutral state when the server named no cause, and never prints the old bare labels', () => {
-    const html = render({ tile: tile({ note: 'This signal could not be loaded.' }) })
+    const html = renderBlocked({ note: 'This signal could not be loaded.' })
     expect(html).toContain('data-access-cause="service_unavailable"')
     expect(html).not.toMatch(/>(Not permitted|Unavailable)</)
   })
 
-  it('is plain text inside the tile link, with no nested control', () => {
-    const html = render({ tile: tile({ status: 'unauthorized', cause: 'consent_required' }) })
-    expect(html).toMatch(/^<a /)
-    expect(html.match(/<(button|a)\b/g)).toHaveLength(1)
-  })
-
   it('does not echo the tile note or any scope text it was given beyond vetted names', () => {
-    const html = render({
-      tile: tile({
-        status: 'unauthorized', cause: 'consent_required', note: 'AADSTS65001 tenant 11111111-1111-4111-8111-111111111111',
-        requiredScopes: ['https://contoso-prod.crm.dynamics.com/.default'],
-      }),
+    const html = renderBlocked({
+      status: 'unauthorized', cause: 'consent_required', note: 'AADSTS65001 tenant 11111111-1111-4111-8111-111111111111',
+      requiredScopes: ['https://contoso-prod.crm.dynamics.com/.default'],
     })
     expect(html).not.toMatch(/AADSTS|11111111|contoso-prod/)
   })

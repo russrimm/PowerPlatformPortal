@@ -39,7 +39,8 @@ export const ROUTES: Record<string, RouteConfig> = {
   },
 '/power-platform': {
     title: 'Power Platform',
-    navigable: true,
+    navigable: false,
+    redirectTo: '/',
   },
 '/power-platform/managed-apps': {
     title: 'Managed App Builder',
@@ -241,7 +242,7 @@ export const ROUTES: Record<string, RouteConfig> = {
     redirectTo: '/power-platform/governance/cross-tenant-reports',
   },
 '/power-platform/audit': {
-    title: 'Usage & insights',
+    title: 'Usage & adoption',
     navigable: false,
     parent: '/power-platform',
     redirectTo: '/power-platform/audit/power-app-launches',

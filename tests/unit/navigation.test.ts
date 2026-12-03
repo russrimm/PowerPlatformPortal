@@ -67,24 +67,43 @@ describe('task-first navigation', () => {
 
   it('renders every task group in order with all its links and a visible description for each', () => {
     const markup = renderToStaticMarkup(createElement(Overview))
+    // The open grid (wider screens) lists every group in order with every destination and its description.
+    const grid = markup.slice(markup.indexOf('data-browse-layout="grid"'))
     let previous = -1
     for (const group of groups) {
-      const position = markup.indexOf(`id="task-${group.id}"`)
+      const position = grid.indexOf(`id="task-${group.id}"`)
       expect(position).toBeGreaterThan(previous)
       previous = position
       for (const item of group.items) {
-        expect(markup, item.label).toContain(`href="${item.href}"`)
+        expect(grid, item.label).toContain(`href="${item.href}"`)
         expect(item.description, item.label).toBeTruthy()
-        expect(markup, item.label).toContain(escapeHtml(item.description!))
+        expect(grid, item.label).toContain(escapeHtml(item.description!))
       }
     }
-    // Descriptions are text, not hover tooltips, and nothing hides behind a disclosure.
+    // Descriptions are text, not hover tooltips.
     expect(markup).not.toMatch(/<a [^>]*title=/)
-    expect(markup).not.toContain('<details')
     expect(markup).not.toContain('More tools')
     expect(markup).toContain('href="/power-platform/release-planner"')
     expect(markup).toContain('href="/power-platform/purview"')
     expect(markup).toContain('href="/power-platform/environment-telemetry"')
+  })
+
+  it('offers the same areas as closed native accordions for small screens, without needing script', () => {
+    const markup = renderToStaticMarkup(createElement(Overview))
+    const accordion = markup.slice(
+      markup.indexOf('data-browse-layout="accordion"'), markup.indexOf('data-browse-layout="grid"'),
+    )
+    expect(accordion.match(/<details/g)).toHaveLength(groups.length)
+    expect(accordion).not.toMatch(/<details[^>]* open/)
+    for (const group of groups) {
+      expect(accordion).toContain(escapeHtml(group.label))
+      for (const item of group.items) expect(accordion, item.label).toContain(`href="${item.href}"`)
+    }
+    // Each block is shown by CSS alone, and ids stay unique across the two.
+    expect(markup).toContain('space-y-2 md:hidden')
+    expect(markup).toContain('hidden gap-x-10')
+    const ids = [...markup.matchAll(/ id="([^"]+)"/g)].map(match => match[1])
+    expect(new Set(ids).size).toBe(ids.length)
   })
 
   it('names each link by its label and describes it by its description', () => {
@@ -94,17 +113,55 @@ describe('task-first navigation', () => {
     expect(markup).toContain(`aria-describedby="home-${link.id}-description"`)
   })
 
-  it('opens with a statement of purpose, then needs attention, then the area map', () => {
+  it('opens with a statement of purpose, then needs attention, jobs, figures, and the area map', () => {
     const markup = renderToStaticMarkup(createElement(Overview))
-    const title = markup.indexOf('Power Platform admin home')
-    const attention = markup.indexOf('id="posture-heading"')
-    const browse = markup.indexOf('id="browse-heading"')
-    expect(title).toBeGreaterThan(-1)
-    expect(attention).toBeGreaterThan(title)
-    expect(browse).toBeGreaterThan(attention)
+    const order = [
+      'Power Platform admin home', 'id="posture-heading"', 'id="jobs-heading"', 'id="glance-heading"',
+      'id="browse-heading"', 'id="resources-heading"',
+    ].map(marker => markup.indexOf(marker))
+    expect(order.every(position => position > -1)).toBe(true)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(markup).toContain('See what needs attention in your tenant')
     expect(markup).toContain('Search pages, environments, or commands')
+    expect(markup).toContain('What do you want to do?')
     expect(markup).not.toMatch(/What do you need to manage|View agents|Review approvals|inside each workspace/)
+  })
+
+  it('moves the audit pages into their own workspace and keeps every group at five or fewer', () => {
+    const labels = (id: string) => groups.find(group => group.id === id)!.items.map(item => item.label)
+    expect(labels('governance')).toEqual([
+      'Data policies (DLP)', 'Connectors & human review', 'Tenant settings & roles', 'Audit & alerts', 'Microsoft Purview',
+    ])
+    expect(labels('costs-usage')).toEqual(['Billing & pay-as-you-go', 'Capacity & storage', 'Usage & adoption'])
+    expect(labels('apps-flows')).toContain('Run logs & telemetry')
+    expect(labels('apps-flows')).toHaveLength(5)
+
+    const views = (id: string) => NAVIGATION_WORKSPACES.find(entry => entry.id === id)!.views.map(view => view.label)
+    expect(views('power-audit-alerts')).toEqual(['Admin activity', 'Tenant drift', 'Alerts'])
+    expect(views('power-tenant-administration')).toEqual(['Tenant settings', 'Role assignments', 'Cross-tenant reports'])
+    expect(views('power-usage')).toEqual(['Usage', 'App launches', 'Recommendations', 'Known issues'])
+    expect(views('power-run-logs')).toEqual(['Desktop flow runs', 'Dataverse logs', 'Environment telemetry'])
+
+    const owner = (href: string) => findActiveItem(items, href)?.item.id
+    expect(owner('/power-platform/governance/admin-activity')).toBe('workspace-power-audit-alerts')
+    expect(owner('/power-platform/tenant-drift')).toBe('workspace-power-audit-alerts')
+    expect(owner('/power-platform/governance/alerts')).toBe('workspace-power-audit-alerts')
+    expect(owner('/power-platform/environment-telemetry')).toBe('workspace-power-run-logs')
+    expect(owner('/power-platform/known-issues')).toBe('workspace-power-usage')
+    expect(owner('/power-platform/role-assignments')).toBe('workspace-power-tenant-administration')
+  })
+
+  it('keeps old favorites and hidden pages working for pages that moved', () => {
+    for (const [id, href] of [
+      ['power-admin-activity', '/power-platform/governance/admin-activity'],
+      ['power-alerts', '/power-platform/governance/alerts'],
+      ['power-tenant-drift-report', '/power-platform/tenant-drift'],
+      ['power-environment-telemetry', '/power-platform/environment-telemetry'],
+    ]) expect(search.find(result => result.id === id)?.href, id).toBe(href)
+
+    const audit = items.find(item => item.id === 'workspace-power-audit-alerts')!
+    expect(isNavItemHidden(audit, new Set(['power-admin-activity']))).toBe(false)
+    expect(isNavItemHidden(audit, new Set(['power-admin-activity', 'power-alerts', 'power-tenant-drift-report']))).toBe(true)
   })
 
   it('keeps one name for the review queue and does not mention retired labels', () => {
@@ -123,7 +180,8 @@ describe('task-first navigation', () => {
       'workspace-copilot-studio-analytics', 'workspace-copilot-studio-build', 'workspace-copilot-studio-governance',
       'workspace-dataverse-administration', 'workspace-dataverse-access', 'workspace-power-data-policies',
       'workspace-power-connector-governance', 'workspace-power-billing', 'power-service-principal-access',
-      'power-power-platform-readiness', 'power-power-apps',
+      'power-power-platform-readiness', 'power-power-apps', 'workspace-power-tenant-administration',
+      'workspace-power-usage', 'workspace-power-run-logs',
     ]))
   })
 

@@ -18,12 +18,13 @@ export interface NavigationWorkspace {
 /** Routes remain independent data/authorization boundaries; only navigation is shared. */
 export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
   {
-    id: 'power-run-logs', label: 'Run logs', href: '/power-platform/flow-logs',
-    members: ['/power-platform/flow-logs', '/power-platform/elastic-logs'],
+    id: 'power-run-logs', label: 'Run logs & telemetry', href: '/power-platform/flow-logs',
+    members: ['/power-platform/flow-logs', '/power-platform/elastic-logs', '/power-platform/environment-telemetry'],
     navigation: 'shell',
     views: [
       { label: 'Desktop flow runs', href: '/power-platform/flow-logs' },
       { label: 'Dataverse logs', href: '/power-platform/elastic-logs' },
+      { label: 'Environment telemetry', href: '/power-platform/environment-telemetry' },
     ],
   },
 {
@@ -111,15 +112,25 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
     id: 'power-tenant-administration', label: 'Tenant settings & roles', href: '/power-platform/tenant-settings',
     members: [
       '/power-platform/tenant-settings', '/power-platform/role-assignments',
-      '/power-platform/governance/cross-tenant-reports', '/power-platform/governance/admin-activity',
-      '/power-platform/governance/alerts',
+      '/power-platform/governance/cross-tenant-reports',
     ],
     navigation: 'shell',
     views: [
       { label: 'Tenant settings', href: '/power-platform/tenant-settings' },
       { label: 'Role assignments', href: '/power-platform/role-assignments' },
       { label: 'Cross-tenant reports', href: '/power-platform/governance/cross-tenant-reports' },
+    ],
+  },
+{
+    id: 'power-audit-alerts', label: 'Audit & alerts', href: '/power-platform/governance/admin-activity',
+    members: [
+      '/power-platform/governance/admin-activity', '/power-platform/tenant-drift',
+      '/power-platform/governance/alerts',
+    ],
+    navigation: 'shell',
+    views: [
       { label: 'Admin activity', href: '/power-platform/governance/admin-activity' },
+      { label: 'Tenant drift', href: '/power-platform/tenant-drift' },
       { label: 'Alerts', href: '/power-platform/governance/alerts' },
     ],
   },
@@ -138,7 +149,7 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
     ],
   },
 {
-    id: 'power-connector-governance', label: 'Connector catalog & policies', href: '/power-platform/connectors',
+    id: 'power-connector-governance', label: 'Connectors & human review', href: '/power-platform/connectors',
     members: [
       '/power-platform/connectors', '/power-platform/governance/advanced-connector-policies',
       '/power-platform/flow-operations', '/power-platform/governance/human-review',
@@ -175,17 +186,16 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
     ],
   },
 {
-    id: 'power-usage', label: 'Usage & insights', href: '/power-platform/usage',
+    id: 'power-usage', label: 'Usage & adoption', href: '/power-platform/usage',
     members: [
       '/power-platform/usage', '/power-platform/audit/power-app-launches', '/power-platform/recommendations',
-      '/power-platform/tenant-drift', '/power-platform/known-issues',
+      '/power-platform/known-issues',
     ],
     navigation: 'shell',
     views: [
       { label: 'Usage', href: '/power-platform/usage' },
       { label: 'App launches', href: '/power-platform/audit/power-app-launches' },
       { label: 'Recommendations', href: '/power-platform/recommendations' },
-      { label: 'Tenant drift', href: '/power-platform/tenant-drift' },
       { label: 'Known issues', href: '/power-platform/known-issues' },
     ],
   }

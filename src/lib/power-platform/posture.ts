@@ -1,4 +1,4 @@
-import type { AccessCause } from '@/lib/accessState'
+import { accessStateForCause, type AccessCause, type AccessState } from '@/lib/accessState'
 import type { DriftFact, DriftReport } from '@/lib/power-platform/drift/types'
 
 /**
@@ -90,14 +90,44 @@ export interface ActivityPosture extends PostureTileBase {
   activeFreezes: ActiveFreeze[]
 }
 
-export interface PostureReport {
-  generatedAt: string
+/** The checks, in the order they are listed. Each one is loaded on its own. */
+export const POSTURE_SIGNALS = ['environments', 'capacity', 'drift', 'review', 'activity'] as const
+export type PostureSignal = (typeof POSTURE_SIGNALS)[number]
+
+export function isPostureSignal(value: unknown): value is PostureSignal {
+  return typeof value === 'string' && (POSTURE_SIGNALS as readonly string[]).includes(value)
+}
+
+export const POSTURE_SIGNAL_LABELS: Record<PostureSignal, string> = {
+  environments: 'Environments',
+  capacity: 'Dataverse capacity',
+  drift: 'Tenant drift',
+  review: 'Human review requests',
+  activity: 'Admin activity',
+}
+
+export interface PostureSignalMap {
   environments: EnvironmentsPosture
   capacity: CapacityPosture
   drift: DriftPosture
   review: ReviewPosture
   activity: ActivityPosture
 }
+
+export interface PostureReport extends PostureSignalMap {
+  generatedAt: string
+}
+
+/** What one check returned, as sent by `GET /api/power-platform/posture/[signal]`. */
+export interface PostureSignalResponse<K extends PostureSignal = PostureSignal> {
+  signal: K
+  generatedAt: string
+  tile: PostureSignalMap[K]
+}
+
+/** The tiles that have arrived. A check that has not answered yet is absent. */
+export type PostureSignals = Partial<PostureSignalMap>
+export type PostureChecks = Partial<Record<PostureSignal, PostureTileBase>>
 
 export type AttentionLevel = 'critical' | 'warning' | 'info'
 
@@ -182,19 +212,19 @@ function plural(count: number, singular: string, pluralForm = `${singular}s`): s
   return `${count.toLocaleString('en-US')} ${count === 1 ? singular : pluralForm}`
 }
 
-/** Ordered, actionable items derived only from tiles that reported data. */
-export function buildAttentionItems(report: PostureReport, now: Date = new Date()): AttentionItem[] {
+/** Ordered, actionable items derived only from tiles that arrived and reported data. */
+export function buildAttentionItems(signals: PostureSignals, now: Date = new Date()): AttentionItem[] {
   const items: AttentionItem[] = []
-  const { drift, capacity, review, activity, environments } = report
+  const { drift, capacity, review, activity, environments } = signals
 
-  if (drift.status === 'ok' && drift.hasBaseline && drift.high > 0) {
+  if (drift?.status === 'ok' && drift.hasBaseline && drift.high > 0) {
     items.push({
       id: 'drift-high', level: 'critical', href: '/power-platform/tenant-drift', linkLabel: 'Review drift',
       message: `${plural(drift.high, 'high-severity change')} from your approved baseline.`,
     })
   }
 
-  if (capacity.status === 'ok' && capacity.highestPercent !== null) {
+  if (capacity?.status === 'ok' && capacity.highestPercent !== null) {
     if (capacity.highestPercent >= CAPACITY_CRITICAL_PERCENT) {
       items.push({
         id: 'capacity-over', level: 'critical', href: '/power-platform/licensing/tenant-capacity', linkLabel: 'View capacity',
@@ -208,7 +238,7 @@ export function buildAttentionItems(report: PostureReport, now: Date = new Date(
     }
   }
 
-  if (activity.status === 'ok') {
+  if (activity?.status === 'ok') {
     if (activity.failures > 0) {
       items.push({
         id: 'activity-failures', level: 'warning', href: '/power-platform/governance/admin-activity', linkLabel: 'See activity',
@@ -229,14 +259,14 @@ export function buildAttentionItems(report: PostureReport, now: Date = new Date(
     }
   }
 
-  if (review.status === 'ok' && review.pending > 0) {
+  if (review?.status === 'ok' && review.pending > 0) {
     items.push({
       id: 'review-pending', level: 'warning', href: '/power-platform/governance/human-review', linkLabel: 'Review requests',
       message: `${plural(review.pending, 'request')} waiting for human review.`,
     })
   }
 
-  if (environments.status === 'ok' && environments.unmanagedCritical > 0) {
+  if (environments?.status === 'ok' && environments.unmanagedCritical > 0) {
     items.push({
       id: 'environments-unmanaged', level: 'info', href: '/power-platform/environments', linkLabel: 'View environments',
       message: `${plural(environments.unmanagedCritical, 'production or default environment')} not using Managed Environments.`,
@@ -245,14 +275,14 @@ export function buildAttentionItems(report: PostureReport, now: Date = new Date(
 
   // A readable but empty store means nobody has opened the drift report yet. An unreadable store
   // (cause `storage_unavailable`) says nothing about snapshots, so it raises no guidance here.
-  if (drift.status === 'unavailable' && drift.cause === 'no_data') {
+  if (drift?.status === 'unavailable' && drift.cause === 'no_data') {
     items.push({
       id: 'drift-baseline', level: 'info', href: '/power-platform/tenant-drift', linkLabel: 'Open drift report',
       message: 'No drift snapshot has been captured yet, so changes are not being compared.',
     })
   }
 
-  if (drift.status === 'ok') {
+  if (drift?.status === 'ok') {
     if (!drift.hasBaseline) {
       items.push({
         id: 'drift-baseline', level: 'info', href: '/power-platform/tenant-drift', linkLabel: 'Set a baseline',
@@ -273,31 +303,157 @@ export function buildAttentionItems(report: PostureReport, now: Date = new Date(
   return items.sort((a, b) => rank[a.level] - rank[b.level])
 }
 
-function postureTiles(report: PostureReport): PostureTileBase[] {
-  return [report.environments, report.capacity, report.drift, report.review, report.activity]
-}
-
 export interface PostureCheckCounts {
   total: number
   /** Checks that returned data. Only these can say "no issues". */
   ran: number
+  /** Checks that answered, but without data. */
   couldNotRun: number
+  /** Checks still waiting for an answer. */
+  pending: number
 }
 
-export function countPostureChecks(report: PostureReport): PostureCheckCounts {
-  const tiles = postureTiles(report)
-  const ran = tiles.filter(tile => tile.status === 'ok').length
-  return { total: tiles.length, ran, couldNotRun: tiles.length - ran }
+export function countPostureChecks(checks: PostureChecks): PostureCheckCounts {
+  const total = POSTURE_SIGNALS.length
+  const answered = POSTURE_SIGNALS.flatMap(signal => checks[signal] ?? [])
+  const ran = answered.filter(check => check.status === 'ok').length
+  return { total, ran, couldNotRun: answered.length - ran, pending: total - answered.length }
 }
 
 /**
  * What to say when nothing needs attention. A plain all-clear is only honest when
  * every check ran; otherwise it names how many could not, so a gap is never read
- * as a healthy result.
+ * as a healthy result. While checks are still arriving it says so instead.
  */
-export function describeNoAttention(report: PostureReport): string {
-  const { total, ran, couldNotRun } = countPostureChecks(report)
+export function describeNoAttention(checks: PostureChecks): string {
+  const { total, ran, couldNotRun, pending } = countPostureChecks(checks)
+  if (pending > 0) return `Checking your tenant: ${total - pending} of ${total} checks have finished.`
   if (couldNotRun === 0) return `Nothing needs attention. All ${total} checks ran.`
   if (ran === 0) return `None of the ${total} checks could run, so the portal cannot tell whether anything needs attention.`
   return `No issues found in ${ran} of ${total} checks; ${couldNotRun} could not run.`
+}
+
+/**
+ * One check's loading state in the browser. A tile the server returned is kept while
+ * a refresh runs, so figures do not vanish; a failed request never turns into zero.
+ */
+export interface PostureSignalEntry<K extends PostureSignal = PostureSignal> {
+  loading: boolean
+  tile: PostureSignalMap[K] | null
+  generatedAt: string | null
+  /** The last request failed, so a kept tile may be out of date. */
+  failed: boolean
+  /** Why the request failed, when the server's own signals said. Never guessed from a status alone. */
+  access: AccessState | null
+}
+
+export type PostureEntries = { [K in PostureSignal]: PostureSignalEntry<K> }
+
+export type PostureFetchResult<K extends PostureSignal = PostureSignal> =
+  | { ok: true; tile: PostureSignalMap[K]; generatedAt: string }
+  | { ok: false; access: AccessState | null }
+
+const WAITING: PostureSignalEntry = { loading: true, tile: null, generatedAt: null, failed: false, access: null }
+
+export function initialPostureEntries(): PostureEntries {
+  return {
+    environments: { ...WAITING }, capacity: { ...WAITING }, drift: { ...WAITING },
+    review: { ...WAITING }, activity: { ...WAITING },
+  } as PostureEntries
+}
+
+/** Marks every check as loading again while keeping the tiles already shown. */
+export function startPostureRefresh(entries: PostureEntries): PostureEntries {
+  return Object.fromEntries(
+    POSTURE_SIGNALS.map(signal => [signal, { ...entries[signal], loading: true, failed: false, access: null }]),
+  ) as unknown as PostureEntries
+}
+
+export function applyPostureResult<K extends PostureSignal>(
+  entries: PostureEntries, signal: K, result: PostureFetchResult<K>,
+): PostureEntries {
+  const next: PostureSignalEntry<K> = result.ok
+    ? { loading: false, tile: result.tile, generatedAt: result.generatedAt, failed: false, access: null }
+    : { ...(entries[signal] as PostureSignalEntry<K>), loading: false, failed: true, access: result.access }
+  return { ...entries, [signal]: next }
+}
+
+/** The tiles that have arrived, including any that say they could not run. */
+export function postureSignals(entries: PostureEntries): PostureSignals {
+  const signals: Record<string, unknown> = {}
+  for (const signal of POSTURE_SIGNALS) {
+    const { tile } = entries[signal]
+    if (tile) signals[signal] = tile
+  }
+  return signals as PostureSignals
+}
+
+const DENIED_CAUSES: ReadonlySet<AccessCause> = new Set([
+  'portal_permission', 'consent_required', 'interaction_required', 'session_expired', 'service_denied',
+])
+
+/** Every check that has answered. A failed request counts as a check that could not run. */
+export function postureChecks(entries: PostureEntries): PostureChecks {
+  const checks: PostureChecks = {}
+  for (const signal of POSTURE_SIGNALS) {
+    const { tile, failed, access } = entries[signal]
+    if (tile) checks[signal] = tile
+    else if (failed) {
+      const cause = access?.cause
+      checks[signal] = {
+        status: cause && DENIED_CAUSES.has(cause) ? 'unauthorized' : 'unavailable',
+        note: 'This check could not be loaded.',
+        ...(cause ? { cause } : {}),
+      }
+    }
+  }
+  return checks
+}
+
+export interface CheckProblem {
+  signal: PostureSignal
+  label: string
+  /** Null when the failure carried no signal the server vouches for, so no cause is claimed. */
+  state: AccessState | null
+}
+
+/** Why each check that could not run, did not. A kept tile with a failed refresh is not listed. */
+export function checkProblems(entries: PostureEntries): CheckProblem[] {
+  const problems: CheckProblem[] = []
+  for (const signal of POSTURE_SIGNALS) {
+    const { tile, failed, access } = entries[signal]
+    const label = POSTURE_SIGNAL_LABELS[signal]
+    if (tile && tile.status !== 'ok') {
+      problems.push({
+        signal, label,
+        state: accessStateForCause(
+          { cause: tile.cause ?? 'service_unavailable', requiredPermission: tile.requiredPermission, requiredScopes: tile.requiredScopes },
+          { subject: label.toLowerCase() },
+        ),
+      })
+    } else if (!tile && failed) {
+      problems.push({ signal, label, state: access })
+    }
+  }
+  return problems
+}
+
+export interface FixAccess {
+  kind: 'consent' | 'sign-in'
+  affected: PostureSignal[]
+}
+
+const SIGN_IN_CAUSES: ReadonlySet<AccessCause> = new Set(['session_expired', 'interaction_required'])
+
+/**
+ * The one access action to offer. Consent comes first because signing in again cannot
+ * fix it; an expired session or an extra sign-in step is fixed by signing in.
+ */
+export function pickFixAccess(problems: readonly CheckProblem[]): FixAccess | null {
+  const withCause = (match: (cause: AccessCause) => boolean) =>
+    problems.filter(problem => problem.state && match(problem.state.cause)).map(problem => problem.signal)
+  const consent = withCause(cause => cause === 'consent_required')
+  if (consent.length > 0) return { kind: 'consent', affected: consent }
+  const signIn = withCause(cause => SIGN_IN_CAUSES.has(cause))
+  return signIn.length > 0 ? { kind: 'sign-in', affected: signIn } : null
 }

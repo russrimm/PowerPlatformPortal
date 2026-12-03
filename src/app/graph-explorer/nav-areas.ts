@@ -208,13 +208,13 @@ export const NAV_TASKS: NavSubPage[] = [
   },
   {
     id: 'apps-flows', name: 'Apps & flows', icon: BoltIcon,
-    description: 'Inventory of apps and flows, run logs, and the managed app builder.',
+    description: 'Inventory of apps and flows, run logs and telemetry, and the managed app builder.',
     children: [
       workspace('inventory-reports', 'Inventory reports', 'Reports for apps, code apps, desktop flows, and agent flows'),
       page('/power-platform/apps'),
       page('/power-platform/flows', 'Cloud flows'),
       page('/power-platform/managed-apps', 'Managed app builder'),
-      workspace('power-run-logs', 'Run logs', 'Desktop flow run logs and Dataverse elastic table logs'),
+      workspace('power-run-logs', 'Run logs & telemetry', 'Desktop flow run logs, Dataverse elastic table logs, and errors and metrics from each environment'),
     ],
   },
   {
@@ -228,22 +228,22 @@ export const NAV_TASKS: NavSubPage[] = [
   },
   {
     id: 'governance', name: 'Governance & audit', icon: ShieldCheckIcon,
-    description: 'Data policies, connector controls, tenant settings, and who changed what.',
+    description: 'Data policies, connectors and reviews, tenant settings, the audit trail, and alerts.',
     children: [
       workspace('power-data-policies', 'Data policies (DLP)', 'Data loss prevention policies, impact analysis, and environment policies'),
-      workspace('power-connector-governance', 'Connector catalog & policies', 'Browse every connector with its icon and description, then manage connector policies, flow operations, and human review requests'),
-      workspace('power-tenant-administration', 'Tenant settings & roles', 'Tenant settings, role assignments, cross-tenant reports, admin activity, and alerts'),
+      workspace('power-connector-governance', 'Connectors & human review', 'Browse every connector with its icon and description, then manage connector policies, flow operations, and human review requests'),
+      workspace('power-tenant-administration', 'Tenant settings & roles', 'Tenant settings, role assignments, and cross-tenant reports'),
+      workspace('power-audit-alerts', 'Audit & alerts', 'Who changed what, how the tenant has drifted from your baseline, and alert rules'),
       page('/power-platform/purview', 'Microsoft Purview', 'Data Map, scans, glossary, lineage, and Unified Catalog, read with your own roles'),
     ],
   },
   {
     id: 'costs-usage', name: 'Costs, capacity & usage', icon: CurrencyDollarIcon,
-    description: 'Billing, capacity, adoption trends, and environment telemetry.',
+    description: 'Billing, capacity, and adoption trends.',
     children: [
       workspace('power-billing', 'Billing & pay-as-you-go', 'Billing plans and pay-as-you-go spending controls'),
       workspace('power-capacity', 'Capacity & storage', 'Tenant capacity, Dataverse storage, and license entitlements'),
-      workspace('power-usage', 'Usage & insights', 'Usage trends, app launches, recommendations, tenant drift, and known issues'),
-      page('/power-platform/environment-telemetry', 'Environment telemetry', "Errors and metrics from each environment's Application Insights resource"),
+      workspace('power-usage', 'Usage & adoption', 'Usage trends, app launches, recommendations, and known issues'),
     ],
   },
 ]

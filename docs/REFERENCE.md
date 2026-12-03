@@ -21,9 +21,10 @@ themes, Entra sign-in, authorization, and live service clients. The original
 repository is not a runtime dependency and has not been modified.
 
 All **64 original page routes and 255 Power Platform API routes** are preserved.
-The new `/power-platform` overview is also the signed-in home experience.
-Standalone additions are recorded separately in `extraction-manifest.json`
-(`standaloneAdditions`), so the original baseline is never rewritten: the
+The home page is the signed-in landing page at `/`; `/power-platform` redirects
+to it, so there is one home. Standalone additions are recorded separately in
+`extraction-manifest.json` (`standaloneAdditions`), so the original baseline is
+never rewritten: the
 [Admin activity](#admin-activity-alerts-and-tenant-posture) and Alerts pages,
 their APIs, the home page's tenant posture panel, and the read-only
 [Environment telemetry](#environment-telemetry) page and its APIs.
@@ -41,10 +42,31 @@ Navigation is organized by task: **Agents**, **Environments & releases**,
 navigation) has at most five destinations; opening a menu closes the other menus.
 Related reports and advanced tools appear in workspace tabs instead of long
 sidebar lists, and each workspace carries the same name as the link that opens
-it. The home page lists the same areas in the same order under **Browse by
-area**, with every destination and a one-line description of what is inside it.
-Menu search still finds individual reports, and saved page favorites remain
+it. Menu search still finds individual reports, and saved page favorites remain
 direct links.
+
+The audit and monitoring pages sit with the area they belong to:
+**Governance & audit** holds Data policies (DLP), Connectors & human review,
+Tenant settings & roles (tenant settings, role assignments, cross-tenant
+reports), **Audit & alerts** (admin activity, tenant drift, alerts), and
+Microsoft Purview. **Apps & flows** ends with **Run logs & telemetry** (desktop
+flow runs, Dataverse logs, environment telemetry), and **Costs, capacity &
+usage** ends with **Usage & adoption** (usage, app launches, recommendations,
+known issues). Page addresses did not change, and saved favorites and hidden
+pages keep working because workspace and group ids are unchanged.
+
+The home page reads top to bottom: a statement of purpose and the search
+button; the **Needs attention** strip (three rows, then **Show all N**); **What
+do you want to do?**, eight verb-first job cards (Find an environment, Find an
+app, flow, or agent, Troubleshoot a failure, See who has access, Review data
+policies, Check capacity and cost, Review recent changes, Approve a request)
+whose data lives in `src/lib/home-jobs.ts`; a compact **At a glance** row of
+figures; and **Browse by area**, which lists the same areas in the same order
+with every destination and a one-line description. Browse by area is an open
+grid on wider screens and closed accordions on small screens (native
+`<details>`, so they work without JavaScript). **More resources** links the
+published [Microsoft Copilot and Agentic Platform chart](https://www.russrimmerman.com/copilot-agentic-platform/),
+a separate site that opens in a new tab.
 
 ## Local setup
 
@@ -379,7 +401,7 @@ instead of "0 records".
 
 ### Why you cannot see something
 
-Gated and unavailable states on the home page tiles, Admin activity, Alerts,
+Gated and unavailable states on the home page checks, Admin activity, Alerts,
 Tenant drift, Pay-as-you-go guardrails, Copilot Studio agents, inventory
 reports, and human review requests share one presentation. It gives a plain
 title, the cause, who can fix it (you, your portal administrator, your Entra
@@ -532,8 +554,8 @@ changed. This folder remains independent of the original source repository.
 Three additions build on data the portal already collects. None of them adds a
 Microsoft API permission, consent grant, or app-only identity.
 
-**Admin activity** (`/power-platform/governance/admin-activity`, Governance >
-Tenant settings & roles) shows the portal's own sensitive-action audit trail:
+**Admin activity** (`/power-platform/governance/admin-activity`, Governance &
+audit > Audit & alerts) shows the portal's own sensitive-action audit trail:
 who changed what, when, from which address, and whether it succeeded. Filter by
 time range, actor, result, or target; use **Before an incident** to see what
 changed in the hours leading up to a given time; search and export the loaded
@@ -548,20 +570,29 @@ configuration-managed and cannot be removed in the UI. Without Cosmos, declared
 windows live in memory and are lost on restart. Removal can only ever delete a
 window document, never an audit record.
 
-**Needs attention** (the tenant posture panel) is at the top of the home page. It lists what needs
+**Needs attention** (the tenant posture strip) is at the top of the home page. It lists what needs
 attention (high-severity drift, capacity at or above 85%, failed admin actions,
 change-freeze overrides, pending human review requests, unmanaged production or default
-environments, and a missing drift snapshot or baseline) and shows environment, capacity, drift,
-human review request, and activity tiles under **At a glance**. Each tile loads independently and reports its own state with its cause and
-who can fix it (see [Why you cannot see something](#why-you-cannot-see-something));
-an absent value is never shown as zero. The panel says "Nothing needs attention" only
-when all five checks ran; otherwise it reads "No issues found in N of 5 checks; M could
-not run." Environments and
+environments, and a missing drift snapshot or baseline), shows the three most serious
+rows first with **Show all N** for the rest, and offers a compact **At a glance** row of figures
+for environments, capacity, drift, human review requests, and admin activity. Each check is a
+separate request (`GET /api/power-platform/posture/[signal]` with `environments`, `capacity`,
+`drift`, `review`, or `activity`), so each figure and row appears as soon as its check answers
+instead of waiting for the slowest. `GET /api/power-platform/posture` still returns all five in
+one response. A check that cannot run is never shown as zero: **At a glance** collapses all of
+them into one line, "N checks unavailable: why?", and the reasons (with who can fix each one;
+see [Why you cannot see something](#why-you-cannot-see-something)) are one click away. When the
+cause is missing admin consent, the strip also offers one **Fix access** action that opens
+Tenants & roles (`/multi-tenant/admin`, where portal administrators manage tenants and see the
+consent link); when the cause is an expired session or an extra sign-in step, **Fix access** runs
+the shared sign-in recovery and returns you to the home page. The strip says "Nothing needs
+attention" only when all five checks ran; otherwise it reads "No issues found in N of 5 checks; M
+could not run." While checks are still arriving it says how many have finished. Environments and
 capacity use your delegated token and are cached for five minutes. Drift reads
 the **latest stored snapshot** and never triggers a live collection, so it is
 only as current as the last time someone opened the drift report.
 
-**Alerts** (`/power-platform/governance/alerts`) sends a Teams or webhook
+**Alerts** (`/power-platform/governance/alerts`, Governance & audit > Audit & alerts) sends a Teams or webhook
 notification for drift, failed admin actions, and pending reviews. It is off for
 every tenant until an operator turns it on, and does nothing without a webhook.
 
@@ -594,7 +625,7 @@ redirect). They do not verify live Teams delivery, Cosmos behavior, or tenant da
 
 ## Environment telemetry
 
-`/power-platform/environment-telemetry` (Costs, capacity & usage) shows, for each environment
+`/power-platform/environment-telemetry` (Apps & flows > Run logs & telemetry) shows, for each environment
 you can see, whether it sends telemetry to an Application Insights resource and,
 if so, the errors and metrics that matter to admins. It is read-only, adds no
 environment variables, stores nothing, and uses only your delegated tokens (there
@@ -746,7 +777,7 @@ that flow. No permissions, roles, cloud resources, or deployment were changed.
 
 ## Connector catalog
 
-**Where it is:** Governance & audit → **Connector catalog & policies**
+**Where it is:** Governance & audit → **Connectors & human review**
 (`/power-platform/connectors`). The menu entry opens the catalog, and the same
 workspace holds Advanced policies, Flow operations, and Human review requests.
 The page offers a card **Gallery** (icon, name, publisher, tier as text, the full
