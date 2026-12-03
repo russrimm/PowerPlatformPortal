@@ -34,8 +34,9 @@ import { GET } from '@/app/api/power-platform/posture/route'
 import { GET as GET_SIGNAL } from '@/app/api/power-platform/posture/[signal]/route'
 import { DelegatedAuthRequiredError } from '@/lib/auth/errors'
 import {
-  applyPostureResult, buildAttentionItems, checkProblems, countPostureChecks, describeNoAttention, initialPostureEntries,
-  pickFixAccess, postureChecks, postureSignals, startPostureRefresh, summarizeCapacity, summarizeEnvironments,
+  applyPostureResult, buildAttentionItems, checkProblems, countPostureChecks, describeNoAttention, describeRequestFailure,
+  initialPostureEntries, pickFixAccess, postureChecks, postureSignals, retryableSignals, startPostureRefresh,
+  summarizeCapacity, summarizeEnvironments,
   type PostureReport, type PostureSignalResponse,
 } from '@/lib/power-platform/posture'
 import type { DriftSnapshot } from '@/lib/power-platform/drift/types'
@@ -406,15 +407,15 @@ describe('check state in the browser', () => {
 
   it('counts a failed request as a check that could not run, and keeps the reason only when the server gave one', () => {
     const started = initialPostureEntries()
-    const noReason = applyPostureResult(started, 'drift', { ok: false, access: null })
+    const noReason = applyPostureResult(started, 'drift', { ok: false, failure: { kind: 'portal' } })
     expect(postureChecks(noReason).drift).toMatchObject({ status: 'unavailable' })
     expect(postureChecks(noReason).drift?.cause).toBeUndefined()
-    expect(checkProblems(noReason)).toEqual([{ signal: 'drift', label: 'Tenant drift', state: null }])
+    expect(checkProblems(noReason)).toEqual([{ signal: 'drift', label: 'Tenant drift', state: null, kind: 'portal', retryable: true }])
     expect(pickFixAccess(checkProblems(noReason))).toBeNull()
 
     const expired = applyPostureResult(started, 'review', {
       ok: false,
-      access: { cause: 'session_expired' } as never,
+      failure: { kind: 'access', access: { cause: 'session_expired' } as never },
     })
     expect(postureChecks(expired).review).toMatchObject({ status: 'unauthorized', cause: 'session_expired' })
   })
@@ -423,7 +424,7 @@ describe('check state in the browser', () => {
     const shown = applyPostureResult(initialPostureEntries(), 'review', answered(4))
     const refreshing = startPostureRefresh(shown)
     expect(refreshing.review).toMatchObject({ loading: true, tile: { pending: 4 } })
-    const failed = applyPostureResult(refreshing, 'review', { ok: false, access: null })
+    const failed = applyPostureResult(refreshing, 'review', { ok: false, failure: { kind: 'network' } })
     expect(failed.review).toMatchObject({ loading: false, failed: true, tile: { pending: 4 } })
     expect(checkProblems(failed).find(problem => problem.signal === 'review')).toBeUndefined()
   })
@@ -443,5 +444,71 @@ describe('check state in the browser', () => {
     ])
     expect(pickFixAccess(problems)).toEqual({ kind: 'consent', affected: ['activity'] })
     expect(pickFixAccess(problems.filter(problem => problem.signal === 'review'))).toEqual({ kind: 'sign-in', affected: ['review'] })
+  })
+})
+
+describe('checks that failed to load', () => {
+  const answered = { ok: true as const, generatedAt: now.toISOString(), tile: { status: 'ok' as const, pending: 1 } as never }
+  const blocked = (cause: string) => ({
+    ok: true as const, generatedAt: now.toISOString(), tile: { status: 'unauthorized' as const, pending: 0, cause } as never,
+  })
+
+  /** capacity: portal error, drift: network, review: consent needed, activity: ran, environments: still loading. */
+  const mixed = () => {
+    let entries = initialPostureEntries()
+    entries = applyPostureResult(entries, 'capacity', { ok: false, failure: { kind: 'portal' } })
+    entries = applyPostureResult(entries, 'drift', { ok: false, failure: { kind: 'network' } })
+    entries = applyPostureResult(entries, 'review', blocked('consent_required'))
+    entries = applyPostureResult(entries, 'activity', answered)
+    return entries
+  }
+
+  it('tells a portal error and a network failure apart from access, and says which can be asked again', () => {
+    expect(checkProblems(mixed()).map(problem => [problem.signal, problem.kind, problem.retryable])).toEqual([
+      ['capacity', 'portal', true], ['drift', 'network', true], ['review', 'access', false],
+    ])
+  })
+
+  it('asks again only for failed checks, never a check that ran, is loading, or needs a person to act', () => {
+    const entries = mixed()
+    expect(retryableSignals(entries)).toEqual(['capacity', 'drift'])
+
+    const retrying = startPostureRefresh(entries, retryableSignals(entries))
+    expect(retrying.capacity).toMatchObject({ loading: true, failed: false, failure: null })
+    expect(retrying.drift).toMatchObject({ loading: true, failed: false, failure: null })
+    // Everything else is the very same entry it was before.
+    expect(retrying.review).toBe(entries.review)
+    expect(retrying.activity).toBe(entries.activity)
+    expect(retrying.environments).toBe(entries.environments)
+    expect(retryableSignals(retrying)).toEqual([])
+  })
+
+  it('retries a service fault the server reported on a tile, but not a sign-in or consent gap', () => {
+    let entries = initialPostureEntries()
+    entries = applyPostureResult(entries, 'capacity', blocked('service_unavailable'))
+    entries = applyPostureResult(entries, 'drift', blocked('storage_unavailable'))
+    entries = applyPostureResult(entries, 'review', blocked('session_expired'))
+    entries = applyPostureResult(entries, 'activity', blocked('portal_permission'))
+    expect(retryableSignals(entries)).toEqual(['capacity', 'drift'])
+  })
+
+  it('retries a failed request that has no named cause, even when an earlier figure is still shown', () => {
+    const shown = applyPostureResult(initialPostureEntries(), 'review', answered)
+    const failed = applyPostureResult(startPostureRefresh(shown), 'review', { ok: false, failure: { kind: 'portal' } })
+    expect(retryableSignals(failed)).toEqual(['review'])
+  })
+
+  it('names the failure once, so five checks that failed the same way are one sentence', () => {
+    expect(describeRequestFailure('portal', 5)).toBe(
+      'All 5 checks failed because the portal hit an error. Try again; if it keeps failing, check the server log.',
+    )
+    expect(describeRequestFailure('portal', 1)).toBe(
+      'The portal hit an error loading this check. Try again; if it keeps failing, check the server log.',
+    )
+    expect(describeRequestFailure('portal', 3)).toMatch(/^3 checks failed because the portal hit an error\./)
+    expect(describeRequestFailure('network', 5)).toBe(
+      'All 5 checks failed because the portal could not be reached. Check your connection, then try again.',
+    )
+    expect(describeRequestFailure('network', 1)).toContain('could not be reached while loading this check')
   })
 })

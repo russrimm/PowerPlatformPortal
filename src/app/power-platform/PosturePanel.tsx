@@ -12,6 +12,7 @@ import {
   buildAttentionItems,
   countPostureChecks,
   describeNoAttention,
+  describeRequestFailure,
   pickFixAccess,
   type AttentionItem,
   type AttentionLevel,
@@ -93,11 +94,13 @@ export interface AttentionStripProps {
   /** A refresh failed for a check whose earlier figures are still shown. */
   staleFigures?: boolean
   onRefresh: () => void
+  /** Asks again for only the checks that failed. Shown beside the out-of-date notice. */
+  onRetry?: () => void
   now?: Date
 }
 
 /** What needs attention, at most three rows at a time, built only from checks that ran. */
-export function AttentionStrip({ signals, checks, problems, updatedAt, loading, staleFigures = false, onRefresh, now }: AttentionStripProps) {
+export function AttentionStrip({ signals, checks, problems, updatedAt, loading, staleFigures = false, onRefresh, onRetry, now }: AttentionStripProps) {
   const [expanded, setExpanded] = useState(false)
   const attention = buildAttentionItems(signals, now)
   const { couldNotRun, pending, total } = countPostureChecks(checks)
@@ -125,8 +128,14 @@ export function AttentionStrip({ signals, checks, problems, updatedAt, loading, 
       </div>
 
       {staleFigures && (
-        <p role="status" className="portal-standard-muted mb-3 text-xs">
-          Refreshing failed, so some of these figures may be out of date.
+        <p role="status" className="portal-standard-muted mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <span>Refreshing failed, so some of these figures may be out of date.</span>
+          {onRetry && !loading && (
+            <button type="button" className={RETRY_BUTTON} onClick={onRetry}>
+              <ArrowPathIcon className="h-4 w-4" aria-hidden="true" />
+              Try again
+            </button>
+          )}
         </p>
       )}
 
@@ -239,48 +248,72 @@ function GlanceTile({ stat }: { stat: GlanceStat }) {
 
 interface ProblemGroup {
   key: string
+  kind: CheckProblem['kind']
   state: AccessState | null
   labels: string[]
 }
 
-/** One entry per distinct reason, so five checks blocked by the same gap read as one explanation. */
+/** One entry per distinct reason, so five checks that failed the same way read as one explanation. */
 function groupProblems(problems: readonly CheckProblem[]): ProblemGroup[] {
   const groups = new Map<string, ProblemGroup>()
   for (const problem of problems) {
-    const key = problem.state ? `${problem.state.cause}|${problem.state.requirement ?? ''}` : 'not-loaded'
+    const key = problem.state ? `${problem.state.cause}|${problem.state.requirement ?? ''}` : problem.kind
     const group = groups.get(key)
     if (group) group.labels.push(problem.label)
-    else groups.set(key, { key, state: problem.state, labels: [problem.label] })
+    else groups.set(key, { key, kind: problem.kind, state: problem.state, labels: [problem.label] })
   }
   return [...groups.values()]
 }
 
-/** Checks that could not run are one line, with the reasons a click away. */
+const RETRY_BUTTON = 'portal-btn portal-btn-secondary portal-btn-sm inline-flex items-center gap-2'
+
+/**
+ * Checks that could not run are one line, with the reasons a click away. Checks that
+ * failed for the same reason share one explanation, and a Try again button asks again
+ * for only the ones a second request could fix.
+ */
 export function UnavailableChecks({
   problems, open, onRetry,
 }: { problems: readonly CheckProblem[]; open?: boolean; onRetry?: () => void }) {
   if (problems.length === 0) return null
   const count = problems.length
+  const retryable = problems.filter(problem => problem.retryable).length
   return (
-    <details open={open} className="mt-3 text-sm" data-unavailable-checks={count}>
-      <summary className="cursor-pointer py-1 font-medium">
-        {count} {count === 1 ? 'check' : 'checks'} unavailable: why?
-      </summary>
-      <div className="mt-3 space-y-4">
-        {groupProblems(problems).map(group => (
-          <div key={group.key}>
-            <p className="mb-1 text-xs font-medium">Affects: {group.labels.join(', ')}</p>
-            {group.state ? (
-              <AccessStateNotice state={group.state} headingLevel={3} onRetry={onRetry} />
-            ) : (
-              <p role="alert" className="portal-standard-status portal-standard-status-danger rounded-lg p-3 text-sm">
-                {group.labels.join(', ')} could not be loaded. Try refreshing.
-              </p>
-            )}
-          </div>
-        ))}
-      </div>
-    </details>
+    <div className="mt-3 text-sm" data-unavailable-checks={count}>
+      <details open={open}>
+        <summary className="cursor-pointer py-1 font-medium">
+          {count} {count === 1 ? 'check' : 'checks'} unavailable: why?
+        </summary>
+        <div className="mt-3 space-y-4">
+          {groupProblems(problems).map(group => {
+            const everything = group.labels.length >= POSTURE_SIGNALS.length
+            return (
+              <div key={group.key}>
+                {(group.state || !everything) && (
+                  <p className="mb-1 text-xs font-medium">
+                    Affects: {everything ? `all ${POSTURE_SIGNALS.length} checks` : group.labels.join(', ')}
+                  </p>
+                )}
+                {group.state ? (
+                  <AccessStateNotice state={group.state} headingLevel={3} onRetry={onRetry} />
+                ) : (
+                  <p role="alert" data-failure-kind={group.kind} className="portal-standard-status portal-standard-status-danger rounded-lg p-3 text-sm">
+                    {describeRequestFailure(group.kind === 'network' ? 'network' : 'portal', group.labels.length)}
+                  </p>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </details>
+      {onRetry && retryable > 0 && (
+        <button type="button" className={`${RETRY_BUTTON} mt-2`} onClick={onRetry}>
+          <ArrowPathIcon className="h-4 w-4" aria-hidden="true" />
+          Try again
+          <span className="sr-only"> for {checkCount(retryable)}</span>
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -325,11 +358,12 @@ export function NeedsAttention() {
       loading={posture.loading}
       staleFigures={posture.staleFigures}
       onRefresh={posture.refresh}
+      onRetry={posture.retry}
     />
   )
 }
 
 export function AtAGlance() {
   const posture = usePosture()
-  return <GlanceRow signals={posture.signals} checks={posture.checks} problems={posture.problems} onRetry={posture.refresh} />
+  return <GlanceRow signals={posture.signals} checks={posture.checks} problems={posture.problems} onRetry={posture.retry} />
 }

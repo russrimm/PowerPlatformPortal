@@ -172,4 +172,11 @@ describe('attention strip', () => {
     const markup = render(value, { problems: problemsFor({ review: value.review }) })
     expect(markup).not.toContain('Fix access')
   })
+
+  it('offers Try again beside the out-of-date notice only while nothing is loading', () => {
+    const retry = (extra: Record<string, unknown>) => render(report(), { staleFigures: true, onRetry: () => undefined, ...extra })
+    expect(retry({})).toMatch(/Refreshing failed[\s\S]*<button[^>]*>(?:<svg[\s\S]*?<\/svg>)?Try again<\/button>/)
+    expect(retry({ loading: true })).not.toContain('Try again')
+    expect(render(report(), { staleFigures: true })).not.toContain('Try again')
+  })
 })

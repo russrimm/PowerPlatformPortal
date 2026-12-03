@@ -343,17 +343,27 @@ export interface PostureSignalEntry<K extends PostureSignal = PostureSignal> {
   generatedAt: string | null
   /** The last request failed, so a kept tile may be out of date. */
   failed: boolean
-  /** Why the request failed, when the server's own signals said. Never guessed from a status alone. */
-  access: AccessState | null
+  /** How the last request failed. Null until one does. */
+  failure: PostureFailure | null
 }
 
 export type PostureEntries = { [K in PostureSignal]: PostureSignalEntry<K> }
 
+/**
+ * Why a request for one check failed. Only the server's own signals name an access
+ * cause; every other failure says whether the portal answered with an error or could
+ * not be reached, and never guesses a permission problem from a status alone.
+ */
+export type PostureFailure =
+  | { kind: 'access'; access: AccessState }
+  | { kind: 'portal' }
+  | { kind: 'network' }
+
 export type PostureFetchResult<K extends PostureSignal = PostureSignal> =
   | { ok: true; tile: PostureSignalMap[K]; generatedAt: string }
-  | { ok: false; access: AccessState | null }
+  | { ok: false; failure: PostureFailure }
 
-const WAITING: PostureSignalEntry = { loading: true, tile: null, generatedAt: null, failed: false, access: null }
+const WAITING: PostureSignalEntry = { loading: true, tile: null, generatedAt: null, failed: false, failure: null }
 
 export function initialPostureEntries(): PostureEntries {
   return {
@@ -362,10 +372,18 @@ export function initialPostureEntries(): PostureEntries {
   } as PostureEntries
 }
 
-/** Marks every check as loading again while keeping the tiles already shown. */
-export function startPostureRefresh(entries: PostureEntries): PostureEntries {
+/**
+ * Marks checks as loading again while keeping the tiles already shown. Without
+ * `signals` every check is marked; with them, the other checks are left as they are.
+ */
+export function startPostureRefresh(
+  entries: PostureEntries, signals: readonly PostureSignal[] = POSTURE_SIGNALS,
+): PostureEntries {
   return Object.fromEntries(
-    POSTURE_SIGNALS.map(signal => [signal, { ...entries[signal], loading: true, failed: false, access: null }]),
+    POSTURE_SIGNALS.map(signal => [
+      signal,
+      signals.includes(signal) ? { ...entries[signal], loading: true, failed: false, failure: null } : entries[signal],
+    ]),
   ) as unknown as PostureEntries
 }
 
@@ -373,8 +391,8 @@ export function applyPostureResult<K extends PostureSignal>(
   entries: PostureEntries, signal: K, result: PostureFetchResult<K>,
 ): PostureEntries {
   const next: PostureSignalEntry<K> = result.ok
-    ? { loading: false, tile: result.tile, generatedAt: result.generatedAt, failed: false, access: null }
-    : { ...(entries[signal] as PostureSignalEntry<K>), loading: false, failed: true, access: result.access }
+    ? { loading: false, tile: result.tile, generatedAt: result.generatedAt, failed: false, failure: null }
+    : { ...(entries[signal] as PostureSignalEntry<K>), loading: false, failed: true, failure: result.failure }
   return { ...entries, [signal]: next }
 }
 
@@ -396,10 +414,10 @@ const DENIED_CAUSES: ReadonlySet<AccessCause> = new Set([
 export function postureChecks(entries: PostureEntries): PostureChecks {
   const checks: PostureChecks = {}
   for (const signal of POSTURE_SIGNALS) {
-    const { tile, failed, access } = entries[signal]
+    const { tile, failed, failure } = entries[signal]
     if (tile) checks[signal] = tile
     else if (failed) {
-      const cause = access?.cause
+      const cause = failure?.kind === 'access' ? failure.access.cause : undefined
       checks[signal] = {
         status: cause && DENIED_CAUSES.has(cause) ? 'unauthorized' : 'unavailable',
         note: 'This check could not be loaded.',
@@ -410,32 +428,79 @@ export function postureChecks(entries: PostureEntries): PostureChecks {
   return checks
 }
 
+/** Causes a second request can clear. Every other cause needs a person to act first. */
+const RETRYABLE_CAUSES: ReadonlySet<AccessCause> = new Set(['service_unavailable', 'storage_unavailable'])
+
+function isRetryable(entry: PostureSignalEntry): boolean {
+  if (entry.loading) return false
+  if (entry.failed) {
+    const failure = entry.failure
+    return failure === null || failure.kind !== 'access' || RETRYABLE_CAUSES.has(failure.access.cause)
+  }
+  // A tile that answered without a cause reads as a service that did not respond.
+  return entry.tile !== null && entry.tile.status !== 'ok' && RETRYABLE_CAUSES.has(entry.tile.cause ?? 'service_unavailable')
+}
+
+/**
+ * The checks worth asking for again: a request that failed, or a tile the server
+ * reported as a service fault. A check that is loading, ran, or is blocked by access
+ * is left out, so "Try again" never repeats work that cannot change.
+ */
+export function retryableSignals(entries: PostureEntries): PostureSignal[] {
+  return POSTURE_SIGNALS.filter(signal => isRetryable(entries[signal]))
+}
+
 export interface CheckProblem {
   signal: PostureSignal
   label: string
   /** Null when the failure carried no signal the server vouches for, so no cause is claimed. */
   state: AccessState | null
+  /** `access` always has a state; `portal` and `network` never do. */
+  kind: PostureFailure['kind']
+  /** Asking again could fix it. */
+  retryable: boolean
 }
 
 /** Why each check that could not run, did not. A kept tile with a failed refresh is not listed. */
 export function checkProblems(entries: PostureEntries): CheckProblem[] {
   const problems: CheckProblem[] = []
   for (const signal of POSTURE_SIGNALS) {
-    const { tile, failed, access } = entries[signal]
+    const entry = entries[signal]
+    const { tile, failed, failure } = entry
     const label = POSTURE_SIGNAL_LABELS[signal]
+    const retryable = isRetryable(entry)
     if (tile && tile.status !== 'ok') {
       problems.push({
-        signal, label,
+        signal, label, kind: 'access', retryable,
         state: accessStateForCause(
           { cause: tile.cause ?? 'service_unavailable', requiredPermission: tile.requiredPermission, requiredScopes: tile.requiredScopes },
           { subject: label.toLowerCase() },
         ),
       })
-    } else if (!tile && failed) {
-      problems.push({ signal, label, state: access })
+    } else if (!tile && failed && failure) {
+      problems.push({ signal, label, kind: failure.kind, retryable, state: failure.kind === 'access' ? failure.access : null })
     }
   }
   return problems
+}
+
+/**
+ * What to tell the user when requests for checks failed without an access cause. It
+ * says whether the portal itself answered with an error or could not be reached, and
+ * folds checks that failed the same way into one sentence.
+ */
+export function describeRequestFailure(kind: 'portal' | 'network', count: number): string {
+  const total = POSTURE_SIGNALS.length
+  if (kind === 'portal') {
+    const next = 'Try again; if it keeps failing, check the server log.'
+    if (count >= total) return `All ${total} checks failed because the portal hit an error. ${next}`
+    if (count === 1) return `The portal hit an error loading this check. ${next}`
+    return `${count} checks failed because the portal hit an error. ${next}`
+  }
+  const next = 'Check your connection, then try again.'
+  if (count >= total) return `All ${total} checks failed because the portal could not be reached. ${next}`
+  if (count === 1) return `The portal could not be reached while loading this check. ${next}`
+  return `${count} checks failed because the portal could not be reached. ${next}`
 }
 
 export interface FixAccess {

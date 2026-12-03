@@ -19,7 +19,9 @@ import { JobCards } from '@/components/home/HomeJobs'
 import { collectNavSearchResults, mapAreasToNavGroups } from '@/components/nav/navModel'
 import { HOME_JOBS, HOME_RESOURCES } from '@/lib/home-jobs'
 import type { PostureFetchResult, PostureSignal } from '@/lib/power-platform/posture'
-import { POSTURE_SIGNALS } from '@/lib/power-platform/posture'
+import {
+  POSTURE_SIGNALS, applyPostureResult, checkProblems, initialPostureEntries, retryableSignals, startPostureRefresh,
+} from '@/lib/power-platform/posture'
 import { ROUTES, buildBreadcrumbTrail } from '@/lib/route-registry'
 
 const root = path.resolve(import.meta.dirname, '..', '..')
@@ -148,7 +150,7 @@ describe('loading each check on its own', () => {
     expect(arrived.at(-1)).toBe('environments')
   })
 
-  it('reports a rejected request as that check failing, with the reason only when the server gave one', async () => {
+  it('says why each request failed: the server\'s own access signals, a portal error, or a dropped connection', async () => {
     const results: Record<string, PostureFetchResult | null> = {}
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       const signal = url.split('/').at(-1)
@@ -160,13 +162,58 @@ describe('loading each check on its own', () => {
     }))
     for (const signal of POSTURE_SIGNALS) results[signal] = await fetchPostureSignal(signal, new AbortController().signal)
 
-    expect(results.environments).toMatchObject({ ok: false, access: { cause: 'session_expired' } })
-    expect(results.capacity).toMatchObject({ ok: false, access: { cause: 'portal_permission' } })
-    // A bare 500, a dropped connection, and a body that is not a tile are failures with no claimed cause.
-    expect(results.drift).toEqual({ ok: false, access: null })
-    expect(results.review).toEqual({ ok: false, access: null })
-    expect(results.activity).toEqual({ ok: false, access: null })
+    expect(results.environments).toMatchObject({ ok: false, failure: { kind: 'access', access: { cause: 'session_expired' } } })
+    expect(results.capacity).toMatchObject({ ok: false, failure: { kind: 'access', access: { cause: 'portal_permission' } } })
+    // A bare 500 and a 200 that is not a tile are the portal's fault, a dropped connection is the network's, and none claims an access cause.
+    expect(results.drift).toEqual({ ok: false, failure: { kind: 'portal' } })
+    expect(results.review).toEqual({ ok: false, failure: { kind: 'network' } })
+    expect(results.activity).toEqual({ ok: false, failure: { kind: 'portal' } })
     expect(JSON.stringify(results)).not.toMatch(/contoso|secret/)
+  })
+
+  it('reads an unreadable 200 body as a portal fault and a 5xx page that is not JSON as a portal error', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (
+      url.endsWith('/drift')
+        ? new Response('<html>Bad gateway</html>', { status: 502 })
+        : new Response('not json', { status: 200 })
+    )))
+    expect(await fetchPostureSignal('drift', new AbortController().signal)).toEqual({ ok: false, failure: { kind: 'portal' } })
+    expect(await fetchPostureSignal('review', new AbortController().signal)).toEqual({ ok: false, failure: { kind: 'portal' } })
+  })
+
+  it('asks again for only the checks that failed and leaves the figures that loaded alone', async () => {
+    const requested: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      requested.push(url.split('/').at(-1) as string)
+      return jsonResponse(okBody(url.split('/').at(-1) as PostureSignal))
+    }))
+
+    // Environments and drift failed (portal error, dropped connection); capacity needs consent; review and activity ran.
+    const tile = { status: 'ok' as const, pending: 7 }
+    let entries = initialPostureEntries()
+    entries = applyPostureResult(entries, 'environments', { ok: false, failure: { kind: 'portal' } })
+    entries = applyPostureResult(entries, 'drift', { ok: false, failure: { kind: 'network' } })
+    entries = applyPostureResult(entries, 'capacity', {
+      ok: true, generatedAt: 'then', tile: { status: 'unauthorized', cause: 'consent_required' } as never,
+    })
+    entries = applyPostureResult(entries, 'review', { ok: true, generatedAt: 'then', tile: tile as never })
+    entries = applyPostureResult(entries, 'activity', { ok: true, generatedAt: 'then', tile: tile as never })
+
+    const targets = retryableSignals(entries)
+    expect(targets).toEqual(['environments', 'drift'])
+    entries = startPostureRefresh(entries, targets)
+    await loadPostureSignals({
+      signal: new AbortController().signal,
+      signals: targets,
+      onResult: (signal, result) => { entries = applyPostureResult(entries, signal, result) },
+    })
+
+    expect(requested.sort()).toEqual(['drift', 'environments'])
+    expect(entries.environments).toMatchObject({ loading: false, failed: false, failure: null, tile: { status: 'ok' } })
+    expect(entries.drift).toMatchObject({ loading: false, failed: false, failure: null, tile: { status: 'ok' } })
+    expect(entries.review.tile).toBe(tile)
+    expect(entries.activity.generatedAt).toBe('then')
+    expect(checkProblems(entries).map(problem => problem.signal)).toEqual(['capacity'])
   })
 
   it('ignores answers that arrive after the page asked to stop', async () => {

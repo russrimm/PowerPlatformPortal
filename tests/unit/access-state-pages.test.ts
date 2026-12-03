@@ -62,6 +62,56 @@ describe('home overview access gate', () => {
   })
 })
 
+describe('tenant posture checks that failed to load', () => {
+  const failures = (kinds: Partial<Record<PostureSignal, 'portal' | 'network'>>) => {
+    let entries = initialPostureEntries()
+    for (const signal of POSTURE_SIGNALS) {
+      const kind = kinds[signal]
+      if (kind) entries = applyPostureResult(entries, signal, { ok: false, failure: { kind } })
+    }
+    return entries
+  }
+  const renderWithRetry = (entries: PostureEntries) =>
+    renderToStaticMarkup(createElement(GlanceRow, {
+      signals: postureSignals(entries), checks: postureChecks(entries), problems: checkProblems(entries), onRetry: () => undefined,
+    }))
+  const everyCheck = Object.fromEntries(POSTURE_SIGNALS.map(signal => [signal, 'portal' as const]))
+  // The explanation also says "Try again", so look for the button itself.
+  const hasRetryButton = (html: string) => /<button[^>]*>(?:<svg[\s\S]*?<\/svg>)?Try again/.test(html)
+
+  it('folds five checks that failed the same way into one line, with a Try again button', () => {
+    const html = renderWithRetry(failures(everyCheck))
+    expect(html.match(/All 5 checks failed because the portal hit an error\./g)).toHaveLength(1)
+    expect(html).toContain('check the server log')
+    expect(html).toContain('5 checks unavailable: why?')
+    expect(hasRetryButton(html)).toBe(true)
+    // The old merged sentence named every check as one failure and gave no cause.
+    expect(html).not.toContain('Try refreshing')
+    expect(html).not.toContain('Environments, Dataverse capacity')
+  })
+
+  it('keeps a portal error, a dropped connection, and an access gap on separate lines, and retries only the first two', () => {
+    let entries = failures({ environments: 'portal', capacity: 'portal', drift: 'network' })
+    entries = applyPostureResult(entries, 'review', {
+      ok: true, generatedAt: '2026-11-22T12:00:00.000Z', tile: tile({ status: 'unauthorized', cause: 'consent_required' }) as never,
+    })
+    const html = renderWithRetry(entries)
+    expect(html).toContain('2 checks failed because the portal hit an error.')
+    expect(html).toContain('The portal could not be reached while loading this check.')
+    expect(html).toContain('Admin consent is needed')
+    expect(html).toContain('Affects: Environments, Dataverse capacity')
+    expect(hasRetryButton(html)).toBe(true)
+    expect(html).toContain('for 3 checks')
+    expect(html).not.toMatch(/Try refreshing|data-access-cause="service_unavailable"/)
+  })
+
+  it('offers no Try again when nothing can be fixed by asking again, or when the page cannot retry', () => {
+    const gap = entriesWith({ activity: tile({ status: 'unauthorized', cause: 'portal_permission', requiredPermission: 'audit.view' }) })
+    expect(hasRetryButton(renderWithRetry(gap))).toBe(false)
+    expect(hasRetryButton(render(failures(everyCheck)))).toBe(false)
+  })
+})
+
 describe('tenant posture checks that could not run', () => {
   it('shows a healthy check as a figure, with no explanation', () => {
     const html = render(entriesWith({ activity: { status: 'ok', actions: 12, capped: false } as never }))
