@@ -3,7 +3,7 @@
 import { useApiData } from '@/lib/apiClient';
 import { getCsrfCookieCandidates } from '@/lib/authCookies';
 import { buildNativePortalLink } from '@/lib/nativePortalLinks';
-import { NoSymbolIcon, PlayIcon, PuzzlePieceIcon, ShareIcon } from '@heroicons/react/24/outline';
+import { ChatBubbleLeftRightIcon, NoSymbolIcon, PlayIcon, PuzzlePieceIcon, ShareIcon } from '@heroicons/react/24/outline';
 import { ColumnsButton } from '@/components/ui/columns-button';
 import PageHeader from '@/app/components/PageHeader';
 import { formatCalendarDate } from '@/lib/time';
@@ -697,8 +697,7 @@ function PowerAppsContent() {
                                   title="Chat in Teams"
                                   aria-label={`Chat with ${ownerName || 'owner'} in Teams (opens in a new tab)`}
                                 >
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img src="/teams.svg" alt="" className="w-3 h-3" />
+                                  <ChatBubbleLeftRightIcon className="w-3 h-3" aria-hidden="true" />
                                 </a>
                               </div>
                             )}
