@@ -1065,7 +1065,7 @@
     "src/app/power-platform/user-access/page.tsx": "8d982eb709f3b4ba65d3baf5313675177ff632647db7865d2c2aaf95eb044100"
   },
   "themeHashes": {
-    "src/app/globals.css": "82ada48e21465762934e5a1cf8de9e7bd105a9fb864c252a4d9877aafda9b036",
+    "src/app/globals.css": "4c9ec1fa120a52a28a14c80def31a4195077729e2a2ea272974d13c63656012c",
     "src/app/components/ThemeProvider.tsx": "95a689b9864e1bfb367c2db5990267737518e02a59886c9ccf12f7c635b7ced4",
     "src/app/components/ThemeSelector.tsx": "ac101feddc7714cfa8e8c6bce14389b3a60dc0a567f94842bb99267874606fe2"
   }

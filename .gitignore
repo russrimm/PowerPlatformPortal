@@ -110,9 +110,6 @@ powerplatformapp_*
 out
 /release-package/
 
-# Optional local FormatFX clone; the application uses src/lib/formatfx and public/formatfx.
-/formatfx/
-
 # Nuxt.js build / generate output
 .nuxt
 dist

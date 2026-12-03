@@ -26,14 +26,6 @@ const NOTES = {
     license: 'MIT (per upstream license file)',
     note: 'package.json declares no license; the upstream repository (github.com/fabiospampinato/khroma) ships an MIT license file. Pulled in by mermaid.',
   },
-  duck: {
-    license: 'BSD-2-Clause (per upstream)',
-    note: 'The registry metadata says "BSD"; the upstream repository (github.com/mwilliamson/duck.js) declares BSD-2-Clause in package.json and ships the 2-clause text. Pulled in by mammoth > lop.',
-  },
-  gsap: {
-    license: "GSAP Standard 'no charge' license (not an OSI license)",
-    note: 'Terms: https://gsap.com/standard-license. Review them before redistributing a build that includes this package.',
-  },
   jszip: {
     license: 'MIT OR GPL-3.0-or-later (dual licensed)',
     note: 'Used here under the MIT option.',
