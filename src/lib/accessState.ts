@@ -147,6 +147,9 @@ const KNOWN_AUDIENCES: Record<string, KnownResource> = {
   'https://service.flow.microsoft.com//.default': { resource: 'Microsoft Flow Service', scopes: ['Flows.Read.All'] },
   'https://management.azure.com/.default': { resource: 'Azure Service Management', scopes: ['user_impersonation'] },
   'https://api.loganalytics.io/.default': { resource: 'Azure Monitor Logs', scopes: [] },
+  'https://purview.azure.net/.default': { resource: 'Microsoft Purview', scopes: ['Purview.DelegatedAccess'] },
+  '96ff4394-9197-43aa-b393-6a41652e21f8/.default': { resource: 'Power Virtual Agents (Copilot Studio)', scopes: ['user_impersonation'] },
+  'https://cognitiveservices.azure.com/.default': { resource: 'Azure AI inference', scopes: [] },
 }
 
 // An organization's Dataverse host names the tenant, so only the product is shown.

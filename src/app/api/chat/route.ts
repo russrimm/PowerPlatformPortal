@@ -19,6 +19,7 @@ type ChatActionConfirmationErrorCode,
 import { readDataverseRows,singlePageCompleteness } from '@/lib/chatToolPaging'
 import { getDataverseTokenForUser } from '@/lib/dataverseToken'
 import { getAzureAiToken,getBapTokenForUser,getGraphClientForUser,getPowerAppsTokenForUser,getPowerPlatformTokenForUser } from '@/lib/graphClient'
+import { AiEndpointError, assertAzureAiUrl, requireAzureAiEndpoint } from '@/lib/aiEndpoint'
 import { invalidBodyResponse } from '@/lib/invalidBodyResponse'
 import { INVENTORY_QUERY_URL } from '@/lib/power-platform-inventory-api'
 import { PortalChatRequestSchema } from '@/lib/schemas/remaining-validation'
@@ -1290,14 +1291,23 @@ export async function POST(request: NextRequest) {
     }
 
     // Get Azure AI credentials
-    const endpoint = process.env.AZURE_ENDPOINT
     const deploymentName = process.env.AZURE_AI_DEPLOYMENT
 
-    if (!endpoint || !deploymentName) {
+    if (!process.env.AZURE_ENDPOINT || !deploymentName) {
       return NextResponse.json(
         { error: 'Azure AI is not configured' },
         { status: 500 }
       )
+    }
+    // The destination of the Entra token is checked before the token is requested.
+    let endpoint: string
+    try {
+      endpoint = requireAzureAiEndpoint()
+    } catch (err) {
+      if (err instanceof AiEndpointError) {
+        return NextResponse.json({ error: err.message, code: err.code }, { status: err.status })
+      }
+      throw err
     }
 
     const azureEndpoint = endpoint
@@ -1305,6 +1315,15 @@ export async function POST(request: NextRequest) {
 
     // Build the API URL — detects Responses API vs Chat Completions automatically
     const chatUrl = buildChatCompletionsUrl(azureEndpoint, azureDeployment)
+    // The built URL must still be an Azure AI account URL before any token is requested.
+    try {
+      assertAzureAiUrl(chatUrl)
+    } catch (err) {
+      if (err instanceof AiEndpointError) {
+        return NextResponse.json({ error: err.message, code: err.code }, { status: err.status })
+      }
+      throw err
+    }
     const useResponsesApi = chatUrl.includes('/responses')
 
     // Get Azure AI token (cached). The audience depends on the ROUTE, not the host:
@@ -1389,6 +1408,7 @@ Use pa_list_environments to discover environments and their instanceUrl before c
 
         const response = await fetch(chatUrl, {
           method: 'POST',
+          redirect: 'error',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${azureToken}`,
@@ -1465,6 +1485,7 @@ Use pa_list_environments to discover environments and their instanceUrl before c
 
         let response = await fetch(chatUrl, {
           method: 'POST',
+          redirect: 'error',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${azureToken}`,
@@ -1487,6 +1508,7 @@ Use pa_list_environments to discover environments and their instanceUrl before c
             const noToolsBody = { messages: conversationMessages, max_completion_tokens: 800 }
             response = await fetch(chatUrl, {
               method: 'POST',
+              redirect: 'error',
               headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${azureToken}` },
               body: JSON.stringify(noToolsBody),
             })

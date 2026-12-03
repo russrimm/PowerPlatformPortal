@@ -30,6 +30,7 @@ function routes(directory: string, convention: string): string[] {
     .sort()
 }
 const supplementalApis = [
+  '/api/admin/setup-verification',
   '/api/admin/storage-health',
   '/api/agents/analyze-instructions',
   '/api/audit-log-queries', '/api/audit-log-queries/[queryId]', '/api/audit-log-queries/[queryId]/records',
@@ -73,7 +74,7 @@ describe('standalone Power Platform extraction', () => {
 
   it('exposes only Power Platform pages and necessary account/tenant support', () => {
     const pages = routes('', 'page.tsx').filter(route => !route.startsWith('/power-platform'))
-    expect(pages).toEqual(['/', '/force-signout', '/multi-tenant/admin', '/profile', '/signout'])
+    expect(pages).toEqual(['/', '/force-signout', '/multi-tenant/admin', '/multi-tenant/admin/setup-verification', '/profile', '/signout'])
     expect(routes('api', 'route.ts').filter(route => !route.startsWith('/api/power-platform/')))
       .toEqual(supplementalApis)
   })
@@ -95,7 +96,7 @@ describe('standalone Power Platform extraction', () => {
       'Governance & audit', 'Costs, capacity & usage',
     ])
     expect(Object.keys(ROUTES).every(route =>
-      route.startsWith('/power-platform') || ['/', '/profile', '/signout', '/force-signout', '/multi-tenant/admin'].includes(route),
+      route.startsWith('/power-platform') || ['/', '/profile', '/signout', '/force-signout', '/multi-tenant/admin', '/multi-tenant/admin/setup-verification'].includes(route),
     )).toBe(true)
     for (const workspace of NAVIGATION_WORKSPACES) {
       expect(workspace.members.every(href => href.startsWith('/power-platform'))).toBe(true)

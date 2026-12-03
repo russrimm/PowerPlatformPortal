@@ -1,4 +1,5 @@
 import { isReasoningModel } from '@/lib/aiUtils'
+import { requireGithubModelsEndpoint } from '@/lib/aiEndpoint'
 
 export type GithubChatMessage = {
   role: 'system' | 'user' | 'assistant'
@@ -30,6 +31,8 @@ export async function callGithubChatCompletions(options: GithubChatOptions) {
   if (!token) {
     throw new Error('GitHub Models token missing. Set GITHUB_AI_PAT.')
   }
+  // The personal access token is only ever sent to a GitHub Models host, never elsewhere.
+  const target = requireGithubModelsEndpoint(endpoint)
 
   const model = options.model || defaultModel
   const payload: Record<string, unknown> = {
@@ -46,8 +49,9 @@ export async function callGithubChatCompletions(options: GithubChatOptions) {
 
   let response: Response
   try {
-    response = await fetch(endpoint, {
+    response = await fetch(target, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`,

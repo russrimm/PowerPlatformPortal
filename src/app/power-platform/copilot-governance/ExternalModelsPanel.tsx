@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowPathIcon, CheckCircleIcon, ExclamationTriangleIcon, CpuChipIcon } from '@heroicons/react/24/outline'
+import { AccessStateNotice } from '@/components/ui/access-state'
+import type { AccessState } from '@/lib/accessState'
+import { failureFromCaught, throwPanelFailure } from '@/lib/panelFailure'
 import { formatAbsoluteDateTime } from '@/lib/time'
 
 interface ExternalModelPolicy {
@@ -16,17 +19,7 @@ interface Payload {
   retrievedAt?: string
 }
 
-/** Prefer the API's safe `error` text; fall back to the HTTP status. */
-async function readApiError(res: Response, fallback: string): Promise<string> {
-  try {
-    const body = (await res.json()) as { error?: unknown }
-    if (body.error === 'reauth_required') return 'Sign in again to restore Power Platform access, then retry.'
-    if (typeof body.error === 'string' && body.error) return body.error
-  } catch {
-    /* non-JSON error body */
-  }
-  return `${fallback} (HTTP ${res.status})`
-}
+const SUBJECT = 'rule-based policies'
 
 export default function ExternalModelsPanel() {
   const [policies, setPolicies] = useState<ExternalModelPolicy[]>([])
@@ -34,21 +27,31 @@ export default function ExternalModelsPanel() {
   const [loading, setLoading] = useState(true)
   const [savingId, setSavingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [access, setAccess] = useState<AccessState | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [retrievedAt, setRetrievedAt] = useState<string | null>(null)
+
+  const showFailure = (err: unknown, fallback: string) => {
+    const failure = failureFromCaught(err, fallback)
+    setError(failure.access ? null : failure.message)
+    setAccess(failure.access)
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
     setError(null)
+    setAccess(null)
     try {
       const res = await fetch('/api/power-platform/governance/external-models', { cache: 'no-store' })
-      if (!res.ok) throw new Error(await readApiError(res, 'Unable to read rule-based policies'))
+      if (!res.ok) await throwPanelFailure(res, SUBJECT)
       const payload = (await res.json()) as Payload
       setPolicies(payload.policies ?? [])
       setRetrievedAt(payload.retrievedAt ?? null)
       setPending({})
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load External Models rule')
+      const failure = failureFromCaught(err, 'Failed to load External Models rule')
+      setError(failure.access ? null : failure.message)
+      setAccess(failure.access)
     } finally {
       setLoading(false)
     }
@@ -77,6 +80,7 @@ export default function ExternalModelsPanel() {
     if (!(p.policyId in pending)) return
     setSavingId(p.policyId)
     setError(null)
+    setAccess(null)
     setNotice(null)
     try {
       const res = await fetch('/api/power-platform/governance/external-models', {
@@ -84,11 +88,11 @@ export default function ExternalModelsPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ policyId: p.policyId, enabled: pending[p.policyId] }),
       })
-      if (!res.ok) throw new Error(await readApiError(res, 'Update failed'))
+      if (!res.ok) await throwPanelFailure(res, 'the External Models rule')
       setNotice(`Updated "${p.policyName}".`)
       await load()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save change')
+      showFailure(err, 'Failed to save change')
     } finally {
       setSavingId(null)
     }
@@ -126,6 +130,8 @@ export default function ExternalModelsPanel() {
         </p>
       )}
 
+      {access && <AccessStateNotice state={access} headingLevel={3} className="mb-3" onRetry={() => void load()} />}
+
       {error && (
         <div role="alert" className="rounded-md border border-(--portal-standard-danger-text)/30 bg-(--portal-standard-danger-bg) text-(--portal-standard-danger-text) px-3 py-2 text-xs flex items-start gap-2 mb-3">
           <ExclamationTriangleIcon className="w-4 h-4 mt-0.5 shrink-0" />
@@ -147,7 +153,7 @@ export default function ExternalModelsPanel() {
         </div>
       )}
 
-      {!loading && policies.length === 0 && !error && (
+      {!loading && policies.length === 0 && !error && !access && (
         <p className="text-sm text-(--portal-standard-muted)">
           No rule-based policy in this tenant contains the External Models rule yet. Create one in
           the Power Platform admin center to govern external model access.

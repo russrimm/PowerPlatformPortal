@@ -79,6 +79,31 @@ export async function getRequestedTenantId(explicit?: string | null): Promise<st
   return await readCookie(await cookies()) ?? await getAccountTenantId() ?? getHomeTenantId()
 }
 
+/**
+ * Active tenant for stores that key data by tenant without calling
+ * `authorizeTenant()`. The `?tenant=` value and the selection cookie are both
+ * client-controlled, so a selection other than the signed-in organization is
+ * honored only for a registered tenant the verified identity is admitted to;
+ * anything else is ignored in favor of the signed-in organization.
+ */
+export async function getAuthorizedActiveTenantId(): Promise<string> {
+  const selected = await getActiveTenantId()
+  const account = await getAccountTenantId()
+  if (!account || selected.toLowerCase() === account) return selected
+  try {
+    const [{ auth }, { resolveRoleForSession }, tenant] = await Promise.all([
+      import('@/lib/auth'), import('@/lib/rbac/tenant-rbac'), getTenant(selected),
+    ])
+    const session = await auth()
+    if (tenant && session?.user && !session.error && await resolveRoleForSession(session, tenant.tenantId) !== null) {
+      return tenant.tenantId
+    }
+  } catch {
+    // Fail closed to the signed-in organization.
+  }
+  return account
+}
+
 /** Write the active-tenant cookie. Server-action / route-handler only. */
 export async function setActiveTenantCookie(tenantId: string): Promise<void> {
   if (!isValidTenantId(tenantId)) {

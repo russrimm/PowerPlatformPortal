@@ -1,5 +1,6 @@
 import 'server-only'
 import { getAzureAiToken } from '../../graphClient'
+import { AiEndpointError, requireAzureAiEndpoint } from '@/lib/aiEndpoint'
 import { sleep } from '@/lib/graphFetch'
 import { runBeforeDeadline } from './deadline'
 
@@ -52,6 +53,20 @@ export class AiAnalysisError extends Error {
   }
 }
 
+/** An unset or unsafe endpoint becomes a 503 with a fixed message, before any token is requested. */
+function assertConfiguredEndpoint(endpoint: string): string {
+  try {
+    return requireAzureAiEndpoint(endpoint)
+  } catch (error) {
+    if (error instanceof AiEndpointError) throw new AiAnalysisError(error.message, error.status)
+    throw error
+  }
+}
+
+function requireConfiguredEndpoint(): string {
+  return assertConfiguredEndpoint(process.env.AZURE_ENDPOINT ?? '')
+}
+
 interface ResolvedEndpoint {
   url: string
   model: string
@@ -66,10 +81,12 @@ interface ResolvedEndpoint {
  * fully-qualified inference path in others, so both are accepted.
  */
 export function resolveEndpoint(
-  endpoint = process.env.AZURE_ENDPOINT ?? 'https://models.inference.ai.azure.com',
+  endpoint: string = requireConfiguredEndpoint(),
   model = process.env.AZURE_AI_DEPLOYMENT ?? 'grok-4-fast-reasoning',
 ): ResolvedEndpoint {
-  const trimmed = endpoint.replace(/\/$/, '')
+  // Whatever is passed in must be an Azure AI account host too: the delegated
+  // token is attached to the URL resolved from it. No default exists.
+  const trimmed = assertConfiguredEndpoint(endpoint).replace(/\/$/, '')
   const apiVersion = trimmed.includes('api-version=')
     ? (trimmed.split('api-version=')[1]?.split('&')[0] ?? '2025-04-01-preview')
     : null
@@ -213,7 +230,9 @@ async function requestAnalysisWithinBudget(
   const endpoint = resolveEndpoint()
   const timeout = timeoutForBrief(briefTokens)
 
-  // Acquired per call so the delegated token reflects the signed-in user.
+  // Acquired per call so the delegated token reflects the signed-in user. The
+  // resolved URL is checked again first, so the token only ever goes to an Azure AI host.
+  assertConfiguredEndpoint(endpoint.url)
   const token = await getAzureAiToken(endpoint.url)
   signal?.throwIfAborted()
   const body = JSON.stringify(buildRequestBody(brief, endpoint))
@@ -231,6 +250,7 @@ async function requestAnalysisWithinBudget(
     try {
       response = await fetch(endpoint.url, {
         method: 'POST',
+        redirect: 'error',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,

@@ -201,6 +201,7 @@ async function dvGet(instanceUrl: string, pathAndQuery: string, options: DvGetOp
       Prefer: buildPreferHeader(options),
     },
     cache: 'no-store',
+    redirect: 'error',
   })
 
   // An upstream error body can echo query text and record details, so a failure

@@ -146,7 +146,7 @@ export function validateAuthConfig(): AuthConfigValidation {
   }
 
   // In production on Azure App Service, WEBSITE_HOSTNAME is automatically set to the
-  // app's public hostname (e.g., portal365-xxx.westcentralus-01.azurewebsites.net).
+  // app's public hostname (e.g., your-app-name.azurewebsites.net).
   // If AUTH_URL/NEXTAUTH_URL is explicitly set to a DIFFERENT hostname, every OAuth
   // callback redirect will go to the wrong application — a common "repos mixed up"
   // misconfiguration where env vars from one deployment slot or another app are used.
@@ -161,7 +161,7 @@ export function validateAuthConfig(): AuthConfigValidation {
   // AUTH_URL correctly reflects production's own sticky value. Treating that as an
   // error made this check fail on every single deploy (confirmed via
   // AppServiceConsoleLogs: "does not match this app's WEBSITE_HOSTNAME
-  // portal365-test-...") and instrumentation.ts's production fail-closed boot check
+  // your-test-app-...") and instrumentation.ts's production fail-closed boot check
   // (which shares this function) would have crashed the process on the very first
   // cold boot after onboarding this check, forcing a rollback every time. Keeping it
   // as a warning still surfaces a genuine "repos mixed up" misconfiguration in logs

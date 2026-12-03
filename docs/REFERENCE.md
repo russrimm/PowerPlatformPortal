@@ -14,8 +14,8 @@
 [Copilot Credit reporting](#copilot-credit-reporting) ·
 [Consolidated inventory reports](#consolidated-inventory-reports)
 
-A standalone extraction of the Power Platform functionality in
-[PortalofPortals](https://github.com/russrimm/PortalofPortals), retaining its
+A standalone extraction of the Power Platform functionality from the maintainer's
+earlier private portal (PortalofPortals, which is not public), retaining its
 original page implementations, visuals, responsive shell, light/dark/system
 themes, Entra sign-in, authorization, and live service clients. The original
 repository is not a runtime dependency and has not been modified.
@@ -94,7 +94,7 @@ scripts" notice after install (for `core-js`, `esbuild`, `protobufjs` and
 build all pass without approving them.
 
 ```powershell
-Set-Location D:\repos\PowerPlatformPortal
+# From the repository root (the folder that contains package.json):
 pnpm install --frozen-lockfile
 if (!(Test-Path .env.local)) { Copy-Item .env.example .env.local }
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
@@ -102,14 +102,14 @@ node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 pnpm dev
 ```
 
-Open `http://localhost:3100`. This is a separate application and port, not the
-source portal's development server. To use a different port, configure the same
+Open `http://localhost:3100`. This is a separate application and port, not another
+portal's development server. To use a different port, configure the same
 origin in `AUTH_URL`, the Entra redirect URI, and `pnpm exec next dev --port N`.
 Do not run two apps on the same origin with the same auth cookie namespace.
 Set both `AUTH_COOKIE_NAMESPACE` and `NEXT_PUBLIC_AUTH_COOKIE_NAMESPACE` to
 the same app-specific value. Authentication and active-tenant cookies share
 that namespace, since browsers share cookies across localhost ports. The
-standalone portal ignores the original portal's unnamespaced tenant cookies;
+standalone portal ignores unnamespaced tenant cookies set by an older portal;
 it never imports or clears them. Development and production each read their
 own cookie variant so an old secure cookie cannot override a local selection.
 Saved selections are also isolated by verified account and organization; an
@@ -188,7 +188,15 @@ or fallback data are provided.
 
 Portal RBAC defaults to **viewer**. Use the existing `PortalAdmin`,
 `PortalOperator`, or `PortalViewer` app roles, or explicit `RBAC_*` mappings
-described in [the app-role guide](rbac-entra-app-roles.md).
+described in [the app-role guide](rbac-entra-app-roles.md). Authorization is
+bound to the verified tenant and object ID, not to an email address: the
+`RBAC_*` email, domain, group and object-ID lists apply to the operator tenant
+(`HOME_TENANT_ID`) unless an entry is scoped as `<tenant-guid>:<value>`, and
+another tenant's identity is not admitted to a tenant unless it comes from the
+operator tenant or holds an explicit assignment. For public or internet-facing
+deployments use a single-tenant registration with `AUTH_SIGNIN_TENANT_ID` set to
+your tenant GUID. The [identity model](rbac-entra-app-roles.md#identity-model)
+explains the rules, the migration, and the residual limitations.
 API authorization, CSRF, nonce-based CSP, tenant scoping, audit logging, and
 approval-before-write remain enforced. The new Power Platform layout also
 requires an authenticated session for every Power Platform page.
@@ -227,7 +235,7 @@ authenticated `GET /api/admin/storage-health` endpoint. The unauthenticated
 - **Local state:** tenant registrations, role overrides, and file-backed stores
   create a new private `App_Data` directory here when used. Mount durable,
   access-controlled storage for single-instance deployment. Never copy the
-  source portal's runtime files or use this file store as shared multi-node
+  another portal's runtime files or use this file store as shared multi-node
   coordination.
   Redis does not make the file-backed tenant registry or per-tenant RBAC safe
   for concurrent multi-instance writes. Do not deploy this extraction as
@@ -313,8 +321,8 @@ Dependabot (`.github/dependabot.yml`) proposes npm and GitHub Actions updates
 weekly, with minor and patch updates grouped and a cooldown on new releases.
 Every third-party action in `.github/workflows` is pinned to a commit SHA, and
 `.github/workflows/secret-scan.yml` runs gitleaks over the full history on every
-pull request and push to `main`. GitHub-native secret scanning is not available
-for this private, personal-account repository.
+pull request and push to `main`. GitHub-native secret scanning and push protection
+depend on the repository's visibility and owner (free for public repositories).
 [docs/SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) explains each piece, how to run the scan
 locally, and the repository settings only the owner can turn on;
 [SECURITY.md](../SECURITY.md) says how to report a vulnerability.
@@ -370,6 +378,25 @@ Cookie names/diagnostic hints are limited to this app's namespace (including
 session chunks), never cookie values or other applications' cookies. A legitimate
 active-tenant `__Host-` cookie is not mistaken for broken auth configuration;
 recovery guidance never recommends clearing all browser cookies.
+
+**Setup verification** (`/multi-tenant/admin/setup-verification`, administrators
+only, linked from **Tenants & roles**) turns "configured" into "verified" with
+read-only evidence. On request it checks, with the signed-in administrator's own
+delegated tokens, sign-in and tenant binding, token acquisition and one minimal
+read per Microsoft service (Graph, PowerApps Service, Power Platform API, Flow
+Service, Azure Resource Manager, Dataverse), Copilot credit report readiness
+(token and administrator role only: it never submits a report), setting presence
+and storage health. Each result says whether it passed, needs consent, needs MFA,
+needs a role, is unavailable, is not configured or was not run, with who can fix
+it and what to do next, and there is a copyable summary with no tokens, IDs, names
+or hosts. `POST /api/admin/setup-verification` is rate limited (one run at a time,
+one per administrator and tenant every 15 seconds), needs the CSRF token, and
+refuses signed-out callers (401) and any role without `rbac.manage` (403) before a
+token is requested. A selected secondary tenant is never checked with the signed-in
+organization's tokens. The automated checks are tested against fixtures only; the
+manual steps, risk classes and a results table for each feature area are in
+[LIVE-ACCEPTANCE.md](LIVE-ACCEPTANCE.md), which also states plainly that nothing in
+it has been executed against a live tenant by the automation.
 
 The shared Microsoft API retry helper respects numeric and HTTP-date
 `Retry-After` windows. If the provider's wait exceeds the helper's configured

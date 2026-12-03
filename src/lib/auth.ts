@@ -13,6 +13,7 @@ resolveNavScopesFromClaims,
 type NavScope,
 } from './navPermissions';
 import { resolveRoleFromClaims } from './rbac';
+import { isEmailTrusted } from './identity';
 import { getSessionAuthBinding,hasCurrentSessionAuthBinding,isSyntheticAuthSession,type SessionAuthBinding } from './sessionAuthBinding';
 import { tokenStore } from './tokenStore';
 import { verifyEntraIdentity } from './entraIdentity';
@@ -27,6 +28,10 @@ declare module 'next-auth' {
       name?: string
       role?: 'admin' | 'operator' | 'viewer'
       tenantId?: string
+      /** Verified `oid`; with `tenantId` the immutable identity authorization binds to. */
+      objectId?: string
+      /** `false` when the token says the email must not be used as an authorization lookup key. */
+      emailTrusted?: boolean
       /** Server-derived resource selection; never an authorization grant. */
       resourceTenantId?: string
       accountId?: string
@@ -146,7 +151,8 @@ async function refreshAccessToken(token: JWT): Promise<JWT> {
       || refreshedTokens.expires_in <= 0) throw new Error('Invalid Entra refresh response')
     if (refreshedTokens.id_token) {
       const identity = await verifyEntraIdentity(refreshedTokens.id_token, clientId, tenantId)
-      if (identity.sub !== token.authBinding?.subject) throw new Error('Refreshed account changed')
+      if (identity.sub !== token.authBinding?.subject
+        || String(identity.oid).toLowerCase() !== token.authBinding?.objectId) throw new Error('Refreshed account changed')
     }
     return {
       ...token,
@@ -601,11 +607,14 @@ const nextAuthResult = NextAuth({
           const configured = configuredAuthBindings.get(account.provider)
           if (!configured || typeof account.id_token !== 'string') return null
           const verifiedClaims = await verifyEntraIdentity(account.id_token, configured.clientId, configured.tenantId)
+          const emailTrusted = isEmailTrusted(verifiedClaims)
           const authBinding = {
             ...configured,
             accountTenantId: String(verifiedClaims.tid).toLowerCase(),
             issuer: verifiedClaims.iss,
             subject: verifiedClaims.sub,
+            objectId: String(verifiedClaims.oid).toLowerCase(),
+            ...(emailTrusted ? {} : { emailTrusted: false }),
           }
           if (!hasCurrentSessionAuthBinding({ authProvider: account.provider, authBinding })) return null
           token.authBinding = authBinding
@@ -660,6 +669,9 @@ const nextAuthResult = NextAuth({
             appRoles,
             directoryRoles,
             groups,
+            tenantId: authBinding.accountTenantId,
+            objectId: authBinding.objectId,
+            emailTrusted,
           })
           const navScopes = resolveNavScopesFromClaims({ appRoles, directoryRoles })
           token.navScopes = encodeNavScopes(navScopes)
@@ -761,6 +773,8 @@ const nextAuthResult = NextAuth({
       if (session.user) {
         session.user.tenantId = token.authBinding?.accountTenantId
         session.user.accountId = token.authBinding?.subject
+        session.user.objectId = token.authBinding?.objectId
+        session.user.emailTrusted = token.authBinding?.emailTrusted
         const raw = token.role
         session.user.role = raw === 'admin' || raw === 'operator' || raw === 'viewer' ? raw : 'viewer'
 

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react'
 import { getCsrfCookieCandidates } from '@/lib/authCookies'
+import { classifyAuthFailure } from '@/lib/clientAuthRecovery'
 
 export interface ChatActionItem {
   tool: string
@@ -78,8 +79,11 @@ export default function ChatPendingActionCard({ action, onResolved }: Props) {
         onResolved(data.actions[0] as ChatActionItem)
         return
       }
-      if (res.status === 401 && data?.error === 'reauth_required') {
-        onResolved(failed(action, 'Your session needs to be refreshed. Sign in again, then ask the assistant to propose it again.'))
+      const authFailure = classifyAuthFailure(res.status, data, 'this action')
+      if (authFailure) {
+        onResolved(failed(action, authFailure.kind === 'session'
+          ? 'Your session needs to be refreshed. Sign in again, then ask the assistant to propose it again.'
+          : authFailure.message))
         return
       }
       onResolved(failed(action, typeof data?.error === 'string' ? data.error : `Request failed (${res.status})`))

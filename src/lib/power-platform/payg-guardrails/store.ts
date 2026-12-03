@@ -89,8 +89,8 @@ function logStoreError(message: string, err: unknown): void {
 export async function resolveGuardrailTenantId(explicit?: string): Promise<string> {
   if (explicit) return explicit
   try {
-    const { getActiveTenantId } = await import('@/lib/dal/tenant-context')
-    return await getActiveTenantId()
+    const { getAuthorizedActiveTenantId } = await import('@/lib/dal/tenant-context')
+    return await getAuthorizedActiveTenantId()
   } catch {
     return getCosmosTenantId()
   }

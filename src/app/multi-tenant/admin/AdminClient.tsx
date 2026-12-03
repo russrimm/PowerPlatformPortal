@@ -44,6 +44,15 @@ const HEALTH_DOT: Record<string, string> = {
   unknown: 'bg-slate-400',
 }
 
+const AUDIT_NOT_RECORDED =
+  'The change was saved, but its portal-wide audit record could not be saved. Check Storage and durability before making more changes.'
+
+/** A completed change whose portal-wide audit record is missing must be said, not hidden. */
+async function auditNotRecorded(res: Response): Promise<boolean> {
+  const body = await res.json().catch(() => ({}))
+  return body?.auditRecorded === false
+}
+
 const authLabel = (t: TenantRow) =>
   t.isHome ? 'Delegated' : t.authMode === 'delegated' ? 'Delegated inventory (read-only)' : 'App-only'
 const healthLabel = (t: TenantRow) =>
@@ -96,7 +105,8 @@ export default function AdminClient() {
       const body = await res.json().catch(() => ({}))
       setError(body.error || `HTTP ${res.status}`)
     } else {
-      setError(null)
+      const missing = await auditNotRecorded(res)
+      setError(missing ? AUDIT_NOT_RECORDED : null)
       await loadTenants()
     }
     setBusy(false)
@@ -127,7 +137,8 @@ export default function AdminClient() {
       const body = await res.json().catch(() => ({}))
       setError(body.error || `HTTP ${res.status}`)
     } else {
-      setError(null)
+      const missing = await auditNotRecorded(res)
+      setError(missing ? AUDIT_NOT_RECORDED : null)
       await loadOverrides()
     }
     setBusy(false)
@@ -141,6 +152,11 @@ export default function AdminClient() {
         eyebrow="Multi-tenant"
         title="Tenants & roles administration"
         description="Register tenants and override per-tenant portal roles. Requires admin permission."
+        actions={
+          <a href="/multi-tenant/admin/setup-verification" className="portal-btn portal-btn-sm portal-btn-secondary">
+            Setup verification
+          </a>
+        }
       />
 
       <StorageHealthPanel />
@@ -378,7 +394,9 @@ function AddTenantModal({
       }),
     })
     if (res.ok) {
+      const missing = await auditNotRecorded(res)
       await onAdded()
+      if (missing) onError(AUDIT_NOT_RECORDED)
     } else {
       const body = await res.json().catch(() => ({}))
       onError(body.error || `HTTP ${res.status}`)
@@ -548,8 +566,10 @@ function RolesTab({
       body: JSON.stringify({ email: email.trim(), tenantId, role }),
     })
     if (res.ok) {
+      const missing = await auditNotRecorded(res)
       setEmail('')
       await onChanged()
+      if (missing) onError(AUDIT_NOT_RECORDED)
     } else {
       const body = await res.json().catch(() => ({}))
       onError(body.error || `HTTP ${res.status}`)

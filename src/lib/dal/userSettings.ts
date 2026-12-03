@@ -1,9 +1,25 @@
 import "server-only"
 
+import type { Session } from "next-auth"
 import { verifySession } from "@/lib/dal/session"
 import { getCosmosContainers, getCosmosTenantId } from "@/lib/cosmos/cosmosClient"
 import type { StoredUserSettings, UserSettingsInput } from "@/lib/dto/user-settings"
 import { UserSettingsSchema } from "@/lib/schemas/user-settings"
+import { getOperatorTenantId, normalizeGuid } from "@/lib/identity"
+
+/**
+ * Partition key for a user's settings. Identities from the operator tenant keep
+ * the email key they have always used, so existing settings stay readable. Any
+ * other identity is keyed by its verified (tenant, object ID), because the same
+ * email asserted by another tenant is not the same person.
+ */
+function settingsKey(session: Session | null): string | null {
+  const email = session?.user?.email
+  const tenantId = normalizeGuid(session?.user?.tenantId)
+  const objectId = normalizeGuid(session?.user?.objectId)
+  if (!email || !tenantId || !objectId) return null
+  return tenantId === getOperatorTenantId() ? email : `${tenantId}:${objectId}`
+}
 
 async function readExistingUserSettings(
   userSettingsContainer: Awaited<ReturnType<typeof getCosmosContainers>>["userSettingsContainer"],
@@ -22,13 +38,13 @@ async function readExistingUserSettings(
 
 export async function getUserSettings() {
   const session = await verifySession()
-  if (!session?.user?.email) {
+  const userId = settingsKey(session)
+  if (!userId) {
     throw new Error("Unauthorized")
   }
 
   const { userSettingsContainer } = await getCosmosContainers()
   const tenantId = getCosmosTenantId()
-  const userId = session.user.email
 
   const stored = await readExistingUserSettings(userSettingsContainer, userId)
   if (stored) {
@@ -56,7 +72,8 @@ export async function getUserSettings() {
 
 export async function upsertUserSettings(input: UserSettingsInput) {
   const session = await verifySession()
-  if (!session?.user?.email) {
+  const userId = settingsKey(session)
+  if (!userId) {
     throw new Error("Unauthorized")
   }
 
@@ -70,7 +87,6 @@ export async function upsertUserSettings(input: UserSettingsInput) {
 
   const { userSettingsContainer } = await getCosmosContainers()
   const tenantId = getCosmosTenantId()
-  const userId = session.user.email
   const now = new Date().toISOString()
   const existing = await readExistingUserSettings(userSettingsContainer, userId)
   const mergedSettings = {

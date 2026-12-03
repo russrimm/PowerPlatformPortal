@@ -4,12 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Power Platform &amp; Copilot Studio Portal</title>
-  <meta name="description" content="One portal to see, govern, and control your Power Platform environments and Copilot Studio agents, using your own Microsoft Entra permissions.">
+  <meta name="description" content="One portal to see, govern, and control your Power Platform environments and Copilot Studio agents, using your own Microsoft Entra permissions. An unofficial community project, provided as-is under the MIT license.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Power Platform &amp; Copilot Studio Portal">
-  <meta property="og:description" content="See, govern, and control your Power Platform environments and Copilot Studio agents from one task-first workspace.">
+  <meta property="og:description" content="See, govern, and control your Power Platform environments and Copilot Studio agents from one task-first workspace. Unofficial community project; screenshots show synthetic sample data.">
   <meta property="og:image" content="https://russrimm.github.io/PowerPlatformPortal/images/environments.png">
+  <meta property="og:image:alt" content="Environments overview with capacity, resource inventory, and managed-environment coverage, shown with synthetic sample data">
   <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="data:,">
   <style>
     :root {
       color-scheme: light dark;
@@ -26,7 +28,7 @@
         --bg: #0b1120;
         --surface: #111a2e;
         --text: #e2e8f0;
-        --muted: #94a3b8;
+        --muted: #a3b1c6;
         --border: #24304a;
         --accent: #22b8d6;
         --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
@@ -43,6 +45,19 @@
     }
     a { color: var(--accent); }
     a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+    .skip-link {
+      position: absolute;
+      left: 1rem;
+      top: -4rem;
+      padding: 0.6rem 1rem;
+      background: var(--surface);
+      color: var(--text);
+      border: 2px solid var(--accent);
+      border-radius: 8px;
+      z-index: 10;
+    }
+    .skip-link:focus { top: 1rem; }
+    main:focus { outline: none; }
     .wrap { width: min(1100px, 100% - 2rem); margin-inline: auto; }
     header.hero { padding: 4rem 0 2.5rem; text-align: center; }
     .eyebrow {
@@ -55,6 +70,7 @@
     }
     h1 { margin: 0 auto; max-width: 20ch; font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.12; letter-spacing: -0.02em; }
     .lede { margin: 1.25rem auto 0; max-width: 62ch; font-size: 1.15rem; color: var(--muted); }
+    .badge-line { margin: 1.25rem auto 0; max-width: 62ch; font-size: 0.95rem; color: var(--muted); }
     .shot {
       display: block;
       margin: 0;
@@ -77,15 +93,23 @@
     .gallery { display: grid; gap: 1.75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
     .gallery figure { margin: 0; }
     .gallery .shot { aspect-ratio: 3 / 2; }
+    .gallery.wide .shot { aspect-ratio: 16 / 9; }
     .gallery .shot img { height: 100%; object-fit: cover; object-position: top left; }
+    .pair { display: grid; gap: 1.75rem; grid-template-columns: 1fr; align-items: start; }
+    @media (min-width: 52rem) { .pair { grid-template-columns: 2fr 1fr; } }
+    .pair figure { margin: 0; }
+    .pair .portrait { max-width: 20rem; }
     figcaption { margin-top: 0.75rem; font-size: 0.95rem; color: var(--muted); }
     figcaption strong { color: var(--text); }
-    .note { margin-top: 1.5rem; font-size: 0.85rem; color: var(--muted); }
+    .note { margin-top: 1.75rem; max-width: 75ch; font-size: 0.9rem; color: var(--muted); }
     footer { margin-top: 2rem; padding: 2rem 0 3rem; border-top: 1px solid var(--border); font-size: 0.9rem; color: var(--muted); }
-    footer p { margin: 0 0 0.5rem; max-width: 75ch; }
+    footer h2 { margin: 0 0 0.75rem; font-size: 1.1rem; color: var(--text); }
+    footer p { margin: 0 0 0.75rem; max-width: 75ch; }
+    .links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: 1rem 0 0; padding: 0; list-style: none; }
   </style>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to main content</a>
   <header class="hero">
     <div class="wrap">
       <p class="eyebrow">Power Platform &amp; Copilot Studio</p>
@@ -95,14 +119,18 @@
         Dataverse, and Azure. This portal brings it into one task-first workspace. It signs in with your own Microsoft
         Entra account and acts with your own permissions, so it never sees more than you are allowed to see.
       </p>
+      <p class="badge-line">
+        An unofficial community project. Not affiliated with or endorsed by Microsoft. Free and open source under the
+        <a href="https://github.com/russrimm/PowerPlatformPortal/blob/main/LICENSE">MIT license</a>.
+      </p>
       <a class="shot hero-shot" href="images/environments.png">
-        <img src="images/environments.png" width="1440" height="940"
-             alt="Environments overview showing capacity, resources, storage, and managed-environment coverage at a glance">
+        <img src="images/environments.png" width="1600" height="940"
+             alt="Sample data: the Environments overview for a fictional organization, with environment types, capacity consumption, resource inventory, top storage consumers, and managed-environment coverage">
       </a>
     </div>
   </header>
 
-  <main>
+  <main id="main" tabindex="-1">
     <section aria-labelledby="why">
       <div class="wrap">
         <h2 id="why">Why teams use it</h2>
@@ -134,7 +162,7 @@
           </article>
           <article class="card wide">
             <h3>Safe by design</h3>
-            <p>Entra sign-in, role-based access, CSRF protection, tenant scoping, audited writes, and approval before sensitive changes. Missing consent or access is shown, never hidden.</p>
+            <p>Entra sign-in, role-based access, CSRF protection, tenant scoping, audited writes, and approval before sensitive changes. Missing consent or access is shown and explained, never hidden.</p>
           </article>
         </div>
       </div>
@@ -143,41 +171,101 @@
     <section aria-labelledby="inside">
       <div class="wrap">
         <h2 id="inside">A look inside</h2>
-        <p class="section-intro">Select any screenshot to see it full size.</p>
+        <p class="section-intro">Select any screenshot to see it full size. Every screenshot shows synthetic sample data.</p>
         <div class="gallery">
           <figure>
             <a class="shot" href="images/home-posture.png">
-              <img src="images/home-posture.png" width="1440" height="1000" loading="lazy"
-                   alt="Home page with a task-first menu and the tenant posture panel">
+              <img src="images/home-posture.png" width="1600" height="1165" loading="lazy"
+                   alt="Sample data: the admin home page with a Needs attention list, job cards such as Find an environment and Check capacity and cost, and an At a glance row of tenant figures">
             </a>
             <figcaption><strong>Start from the job.</strong> Eight "What do you want to do?" cards and six task groups replace long menus, and the Needs attention strip shows what to look at first. A check that cannot run says so instead of showing zero.</figcaption>
           </figure>
           <figure>
-            <a class="shot" href="images/agent-monitoring.png">
-              <img src="images/agent-monitoring.png" width="1440" height="1500" loading="lazy"
-                   alt="Copilot Studio monitoring dashboard with agent distribution charts">
+            <a class="shot" href="images/home-access-states.png">
+              <img src="images/home-access-states.png" width="1600" height="1700" loading="lazy"
+                   alt="Sample data: the admin home page for a read-only user, where two checks that cannot run are explained with who can fix each one and what is needed">
             </a>
-            <figcaption><strong>Monitor every agent.</strong> Counts, publishing status, classic versus modern, and solution management across all environments.</figcaption>
+            <figcaption><strong>Missing access is explained.</strong> When a check needs a portal role or a service is unavailable, the page says why, who can fix it, and what to ask for.</figcaption>
+          </figure>
+          <figure>
+            <a class="shot" href="images/agent-monitoring.png">
+              <img src="images/agent-monitoring.png" width="1600" height="1230" loading="lazy"
+                   alt="Sample data: the Copilot Studio monitoring dashboard with agent counts and charts for agents per environment, published versus unpublished, classic versus modern, solution management, authentication types, and connectors">
+            </a>
+            <figcaption><strong>Monitor every agent.</strong> Counts, publishing status, classic versus modern, authentication, and connector use across all environments.</figcaption>
           </figure>
           <figure>
             <a class="shot" href="images/usage-trends.png">
-              <img src="images/usage-trends.png" width="1440" height="1100" loading="lazy"
-                   alt="Power Automate usage trend chart">
+              <img src="images/usage-trends.png" width="1600" height="975" loading="lazy"
+                   alt="Sample data: a Power Automate usage trend line chart over four weeks showing total actions, active runs, and active users">
             </a>
             <figcaption><strong>Track adoption.</strong> Power Apps, Power Automate, and Copilot Studio usage trends with CSV export.</figcaption>
           </figure>
           <figure>
-            <a class="shot" href="images/environments-dark.png">
-              <img src="images/environments-dark.png" width="1440" height="940" loading="lazy"
-                   alt="Environments overview in the dark theme">
+            <a class="shot" href="images/setup-verification.png">
+              <img src="images/setup-verification.png" width="1600" height="1680" loading="lazy"
+                   alt="Sample data: the Setup verification page after a run, with a summary of passed checks and one check that needs administrator consent, shown with a plain explanation of what to do">
             </a>
-            <figcaption><strong>Light, dark, or system theme.</strong> The whole portal follows your preference.</figcaption>
+            <figcaption><strong>Verify the setup.</strong> Read-only checks tell passed, needs consent, needs multifactor sign-in, and needs a role apart, with the next step for each.</figcaption>
+          </figure>
+          <figure>
+            <a class="shot" href="images/connector-catalog.png">
+              <img src="images/connector-catalog.png" width="1600" height="1046" loading="lazy"
+                   alt="Sample data: the connector catalog gallery with search, tier, publisher, and capability filters and connector cards showing a tier, a description, and an internal name">
+            </a>
+            <figcaption><strong>Browse every connector.</strong> Search and filter the full connector list, switch to a table, and export it.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="themes">
+      <div class="wrap">
+        <h2 id="themes">Light, dark, and small screens</h2>
+        <p class="section-intro">The whole portal follows your theme preference and adapts to a phone-sized window.</p>
+        <div class="pair">
+          <figure>
+            <a class="shot" href="images/environments-dark.png">
+              <img src="images/environments-dark.png" width="1600" height="940" loading="lazy"
+                   alt="Sample data: the Environments overview in the dark theme">
+            </a>
+            <figcaption><strong>Light, dark, or system theme.</strong> Charts, status colors, and focus indicators are tuned for both.</figcaption>
+          </figure>
+          <figure class="portrait">
+            <a class="shot" href="images/home-mobile.png">
+              <img src="images/home-mobile.png" width="750" height="1990" loading="lazy"
+                   alt="Sample data: the admin home page in a 375 pixel wide window, with a menu button, tenant and theme controls, and the Needs attention list stacked in one column">
+            </a>
+            <figcaption><strong>On a small screen.</strong> The navigation moves into a drawer and the content stacks in one column.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="first-run">
+      <div class="wrap">
+        <h2 id="first-run">What you see first</h2>
+        <p class="section-intro">These two are the real signed-out pages from a production build, not sample data. Nothing is shown until you sign in with Microsoft Entra.</p>
+        <div class="gallery wide">
+          <figure>
+            <a class="shot" href="images/sign-in.png">
+              <img src="images/sign-in.png" width="1280" height="720" loading="lazy"
+                   alt="The signed-out page with a Sign In with Entra ID button and a note that access requires a Microsoft work or school account">
+            </a>
+            <figcaption><strong>Sign in with Entra ID.</strong> Access requires a Microsoft work or school account.</figcaption>
+          </figure>
+          <figure>
+            <a class="shot" href="images/setup-required.png">
+              <img src="images/setup-required.png" width="1280" height="800" loading="lazy"
+                   alt="The signed-out page of an unconfigured portal, with a setup-required message naming the missing sign-in settings and a disabled sign-in button">
+            </a>
+            <figcaption><strong>Setup required.</strong> An unconfigured portal says exactly which settings are missing instead of failing silently.</figcaption>
           </figure>
         </div>
         <p class="note">
-          Screenshots come from a development tenant, with the signed-in user's name and tenant ID blurred. Tiles and
-          banners that read "Unavailable" or ask you to sign in again are real states, shown as they appear when a source
-          cannot be read.
+          <strong>About these screenshots.</strong> They show synthetic sample data for a fictional organization, not a real tenant.
+          The signed-in pages are the portal's real screens rendered with invented names, numbers, and IDs. Messages such as
+          "Needs consent" or "This could not be read right now" are real states, shown the way the portal displays them.
         </p>
       </div>
     </section>
@@ -217,8 +305,24 @@
 
   <footer>
     <div class="wrap">
-      <p>The portal never grants access: you still need the Power Platform, Dataverse, and Copilot Studio roles for whatever you open.</p>
-      <p>The source code is in a private repository.</p>
+      <h2>About this project</h2>
+      <p>
+        This is an unofficial community project. It is not affiliated with, sponsored by, or endorsed by Microsoft. Microsoft,
+        Power Platform, Power Apps, Power Automate, Copilot Studio, Dataverse, Azure, and Entra are trademarks of Microsoft
+        Corporation. The software is provided as-is, without warranty, under the MIT license.
+      </p>
+      <p>
+        Use it only with tenants and data you are authorized to administer. The portal acts with your own Microsoft Entra
+        permissions and never grants access: you still need the Power Platform, Dataverse, and Copilot Studio roles for
+        whatever you open. Review the documentation before you connect it to a production tenant.
+      </p>
+      <ul class="links">
+        <li><a href="https://github.com/russrimm/PowerPlatformPortal">Source code on GitHub</a></li>
+        <li><a href="https://github.com/russrimm/PowerPlatformPortal#readme">README</a></li>
+        <li><a href="https://github.com/russrimm/PowerPlatformPortal/tree/main/docs">Documentation</a></li>
+        <li><a href="https://github.com/russrimm/PowerPlatformPortal/blob/main/SECURITY.md">Security policy</a></li>
+        <li><a href="https://github.com/russrimm/PowerPlatformPortal/blob/main/LICENSE">MIT license</a></li>
+      </ul>
     </div>
   </footer>
 </body>

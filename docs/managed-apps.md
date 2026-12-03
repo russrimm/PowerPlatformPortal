@@ -5,7 +5,7 @@ Open **Power Platform > Managed App Builder** at
 review the source and target environment, approve deployment, and launch the
 completed app in Microsoft App Player.
 
-This is a Portal 360 orchestration feature, not a Microsoft prompt-generation
+This is a portal orchestration feature, not a Microsoft prompt-generation
 management API. Microsoft Managed Apps is in public preview. Its browser SDK
 runs **inside the generated app**; the portal uses delegated model inference,
 a separately enrolled CLI worker, and the official deployment CLI.
@@ -153,7 +153,7 @@ see the state alone. Setting values, including the worker secret, are never
 returned.
 
 See also [environment variables](ENVIRONMENT-VARIABLES.md) and the
-[production and persistence guidance](../README.md#feature-prerequisites-and-persistence). Adding these settings does not
+[production and persistence guidance](REFERENCE.md#feature-prerequisites-and-persistence). Adding these settings does not
 authorize a portal deployment, tenant configuration change, or secret rotation.
 
 ## API contract

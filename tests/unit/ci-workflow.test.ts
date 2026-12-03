@@ -24,11 +24,14 @@ describe('clean install and CI', () => {
     // Tarball URLs pin a host; without them pnpm uses the configured registry
     // (https://registry.npmjs.org/ by default) and verifies the integrity hash.
     expect(lockfile).not.toMatch(/tarball:/)
-    expect(lockfile).not.toMatch(/https?:\/\//)
+    // A `deprecated:` notice is free text from the package author and may link to an
+    // issue or pull request; it is metadata, never a place the install fetches from.
+    const withoutNotices = lockfile.split(/\r?\n/).filter(line => !/^\s*deprecated:/.test(line)).join('\n')
+    expect(withoutNotices).not.toMatch(/https?:\/\//)
     expect(lockfile).toMatch(/resolution: \{integrity: sha(1|512)-/)
   })
 
-  it('runs install, typecheck, lint, test and build on pull requests and pushes to main', () => {
+  it('runs install, a production audit, typecheck, lint, test and build on pull requests and pushes to main', () => {
     const workflow = parse(read('.github', 'workflows', 'ci.yml'))
     expect(Object.keys(workflow.on).sort()).toEqual(['pull_request', 'push'])
     expect(workflow.on.push.branches).toEqual(['main'])
@@ -40,6 +43,7 @@ describe('clean install and CI', () => {
     const commands = steps.flatMap(step => (step.run ? [step.run.trim()] : []))
     expect(commands).toEqual([
       'pnpm install --frozen-lockfile',
+      'pnpm audit --prod --audit-level=high',
       'pnpm typecheck',
       'pnpm lint',
       'pnpm test',
@@ -112,6 +116,27 @@ describe('GitHub Actions workflows', () => {
       const parsed = workflow(file)
       expect(Object.keys(parsed.on), file).not.toContain('pull_request_target')
       expect(JSON.stringify(parsed), file).not.toContain('secrets.')
+    }
+  })
+
+  it('never leave the checkout token in the repository, because no job pushes', () => {
+    for (const file of workflowFiles) {
+      const checkouts = Object.values(workflow(file).jobs)
+        .flatMap(job => job.steps)
+        .filter(step => step.uses?.startsWith('actions/checkout@'))
+      expect(checkouts.length, `${file} has no checkout`).toBeGreaterThan(0)
+      for (const step of checkouts) expect(step.with?.['persist-credentials'], file).toBe(false)
+    }
+  })
+
+  it('never put event data into a shell step or use attacker-controlled event fields', () => {
+    const untrusted = /github\.(head_ref|event\.(pull_request\.(title|body|head\.|user)|head_commit|commits|issue\.(title|body)|comment|review|workflow_run\.(head_branch|head_commit)))/
+    for (const file of workflowFiles) {
+      for (const job of Object.values(workflow(file).jobs)) {
+        for (const step of job.steps) expect(step.run ?? '', `${file}: a run step contains an expression`).not.toContain('${{')
+      }
+      const withoutComments = read('.github', 'workflows', file).split(/\r?\n/).filter(line => !/^\s*#/.test(line)).join('\n')
+      expect(withoutComments, file).not.toMatch(untrusted)
     }
   })
 

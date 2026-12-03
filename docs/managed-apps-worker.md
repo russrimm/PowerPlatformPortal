@@ -1,6 +1,6 @@
 # Managed Apps delegated CLI worker
 
-This opt-in worker connects Portal 360° to **Microsoft Managed Apps CLI 0.24.0**.
+This opt-in worker connects the portal to **Microsoft Managed Apps CLI 0.24.0**.
 It supports standalone front-end applications only: React plus the Managed Apps
 runtime SDK's user/app interfaces. It does not create connectors, middle tiers,
 databases, environment settings, consent grants, or new authentication flows.
@@ -105,8 +105,12 @@ do not replace it. Do not log request bodies, signatures, or authentication stat
 
 The image manifest and lockfile pin React **19.2.6**, React DOM **19.2.6**,
 `@microsoft/managed-apps` **0.5.14**, and esbuild **0.25.0**. The Dockerfile uses
-Node **24.14.0**. Image preparation is an explicit operator operation requiring
-access to the approved package feed; application builds have no network.
+Node **24.14.0**. Image preparation is an explicit operator operation that needs
+network access to an npm registry; application builds have no network. No
+Microsoft-internal credentials are required: every package in the lockfile
+resolves from the public npm registry (`https://registry.npmjs.org`), and each
+entry carries the SHA-512 integrity that the npm registry signed for that exact
+tarball, so `npm ci` rejects any altered package.
 
 From the repository root, after review and authorization:
 
@@ -116,9 +120,10 @@ docker image inspect --format '{{.Id}}' portal360-managed-apps-build:reviewed
 ```
 
 Set `MANAGED_APPS_BUILD_IMAGE` to the inspected immutable image ID. The worker
-uses `--pull never`: it cannot silently fetch a newer image. The lockfile retains
-the repository's approved feed; image preparation may require operator-managed
-feed access. Do not pass feed credentials into an application build container.
+uses `--pull never`: it cannot silently fetch a newer image. An operator behind an
+internal npm mirror can point `npm` at it with the standard registry settings;
+the lockfile's integrity values still apply. Do not pass registry credentials into
+an application build container.
 
 Tags, including exact-looking version tags, are rejected. The immutable image
 reference is also stored with the worker enrollment. Restarting the same data

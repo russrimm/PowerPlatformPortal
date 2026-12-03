@@ -60,7 +60,7 @@ export async function GET(_request: NextRequest) {
     return new NextResponse(photoBlob, {
       headers: {
         'Content-Type': response.headers.get('Content-Type') || 'image/jpeg',
-        'Cache-Control': 'public, max-age=3600', // Cache for 1 hour
+        'Cache-Control': 'private, max-age=3600', // The signed-in user's own photo: never share it between users
       },
     })
   } catch (error) {
