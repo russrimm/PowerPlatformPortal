@@ -65,7 +65,7 @@ Microsoft's service and the signed-in user's roles remain the final authority.
 | Subscriptions, billing, cost and ARM-backed reports | `https://management.azure.com/.default` | Azure Service Management delegated `user_impersonation` and appropriate subscription/billing RBAC |
 | Copilot Studio Application Insights queries | Azure Monitor Logs, `https://api.loganalytics.io/.default` | API's delegated data-read access and readable component/workspace resources; partial-access results are not complete evidence |
 | Copilot Studio botmanagement/App Insights configuration | Power Virtual Agents, `96ff4394-9197-43aa-b393-6a41652e21f8/.default` | Provider-approved delegated `user_impersonation` for this audience; availability/consent can be restricted |
-| Environment telemetry | Azure Resource Manager `https://management.azure.com/.default` (Resource Graph) and Azure Monitor Logs `https://api.loganalytics.io/.default`; optionally the undocumented Power Platform admin analytics service `https://adminanalytics.powerplatform.microsoft.com/.default` | Azure Service Management `user_impersonation`, Log Analytics API `Data.Read`, and the user's own Azure RBAC; the admin analytics audience is optional and may not be available to a custom registration; see [Environment telemetry](#environment-telemetry) |
+| Environment telemetry | Azure Resource Manager `https://management.azure.com/.default` (Resource Graph) and Azure Monitor Logs `https://api.loganalytics.io/.default`; optionally the undocumented Power Platform admin analytics service `https://adminanalytics.powerplatform.microsoft.com/.default`; for the drilldown follow-ups, Microsoft Flow Service (flow names), Power Platform API (agent list), and Power Virtual Agents (per-agent setting, undocumented) | Azure Service Management `user_impersonation`, Log Analytics API `Data.Read`, and the user's own Azure RBAC; the admin analytics audience is optional and may not be available to a custom registration; flow names add `Flows.Read.All`, the agent list adds `ResourceQuery.Resources.Read`, and each degrades on its own if missing; see [Environment telemetry](#environment-telemetry) |
 | Microsoft Purview data governance | Azure Purview API, application ID `73c2949e-da2d-457a-9607-fcc665198967`, `https://purview.azure.net/.default`; Azure Resource Manager (Resource Graph) only to list classic accounts | Delegated `Purview.DelegatedAccess` on the Azure Purview API, plus the user's own Purview collection and Unified Catalog roles; see [Microsoft Purview](#microsoft-purview) |
 | Optional assistant and Managed Apps generation | `https://cognitiveservices.azure.com/.default` or the supported Azure AI endpoint's audience | Appropriate inference RBAC, compatible deployment, and any resource-specific delegated requirements |
 
@@ -85,7 +85,7 @@ to grant, not a Microsoft guarantee.
 
 | Portal operation | Delegated permission |
 | --- | --- |
-| List flows, inspect a flow definition, list connectors, list run-only users | `Flows.Read.All` |
+| List flows, inspect a flow definition, list connectors, list run-only users, read flow names for Environment telemetry | `Flows.Read.All` |
 | Delete a flow, share a flow (change owners) | `Flows.Manage.All` |
 
 The portal shows "Admin consent required for the Microsoft Flow Service API"
@@ -192,6 +192,20 @@ reviewing the list):
   Resource Graph to list the Application Insights resources you can read.
 - **PowerApps Service**: delegated `user_impersonation` (already needed to list
   environments).
+- Optional, for the drilldown follow-ups (each degrades on its own and the page
+  says which is missing):
+  - **Microsoft Flow Service**: delegated `Flows.Read.All`, so flow names can be
+    shown next to flow IDs (the same grant the Flows pages use; see
+    [Microsoft Flow Service consent](#microsoft-flow-service-consent)). Without
+    it the table keeps the flow ID and says "Needs administrator consent".
+  - **Power Platform API**: delegated `ResourceQuery.Resources.Read`, so the
+    agents of an environment can be listed for per-agent connection discovery.
+  - **Power Virtual Agents** (application ID
+    `96ff4394-9197-43aa-b393-6a41652e21f8`): the undocumented per-agent
+    Application Insights setting, the same audience the Copilot Studio pages use.
+    It can be restricted or not offered for your registration; see
+    [Restricted or undiscoverable permissions](#restricted-or-undiscoverable-permissions).
+    Do not create ad hoc grants for it.
 - Optional: the undocumented Power Platform admin analytics service is the only
   source of the *configured* Data export destination. Do not create ad hoc grants
   or borrow a first-party client to reach it; if it is not offered for your
@@ -216,6 +230,28 @@ environment must be managed ([Export data to Application Insights](https://learn
 Insufficient Azure access is reported as such (never as an empty chart);
 partial-access results are flagged because they are not complete evidence. See
 [Azure Monitor Logs resource queries](https://learn.microsoft.com/azure/azure-monitor/logs/api/azure-resource-queries#partial-access).
+
+**Who can see what in the follow-ups.** Flow names use the Power Automate admin
+endpoint, which needs an administrator who can read the environment's flows. An
+account that is refused there falls back to flows it owns or that are shared with
+it, so a flow owned by someone else shows "Not available to you (no access, or it
+was deleted)": for a non-administrator Power Automate answers an unknown flow and an
+unshared one the same way, so the page cannot tell them apart. "Not found (it may
+have been deleted)" appears only when the admin endpoint itself reports the flow
+missing. The agent list
+comes from the Power Platform inventory, an administrator view, and each agent's
+own setting needs Copilot Studio to show it to your account (an agent you cannot
+open reports "Setting not shown to you"). Matching a setting to a resource needs
+Azure Reader access to that resource's subscription; a resource you cannot see is
+reported as "Resource not identified", never as "no connection".
+
+**Not covered.** Canvas app connection strings; any agent setting other than which
+resource an agent reports to; sensitive-logging switches on an agent; flows that
+Power Automate does not return to your account; agents beyond the first 50 in an
+environment; connection strings that name a resource in another tenant; and
+telemetry an agent writes itself, which the environment-level queries do not read.
+The portal never sends a connection string or instrumentation key to the browser
+and never writes any agent or environment setting.
 
 ### Microsoft Purview
 

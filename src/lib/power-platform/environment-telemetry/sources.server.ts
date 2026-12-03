@@ -7,7 +7,7 @@ import {
   toRowObjects,
   type AppInsightsQueryResult,
 } from '@/lib/appInsightsQuery'
-import { DelegatedAuthRequiredError, isDelegatedAuthRequiredError } from '@/lib/auth/errors'
+import { isDelegatedAuthRequiredError } from '@/lib/auth/errors'
 import {
   getAdminCenterTokenForUser,
   getAzureTokenForUser,
@@ -27,6 +27,7 @@ import {
   type EnvironmentRef,
 } from './discovery'
 import { DRILLDOWN_LIMITS, kqlOverviewHealth } from './kql'
+import { withConsentDetail } from './consent.server'
 import { TIME_RANGES, type ComponentOption, type SourceStatus, type TimeRangeId } from './types'
 import { asText, isAppInsightsResourceId, isGuid, resourceNameFromId } from './validation'
 
@@ -44,31 +45,6 @@ export class TelemetrySourceError extends Error {
 
 /** Per-query ceiling for Azure Monitor Logs calls. */
 export const QUERY_TIMEOUT_MS = 30_000
-
-// Client-safe consent text (kept under 300 characters; longer details are dropped by the browser).
-const CONSENT_DETAIL = {
-  logAnalytics:
-    'Azure Monitor Logs consent is missing. An administrator must grant this app the Log Analytics API delegated ' +
-    'permission Data.Read (https://api.loganalytics.io). See docs/power-platform-api-permissions.md.',
-  arm:
-    'Azure Resource Manager consent is missing. An administrator must grant this app the Azure Service Management ' +
-    'delegated permission user_impersonation. See docs/power-platform-api-permissions.md.',
-  powerApps:
-    'PowerApps Service consent is missing. An administrator must grant this app the PowerApps Service delegated ' +
-    'permission user_impersonation so environments can be listed. See docs/power-platform-api-permissions.md.',
-} as const
-
-/** Adds vetted client text to a consent failure that has none, so the browser can name the missing grant. */
-async function withConsentDetail<T>(detail: keyof typeof CONSENT_DETAIL, operation: () => Promise<T>): Promise<T> {
-  try {
-    return await operation()
-  } catch (error) {
-    if (isDelegatedAuthRequiredError(error) && error.consentRequired && !error.clientDetail) {
-      throw new DelegatedAuthRequiredError('consent_required', error.message, error.requiredScopes, CONSENT_DETAIL[detail])
-    }
-    throw error
-  }
-}
 
 // ── Environments ────────────────────────────────────────────────────────────
 
@@ -236,6 +212,54 @@ export async function resolveByInstrumentationKey(
   )
   const id = asText(rows[0]?.id)
   return isAppInsightsResourceId(id) ? { resourceId: id, name: asText(rows[0]?.name) ?? resourceNameFromId(id) } : null
+}
+
+/** Rows read back when matching agent connection strings; each agent names at most one component. */
+const COMPONENT_KEY_MATCH_LIMIT = 200
+
+/** A component and the identifiers an agent's connection string can name. Server-side only: never sent to a browser. */
+export interface ComponentKeyMatch {
+  resourceId: string
+  name: string
+  instrumentationKey: string
+  applicationId: string
+}
+
+/**
+ * Components whose instrumentation key or application ID is in the given lists,
+ * as far as the signed-in user's Azure RBAC lets Resource Graph show them. Only
+ * GUIDs reach the query, so nothing from a connection string is spliced as text.
+ */
+export async function resolveComponentsByKeys(keys: {
+  instrumentationKeys: readonly string[]
+  applicationIds: readonly string[]
+}): Promise<ComponentKeyMatch[]> {
+  const unique = (values: readonly string[]) => [...new Set(values.filter(isGuid).map((value) => value.toLowerCase()))]
+  const instrumentationKeys = unique(keys.instrumentationKeys)
+  const applicationIds = unique(keys.applicationIds)
+  if (!instrumentationKeys.length && !applicationIds.length) return []
+
+  const list = (values: string[]) => values.map((value) => `'${value}'`).join(', ')
+  const conditions = [
+    ...(instrumentationKeys.length ? [`tostring(properties.InstrumentationKey) in~ (${list(instrumentationKeys)})`] : []),
+    ...(applicationIds.length ? [`tostring(properties.AppId) in~ (${list(applicationIds)})`] : []),
+  ]
+  const rows = await queryResourceGraph(
+    "Resources | where type =~ 'microsoft.insights/components' " +
+    `| where ${conditions.join(' or ')} ` +
+    '| project id, name, ikey = tostring(properties.InstrumentationKey), appId = tostring(properties.AppId) ' +
+    `| take ${COMPONENT_KEY_MATCH_LIMIT}`,
+  )
+  return rows.flatMap((row): ComponentKeyMatch[] => {
+    const id = asText(row.id)
+    if (!isAppInsightsResourceId(id)) return []
+    return [{
+      resourceId: id,
+      name: asText(row.name) ?? resourceNameFromId(id),
+      instrumentationKey: (asText(row.ikey) ?? '').toLowerCase(),
+      applicationId: (asText(row.appId) ?? '').toLowerCase(),
+    }]
+  })
 }
 
 // ── Azure Monitor Logs ──────────────────────────────────────────────────────

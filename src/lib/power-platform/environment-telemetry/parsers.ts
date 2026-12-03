@@ -1,4 +1,5 @@
 import { DRILLDOWN_LIMITS } from './kql'
+import { flowIdFromOperation } from './flows'
 import type {
   ExceptionRow,
   FailingOperationRow,
@@ -62,9 +63,11 @@ export function parseFailingOperations(rows: readonly Row[]): FailingOperationRo
     const operations = count(row.operations)
     if (!name || operations === 0) return []
     const failed = count(row.failed)
+    const operation = truncateLabel(asText(row.operation) ?? '(unknown)', 200)
     return [{
       provider: name,
-      operation: truncateLabel(asText(row.operation) ?? '(unknown)', 200),
+      operation,
+      flowId: name === 'cloudFlow' ? flowIdFromOperation(operation) : null,
       operations, failed, failureRatePct: pct(failed, operations),
       topResultCode: asText(row.topResultCode),
       firstFailed: asText(row.firstFailed), lastFailed: asText(row.lastFailed),

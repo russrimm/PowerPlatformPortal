@@ -22,7 +22,7 @@ vi.mock('@/lib/appInsightsQuery', () => ({
 import { AppInsightsAccessError } from '@/lib/appInsightsQuery'
 import { DelegatedAuthRequiredError } from '@/lib/auth/errors'
 import {
-  fetchDataExportPackages, listComponents, listEnvironments, probeComponent, TelemetrySourceError,
+  fetchDataExportPackages, listComponents, listEnvironments, probeComponent, resolveComponentsByKeys, TelemetrySourceError,
 } from '@/lib/power-platform/environment-telemetry/sources.server'
 
 const SUB = '11111111-2222-4333-8444-555555555555'
@@ -122,5 +122,38 @@ describe('Azure Monitor probes and Resource Graph', () => {
     mocks.bapToken.mockRejectedValueOnce(new DelegatedAuthRequiredError('consent_required', 'AADSTS65001'))
     const error = await listEnvironments().catch((caught: unknown) => caught)
     expect((error as DelegatedAuthRequiredError).clientDetail).toContain('PowerApps Service')
+  })
+
+  it('matches agent connection identifiers in one Resource Graph call, using only GUIDs', async () => {
+    const ikey = '11111111-aaaa-4bbb-8ccc-000000000001'
+    const appId = '22222222-aaaa-4bbb-8ccc-000000000001'
+    mocks.fetchJson.mockResolvedValue({ ok: true, data: { data: [
+      { id: component('appi-a'), name: 'appi-a', ikey: ikey.toUpperCase(), appId },
+      { id: '/subscriptions/x/providers/Microsoft.Storage/storageAccounts/skip', name: 'skip', ikey, appId },
+    ] } })
+
+    const matches = await resolveComponentsByKeys({
+      instrumentationKeys: [ikey.toUpperCase(), ikey, "x') | take 1 //", ''],
+      applicationIds: [appId, 'not-a-guid'],
+    })
+    expect(matches).toEqual([{ resourceId: component('appi-a'), name: 'appi-a', instrumentationKey: ikey, applicationId: appId }])
+
+    expect(mocks.fetchJson).toHaveBeenCalledTimes(1)
+    const request = mocks.fetchJson.mock.calls[0][1]
+    expect(String(request.headers.Authorization)).toBe('Bearer test-token')
+    const query = String(JSON.parse(request.body).query)
+    expect(query).toContain(`tostring(properties.InstrumentationKey) in~ ('${ikey}')`)
+    expect(query).toContain(`tostring(properties.AppId) in~ ('${appId}')`)
+    expect(query).not.toContain('take 1 //')
+    expect(query).not.toContain('not-a-guid')
+  })
+
+  it('does not call Resource Graph when no identifier is usable, and reports its failures as source errors', async () => {
+    expect(await resolveComponentsByKeys({ instrumentationKeys: ['nope'], applicationIds: [] })).toEqual([])
+    expect(mocks.fetchJson).not.toHaveBeenCalled()
+
+    mocks.fetchJson.mockResolvedValueOnce({ ok: false, status: 403 })
+    await expect(resolveComponentsByKeys({ instrumentationKeys: ['11111111-aaaa-4bbb-8ccc-000000000001'], applicationIds: [] }))
+      .rejects.toMatchObject({ kind: 'forbidden' })
   })
 })

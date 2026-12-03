@@ -12,6 +12,7 @@ import type {
   DestinationOrigin,
   EnvironmentTelemetryStatus,
   OverviewPayload,
+  SourceConfidence,
 } from '@/lib/power-platform/environment-telemetry/types'
 
 export const dash = '—'
@@ -29,6 +30,13 @@ export function formatMs(value: number | null | undefined): string {
   if (value === null || value === undefined) return dash
   if (value < 1000) return `${Math.round(value).toLocaleString('en-US')} ms`
   return `${(value / 1000).toLocaleString('en-US', { maximumFractionDigits: 2 })} s`
+}
+
+/** A timestamp in the viewer's locale, or a dash when it is missing or unreadable. */
+export function formatWhen(value: string | null | undefined): string {
+  if (!value) return dash
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? dash : date.toLocaleString()
 }
 
 type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral'
@@ -96,6 +104,28 @@ export function OriginTag({ origin }: { origin: DestinationOrigin }) {
       className={`inline-flex rounded px-1.5 py-0.5 text-[11px] font-medium ${TONE_CLASSES[origin === 'chosen' ? 'info' : 'neutral']}`}
     >
       {ORIGIN_LABEL[origin]}
+    </span>
+  )
+}
+
+/** Same wording as the tenant drift report, so a source's confidence reads the same on both pages. */
+export const CONFIDENCE_COPY: Record<SourceConfidence, { label: string; hint: string }> = {
+  documented: { label: 'Documented API', hint: 'Backed by a documented Microsoft REST API.' },
+  preview: { label: 'Preview API', hint: 'Backed by a preview API. The contract may change without notice.' },
+  undocumented: {
+    label: 'Undocumented API',
+    hint: 'Backed by an endpoint Microsoft does not document. It can change without notice, so treat results as directional.',
+  },
+}
+
+export function ConfidenceTag({ confidence }: { confidence: SourceConfidence }) {
+  const { label, hint } = CONFIDENCE_COPY[confidence]
+  return (
+    <span
+      title={hint}
+      className={`inline-flex rounded px-1.5 py-0.5 text-[11px] font-medium ${TONE_CLASSES[confidence === 'undocumented' ? 'warning' : 'neutral']}`}
+    >
+      {label}
     </span>
   )
 }

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(), permission: vi.fn(), csrf: vi.fn(), authorize: vi.fn(), account: vi.fn(),
-  overview: vi.fn(), drilldown: vi.fn(), destinations: vi.fn(),
+  overview: vi.fn(), drilldown: vi.fn(), destinations: vi.fn(), flowNames: vi.fn(), agentConnections: vi.fn(),
 }))
 
 vi.mock('server-only', () => ({}))
@@ -36,24 +36,35 @@ vi.mock('@/lib/power-platform/environment-telemetry/sources.server', () => ({
     constructor(readonly kind: 'forbidden' | 'unavailable', message: string) { super(message) }
   },
 }))
+vi.mock('@/lib/power-platform/environment-telemetry/flow-names.server', () => ({ buildFlowNames: mocks.flowNames }))
+vi.mock('@/lib/power-platform/environment-telemetry/agent-connections.server', () => ({ buildAgentConnections: mocks.agentConnections }))
 
 import { AppInsightsAccessError } from '@/lib/appInsightsQuery'
 import { DelegatedAuthRequiredError } from '@/lib/auth/errors'
 import { TenantAccessError } from '@/lib/dal/authorized-tenant'
 import { TelemetryRequestError } from '@/lib/power-platform/environment-telemetry/service.server'
 import { TelemetrySourceError } from '@/lib/power-platform/environment-telemetry/sources.server'
+import { POST as agentConnections } from '@/app/api/power-platform/environment-telemetry/agent-connections/route'
 import { GET as destinations } from '@/app/api/power-platform/environment-telemetry/destinations/route'
 import { POST as drilldown } from '@/app/api/power-platform/environment-telemetry/drilldown/route'
+import { POST as flowNames } from '@/app/api/power-platform/environment-telemetry/flow-names/route'
 import { GET as overview } from '@/app/api/power-platform/environment-telemetry/overview/route'
 
 const TENANT = '11111111-1111-4111-8111-111111111111'
 const ENV = '22222222-2222-4222-8222-222222222222'
+const FLOW = '44444444-4444-4444-8444-444444444444'
 const RESOURCE = '/subscriptions/33333333-3333-4333-8333-333333333333/resourceGroups/rg-demo/providers/microsoft.insights/components/appi-demo'
 const BASE = 'http://localhost/api/power-platform/environment-telemetry'
 const session = { user: { email: 'admin@example.test' } }
 
 const getOverview = (query = '') => overview(new NextRequest(`${BASE}/overview${query}`))
 const post = (body: unknown, raw = false) => drilldown(new NextRequest(`${BASE}/drilldown`, {
+  method: 'POST', body: raw ? String(body) : JSON.stringify(body),
+}))
+const postFlowNames = (body: unknown, raw = false) => flowNames(new NextRequest(`${BASE}/flow-names`, {
+  method: 'POST', body: raw ? String(body) : JSON.stringify(body),
+}))
+const postAgents = (body: unknown, raw = false) => agentConnections(new NextRequest(`${BASE}/agent-connections`, {
   method: 'POST', body: raw ? String(body) : JSON.stringify(body),
 }))
 
@@ -68,6 +79,8 @@ beforeEach(() => {
   mocks.overview.mockResolvedValue({ rows: [] })
   mocks.drilldown.mockResolvedValue({ environment: { environmentId: ENV } })
   mocks.destinations.mockResolvedValue({ components: [], truncated: false })
+  mocks.flowNames.mockResolvedValue({ entries: [] })
+  mocks.agentConnections.mockResolvedValue({ agents: [] })
 })
 
 describe('environment telemetry routes: guards', () => {
@@ -76,9 +89,13 @@ describe('environment telemetry routes: guards', () => {
     expect((await getOverview()).status).toBe(401)
     expect((await destinations()).status).toBe(401)
     expect((await post({ environmentId: ENV })).status).toBe(401)
+    expect((await postFlowNames({ environmentId: ENV, flowIds: [FLOW] })).status).toBe(401)
+    expect((await postAgents({ environmentId: ENV })).status).toBe(401)
     expect(mocks.overview).not.toHaveBeenCalled()
     expect(mocks.destinations).not.toHaveBeenCalled()
     expect(mocks.drilldown).not.toHaveBeenCalled()
+    expect(mocks.flowNames).not.toHaveBeenCalled()
+    expect(mocks.agentConnections).not.toHaveBeenCalled()
   })
 
   it('returns 403 without the portal.read permission', async () => {
@@ -86,14 +103,21 @@ describe('environment telemetry routes: guards', () => {
     expect((await getOverview()).status).toBe(403)
     expect((await destinations()).status).toBe(403)
     expect((await post({ environmentId: ENV })).status).toBe(403)
+    expect((await postFlowNames({ environmentId: ENV, flowIds: [FLOW] })).status).toBe(403)
+    expect((await postAgents({ environmentId: ENV })).status).toBe(403)
     expect(mocks.overview).not.toHaveBeenCalled()
+    expect(mocks.flowNames).not.toHaveBeenCalled()
+    expect(mocks.agentConnections).not.toHaveBeenCalled()
   })
 
-  it('requires CSRF on the POST body before anything else is read or queried', async () => {
+  it('requires CSRF on every POST body before anything else is read or queried', async () => {
     mocks.csrf.mockReturnValue(Response.json({ error: 'CSRF validation failed' }, { status: 403 }))
-    const response = await post({ environmentId: ENV })
-    expect(response.status).toBe(403)
+    for (const response of [await post({ environmentId: ENV }), await postFlowNames({ environmentId: ENV, flowIds: [FLOW] }), await postAgents({ environmentId: ENV })]) {
+      expect(response.status).toBe(403)
+    }
     expect(mocks.drilldown).not.toHaveBeenCalled()
+    expect(mocks.flowNames).not.toHaveBeenCalled()
+    expect(mocks.agentConnections).not.toHaveBeenCalled()
     expect(mocks.permission).not.toHaveBeenCalled()
   })
 
@@ -143,9 +167,70 @@ describe('environment telemetry routes: requests', () => {
     await post({ environmentId: `Default-${ENV}` })
     expect(mocks.drilldown).toHaveBeenLastCalledWith(session, { environmentId: `Default-${ENV}`, range: '7d' })
   })
+
+  it('accepts only an environment ID and a bounded list of flow GUIDs for flow names', async () => {
+    const rejected: unknown[] = [
+      { environmentId: ENV },
+      { environmentId: ENV, flowIds: [] },
+      { environmentId: ENV, flowIds: ['not-a-guid'] },
+      { environmentId: ENV, flowIds: Array.from({ length: 26 }, () => FLOW) },
+      { environmentId: 'not-a-guid', flowIds: [FLOW] },
+      { environmentId: ENV, flowIds: [FLOW], url: 'https://example.test' },
+    ]
+    for (const body of rejected) expect((await postFlowNames(body)).status, JSON.stringify(body).slice(0, 80)).toBe(400)
+    expect((await postFlowNames('{not json', true)).status).toBe(400)
+    expect(mocks.flowNames).not.toHaveBeenCalled()
+
+    const ok = await postFlowNames({ environmentId: ENV, flowIds: Array.from({ length: 25 }, () => FLOW) })
+    expect(ok.status).toBe(200)
+    expect(ok.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(mocks.flowNames).toHaveBeenCalledWith(session, { environmentId: ENV, flowIds: Array.from({ length: 25 }, () => FLOW) })
+  })
+
+  it('accepts only an environment ID and a refresh flag for agent connections', async () => {
+    const rejected: unknown[] = [
+      {},
+      { environmentId: 'not-a-guid' },
+      { environmentId: ENV, refresh: 'yes' },
+      { environmentId: ENV, botId: FLOW },
+      { environmentId: ENV, connectionString: 'InstrumentationKey=x' },
+    ]
+    for (const body of rejected) expect((await postAgents(body)).status, JSON.stringify(body)).toBe(400)
+    expect(mocks.agentConnections).not.toHaveBeenCalled()
+
+    expect((await postAgents({ environmentId: ENV })).status).toBe(200)
+    expect(mocks.agentConnections).toHaveBeenLastCalledWith(session, { environmentId: ENV })
+    await postAgents({ environmentId: ENV, refresh: true })
+    expect(mocks.agentConnections).toHaveBeenLastCalledWith(session, { environmentId: ENV, refresh: true })
+  })
 })
 
 describe('environment telemetry routes: failures are reported honestly', () => {
+  it('reports a flow-name or agent-connection consent gap as a flagged 401 with a short vetted detail', async () => {
+    const detail = 'Power Automate consent is missing. An administrator must grant Flows.Read.All.'
+    mocks.flowNames.mockRejectedValue(new DelegatedAuthRequiredError('consent_required', 'AADSTS65001 raw', undefined, detail))
+    const flows = await postFlowNames({ environmentId: ENV, flowIds: [FLOW] })
+    expect(flows.status).toBe(401)
+    expect(await flows.json()).toMatchObject({ error: 'reauth_required', consentRequired: true, details: detail })
+
+    mocks.agentConnections.mockRejectedValue(new DelegatedAuthRequiredError('token_expired'))
+    const agents = await postAgents({ environmentId: ENV })
+    expect(agents.status).toBe(401)
+    expect(await agents.json()).toMatchObject({ error: 'reauth_required', reason: 'token_expired' })
+  })
+
+  it('answers an unknown environment with 404 and an unexpected failure with a generic message', async () => {
+    mocks.flowNames.mockRejectedValueOnce(new TelemetryRequestError(404, 'Environment not found.'))
+    const missing = await postFlowNames({ environmentId: ENV, flowIds: [FLOW] })
+    expect(missing.status).toBe(404)
+    expect(await missing.json()).toEqual({ error: 'Environment not found.' })
+
+    mocks.agentConnections.mockRejectedValueOnce(new Error('unexpected'))
+    const failed = await postAgents({ environmentId: ENV })
+    expect(failed.status).toBe(500)
+    expect((await failed.json()).error).toBe('Failed to load environment telemetry')
+  })
+
   it('reports a consent gap as a 401 flagged consentRequired with a short vetted detail', async () => {
     const detail = 'Azure Monitor Logs consent is missing. An administrator must grant Data.Read.'
     mocks.overview.mockRejectedValue(new DelegatedAuthRequiredError('consent_required', 'AADSTS65001 raw text', ['https://api.loganalytics.io/.default'], detail))

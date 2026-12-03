@@ -60,12 +60,17 @@ describe('environment telemetry page', () => {
     expect(withDestination).toContain('appi-prod')
     expect(withDestination).toContain('Data export')
     expect(withDestination).toContain('Choose a different resource')
+    // Per-agent discovery is offered even before it runs, labeled as an undocumented source, and never needs a destination.
+    expect(withDestination).toContain('Find agent connections')
+    expect(withDestination).toContain('Undocumented API')
+    expect(withDestination).not.toContain('InstrumentationKey')
 
     const none = renderToStaticMarkup(createElement(TelemetryDrilldown, {
       range: '7d', row: row({ status: 'not_configured', reason: 'No Data export package sends this environment to Application Insights.', ...empty }),
     }))
     expect(none).toContain('No Application Insights destination was found')
     expect(none).toContain('Choose a resource above to query it')
+    expect(none).toContain('Find agent connections')
     expect(none).not.toContain('Querying Application Insights')
   })
 
