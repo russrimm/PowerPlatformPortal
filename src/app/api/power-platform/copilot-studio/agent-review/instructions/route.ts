@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyAuth, UNAUTHORIZED_RESPONSE, requireCsrf, requirePermission } from '@/lib/api-auth'
 import { getCognitiveServicesTokenForUser } from '@/lib/graphClient'
+import { assertAzureAiUrl, requireAzureAiEndpoint } from '@/lib/aiEndpoint'
 import { callGithubChatCompletions } from '@/lib/githubModels'
 import {
   COMPLIANCE_CRITERIA,
@@ -118,9 +119,17 @@ function coerceIssues(raw: unknown): { issues: InstructionIssue[]; discarded: nu
 }
 
 async function callAzureOpenAI(userPrompt: string): Promise<{ content: string; model: string } | null> {
-  const endpoint = process.env.AZURE_ENDPOINT
   const deployment = process.env.AZURE_AI_DEPLOYMENT
-  if (!endpoint || !deployment) return null
+  if (!process.env.AZURE_ENDPOINT || !deployment) return null
+
+  // Checked before the Entra token is requested; an unsafe endpoint falls back like an unset one.
+  let endpoint: string
+  try {
+    endpoint = requireAzureAiEndpoint()
+  } catch {
+    console.warn('[agent-review/instructions] AZURE_ENDPOINT is not an Azure AI account URL; the Azure backend was skipped.')
+    return null
+  }
 
   let token: string
   try {
@@ -156,8 +165,9 @@ async function callAzureOpenAI(userPrompt: string): Promise<{ content: string; m
     ? { input: messages, model: deployment, max_output_tokens: 1600, response_format: { type: 'json_object' } }
     : { messages, model: deployment, max_completion_tokens: 1600, response_format: { type: 'json_object' } }
 
-  const res = await fetch(url, {
+  const res = await fetch(assertAzureAiUrl(url), {
     method: 'POST',
+    redirect: 'error',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(payload),
   })

@@ -24,6 +24,7 @@
 import { NextResponse, NextRequest } from 'next/server';
 import { verifyAuth, UNAUTHORIZED_RESPONSE, requirePermission } from '@/lib/api-auth'
 import { getCognitiveServicesTokenForUser } from '@/lib/graphClient'
+import { AiEndpointError, assertAzureAiUrl, requireAzureAiEndpoint } from '@/lib/aiEndpoint'
 import { formatFlowLintFindingsForPrompt, lintFlowDefinition } from '@/lib/power-platform/flowLinter'
 import { toClientError } from '@/lib/api-errors'
 import { invalidBodyResponse } from '@/lib/invalidBodyResponse'
@@ -45,14 +46,19 @@ export async function POST(request: NextRequest) {
     // Prefer the env-configured deployment name; fall back to client-supplied or 'gpt-4o'
     const modelName = process.env.AZURE_AI_DEPLOYMENT || requestedModelName || 'gpt-4o'
 
-    // Get AI endpoint configuration from environment variables
-    const aiEndpoint = process.env.AZURE_ENDPOINT || 'https://models.inference.ai.azure.com';
-
-    if (!aiEndpoint) {
-      return NextResponse.json(
-        { success: false, error: 'AI endpoint not configured' },
-        { status: 500 }
-      );
+    // Validate the destination before any Entra token is requested. There is no
+    // default endpoint: unset means AI is not configured.
+    let aiEndpoint: string
+    try {
+      aiEndpoint = requireAzureAiEndpoint()
+    } catch (error) {
+      if (error instanceof AiEndpointError) {
+        return NextResponse.json(
+          { success: false, error: error.message, code: error.code },
+          { status: error.status }
+        )
+      }
+      throw error
     }
 
     // Get Entra ID token
@@ -190,8 +196,12 @@ Format your response in a clear, professional manner suitable for documentation.
     };
 
     // Call the AI API
+    // The URL built from the endpoint must still be an Azure AI account URL, and a
+    // redirect must never carry the token anywhere else.
+    assertAzureAiUrl(aiUrl)
     const aiResponse = await fetch(aiUrl, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${aiToken}`

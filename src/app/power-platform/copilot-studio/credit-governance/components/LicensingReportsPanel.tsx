@@ -233,7 +233,7 @@ export function TenantLicensingReports({ tenantId, tenantName }: { tenantId: str
         setBusy(false)
       }
     }
-  }, [operation, nextPollAt, tenantId, acceptOperation, scopeChanging, showFailure])
+  }, [operation, nextPollAt, tenantId, acceptOperation, scopeChanging, showFailure, setError])
 
   useEffect(() => {
     if (operation?.status !== 'Running' || operation.retryAfterSeconds === null || busy || error || polls >= MAX_AUTOMATIC_POLLS) return
