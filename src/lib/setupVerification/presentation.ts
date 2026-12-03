@@ -32,6 +32,7 @@ const FIXER_LABELS: Record<AccessFixer, string> = {
   you: 'You',
   portal_admin: 'Your portal administrator',
   entra_admin: 'Your Entra administrator',
+  environment_admin: 'An administrator of this environment',
   operator: 'Your portal operator',
 }
 
