@@ -9,6 +9,7 @@ export default async function PowerPlatformEnvironmentsPage() {
   if (!session) redirect('/')
 
   const initialEnvironments = await getPowerPlatformEnvironments() as EnvironmentRecord[] | null
+  const initialUpdatedAt = initialEnvironments ? new Date().toISOString() : null
 
-  return <EnvironmentsClient initialEnvironments={initialEnvironments} />
+  return <EnvironmentsClient initialEnvironments={initialEnvironments} initialUpdatedAt={initialUpdatedAt} />
 }

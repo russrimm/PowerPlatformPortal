@@ -2,7 +2,8 @@
 
 import { ArrowPathIcon } from '@heroicons/react/24/outline'
 import { useEffect, useState, type ReactNode } from 'react'
-import { formatRelativeTime } from '@/lib/time'
+import { useHydrated } from '@/lib/hooks/useHydrated'
+import { formatAbsoluteDateTime, formatHydrationSnapshotDateTime, formatRelativeTime } from '@/lib/time'
 
 export interface DataFreshnessProps {
   /** Tenant, subscription, environment, or other scope the data belongs to. */
@@ -31,6 +32,14 @@ function toDate(value: Date | string | number): Date | null {
  * The relative time re-renders each minute so "Updated 2m ago" does not freeze
  * at its first value; the absolute timestamp is always available to assistive
  * technology and on hover.
+ *
+ * "2m ago" depends on the viewer's clock, and the absolute form on their time
+ * zone and locale, none of which the server knows. Until hydration finishes the
+ * text is therefore a fixed UTC rendering of `updatedAt` (the same one
+ * `<DateTime>` uses), so the server HTML and the browser's first render are
+ * identical; the relative text replaces it right after. `updatedAt` itself must
+ * be the same value on both sides, so a server-rendered page should pass the
+ * time the server captured instead of creating a new `Date` during render.
  */
 export default function DataFreshness({
   scope,
@@ -42,6 +51,7 @@ export default function DataFreshness({
   refreshTarget,
   className,
 }: DataFreshnessProps) {
+  const hydrated = useHydrated()
   const [, setTick] = useState(0)
   useEffect(() => {
     if (updatedAt === undefined || updatedAt === null) return
@@ -64,9 +74,15 @@ export default function DataFreshness({
       {hasFreshness ? (
         <span className="inline-flex items-center gap-1.5" role="status" aria-live="polite">
           {date ? (
-            <time dateTime={date.toISOString()} title={date.toLocaleString()}>
-              Updated {formatRelativeTime(date).replace(/^Just now$/, 'just now')}
-              <span className="sr-only"> ({date.toLocaleString()})</span>
+            <time dateTime={date.toISOString()} title={hydrated ? formatAbsoluteDateTime(date) : formatHydrationSnapshotDateTime(date)}>
+              {hydrated ? (
+                <>
+                  Updated {formatRelativeTime(date).replace(/^Just now$/, 'just now')}
+                  <span className="sr-only"> ({formatAbsoluteDateTime(date)})</span>
+                </>
+              ) : (
+                <>Updated {formatHydrationSnapshotDateTime(date)}</>
+              )}
             </time>
           ) : (
             <span>{refreshing ? 'Loading…' : 'Not loaded yet'}</span>

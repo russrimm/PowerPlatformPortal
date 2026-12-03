@@ -160,6 +160,11 @@ export const dynamic = 'force-dynamic'
  */
 export interface EnvironmentsClientProps {
   initialEnvironments?: EnvironmentRecord[] | null
+  /**
+   * When the server retrieved `initialEnvironments`, as an ISO string. Captured once on the server and
+   * serialized, so the server HTML and the browser's hydration render show the same "Updated" time.
+   */
+  initialUpdatedAt?: string | null
 }
 
 interface SolutionRecord {
@@ -198,17 +203,17 @@ function toOperationFeedback(value: OperationFeedback | undefined): OperationFee
   return value ?? { loading: false, error: null, success: null }
 }
 
-export default function EnvironmentsClient({ initialEnvironments }: EnvironmentsClientProps = {}) {
+export default function EnvironmentsClient({ initialEnvironments, initialUpdatedAt }: EnvironmentsClientProps = {}) {
   return (
     <PageErrorBoundary pageName="Power Platform Environments">
-      <PowerPlatformEnvironmentsContent initialEnvironments={initialEnvironments} />
+      <PowerPlatformEnvironmentsContent initialEnvironments={initialEnvironments} initialUpdatedAt={initialUpdatedAt} />
     </PageErrorBoundary>
   )
 }
 
-function PowerPlatformEnvironmentsContent({ initialEnvironments }: EnvironmentsClientProps = {}) {
+function PowerPlatformEnvironmentsContent({ initialEnvironments, initialUpdatedAt }: EnvironmentsClientProps = {}) {
   const { data: session } = useSession()
-  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(initialEnvironments ? new Date().toISOString() : null)
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(initialEnvironments ? initialUpdatedAt ?? null : null)
   
   // Use SWR for environments data fetching with automatic caching and revalidation
   const { 
