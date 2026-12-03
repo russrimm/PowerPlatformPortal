@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState } from 'react'
+import { useHydrated } from '@/lib/hooks/useHydrated'
 import {
   DATE_FALLBACK,
   formatAbsoluteDateTime,
@@ -48,21 +49,14 @@ export interface DateTimeProps {
  * vs. a browser in `Europe/Berlin`/`de-DE`). To keep the server-rendered
  * markup and the client's first paint byte-identical (see `DataFreshness`),
  * every mode's initial render uses a deterministic, locale-and-zone-fixed
- * snapshot (`formatHydrationSnapshot*`); once mounted, a `useSyncExternalStore`
- * subscription (no state update needed) swaps to the viewer's actual
- * locale/zone. `title` follows the same rule: it must never read the
- * viewer's local formatting before hydration, or the attribute itself would
- * mismatch between server and client.
+ * snapshot (`formatHydrationSnapshot*`); once mounted, `useHydrated` (a
+ * `useSyncExternalStore` subscription, so no state update is needed) swaps to
+ * the viewer's actual locale/zone. `title` follows the same rule: it must never
+ * read the viewer's local formatting before hydration, or the attribute itself
+ * would mismatch between server and client.
  */
-// Mirrors the `useMediaQuery` pattern in `@/lib/hooks`: a fixed server
-// snapshot of `false` and a client snapshot of `true` gives one hydration
-// re-render without a synchronous `setState` inside an effect body.
-const subscribeNoop = () => () => {}
-const getHydratedSnapshot = () => true
-const getServerSnapshot = () => false
-
 export default function DateTime({ value, mode = 'datetime', utc = false, fallback = DATE_FALLBACK, className }: DateTimeProps) {
-  const hydrated = useSyncExternalStore(subscribeNoop, getHydratedSnapshot, getServerSnapshot)
+  const hydrated = useHydrated()
   const [, setTick] = useState(0)
 
   const date = parseDateValue(value)
