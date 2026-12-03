@@ -1,7 +1,7 @@
 name: Publish public page
 
 # Publishes ONLY the files assembled into _site below (site/index.html and the
-# screenshots in docs/images). Nothing else in this private repository is
+# screenshots in docs/images). Nothing else in this repository is
 # uploaded. Do not switch Pages to "deploy from a branch": that would publish
 # repository files, not just this page.
 on:

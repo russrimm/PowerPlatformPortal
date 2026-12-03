@@ -1,7 +1,7 @@
 # Power Platform API permissions setup
 
 This guide applies to the **standalone Power Platform & Copilot Studio portal**.
-Use a dedicated registration and fresh credentials, not the source portal's
+Use a dedicated registration and fresh credentials, not another portal's
 registration, consent grants, exports, or authentication caches. No consent
 bootstrap scripts, consent-monitoring workflows, or deployment automation are
 included in this extraction.
@@ -23,7 +23,7 @@ included in this extraction.
 3. Create a client credential and securely record its **value**, not its secret
    ID. Set `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID`,
    `AUTH_URL`, and a newly generated `AUTH_SECRET` as described in the
-   [README](../README.md#local-setup). Keep credential expiration and rotation
+   [reference](REFERENCE.md#local-setup). Keep credential expiration and rotation
    under operator control.
 4. Configure only the delegated APIs needed below. An authorized administrator
    must approve permissions in **each intended organization**, subject to its
@@ -401,7 +401,7 @@ exchanges in addition to the Power Platform API, and can require Azure
 Conditional Access/MFA even when Resource Query consent is present.
 
 Copilot Credit reporting uses the two report types and asynchronous operation
-contracts described in [the README](../README.md#copilot-credit-reporting).
+contracts described in [the reference](REFERENCE.md#copilot-credit-reporting).
 Check its linked Microsoft tutorial and each report operation's current
 permission requirements rather than assuming a general inventory grant also
 authorizes report generation or downloads.

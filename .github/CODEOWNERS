@@ -1,0 +1,40 @@
+# Code owners. A review request goes to the owner of each path a pull request
+# changes. Later patterns take precedence over earlier ones.
+
+# Default owner
+*                                   @russrimm
+
+# Automation and supply chain
+/.github/                           @russrimm
+/.gitleaks.toml                     @russrimm
+/package.json                       @russrimm
+/pnpm-lock.yaml                     @russrimm
+/tools/managed-apps/build/package.json       @russrimm
+/tools/managed-apps/build/package-lock.json  @russrimm
+
+# Authentication, sessions, request protection, and authorization
+/auth.ts                            @russrimm
+/src/proxy.ts                       @russrimm
+/src/lib/auth.ts                    @russrimm
+/src/lib/auth*.ts                   @russrimm
+/src/lib/auth/                      @russrimm
+/src/lib/api-auth.ts                @russrimm
+/src/lib/csrf*.ts                   @russrimm
+/src/lib/cronAuth.ts                @russrimm
+/src/lib/entraIdentity.ts           @russrimm
+/src/lib/session*.ts                @russrimm
+/src/lib/tokenStore.ts              @russrimm
+/src/lib/rateLimiter.ts             @russrimm
+/src/lib/rbac.ts                    @russrimm
+/src/lib/rbac/                      @russrimm
+/src/lib/dal/                       @russrimm
+/src/lib/tenants/                   @russrimm
+/src/app/api/auth/                  @russrimm
+
+# Policy, licensing, and security documents
+/SECURITY.md                        @russrimm
+/LICENSE                            @russrimm
+/THIRD-PARTY-NOTICES.md             @russrimm
+/docs/ASSETS-AND-TRADEMARKS.md      @russrimm
+/docs/SECURITY-AND-DATA.md          @russrimm
+/docs/HARDENED-DEPLOYMENT.md        @russrimm

@@ -14,7 +14,7 @@ import { toClientError } from '@/lib/api-errors'
  *
  * Environment host format:
  *   Strip dashes from GUID → first 30 hex chars + "." + last 2 hex chars + ".environment.api.powerplatform.com"
- *   e.g. "18571ae9-2db1-e2fc-97ef-2398a6944c06" → "18571ae92db1e2fc97ef2398a6944c.06.environment.api.powerplatform.com"
+ *   e.g. "00000000-0000-0000-0000-0000000000ab" → "000000000000000000000000000000.ab.environment.api.powerplatform.com"
  *
  * @route POST /api/power-platform/apps/quarantine
  * @body {string} appName   - The app name/GUID (used as path segment)

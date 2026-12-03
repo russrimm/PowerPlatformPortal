@@ -1,0 +1,35 @@
+name: Feature request
+description: Suggest an improvement to the portal.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. This is a community project maintained on a best-effort basis, so a request may not be scheduled. A pull request that follows [CONTRIBUTING.md](https://github.com/russrimm/PowerPlatformPortal/blob/main/CONTRIBUTING.md) is the fastest way to see a change.
+
+        **Issues are public.** Do not paste tokens, secrets, tenant IDs, user names or email addresses, or customer data. Do not report security vulnerabilities here; use the [security policy](https://github.com/russrimm/PowerPlatformPortal/security/policy).
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed all tokens, secrets, tenant IDs, user names, email addresses, and customer data from this request.
+          required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem or need
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: The behavior you want. If it needs a Microsoft permission or role, name it.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

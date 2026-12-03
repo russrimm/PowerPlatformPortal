@@ -1,25 +1,15 @@
 # Power Platform & Copilot Studio Portal
 
-**One portal to see, govern, and control your Power Platform environments and Copilot Studio agents.**
+> **Unofficial community project. Not an official Microsoft product.** It is not affiliated with, endorsed by, or supported by Microsoft. Microsoft, Azure, Power Platform, Copilot Studio, Dataverse, Power Automate, Entra, and related names are trademarks of their owners. Third-party logos and icons belong to their owners and are used only to identify the products the portal works with ([details](docs/ASSETS-AND-TRADEMARKS.md)).
+>
+> **Provided as is** under the [MIT License](LICENSE), with no warranty, no support commitment, and no service level agreement ([SUPPORT.md](SUPPORT.md)).
 
+A task-first web portal for people who administer Power Platform and Copilot Studio. It brings environments, apps, flows, agents, data policies, costs, and an audit trail into one workspace. You sign in with your own Microsoft Entra account, and the portal acts with your delegated permissions.
+
+**Status:** a community project, extracted from the maintainer's earlier private portal and maintained on a best-effort basis. There are no releases; `main` is the supported branch. Automated tests verify the code's contracts, not live tenant behavior, so confirm results in your own tenant before relying on them.
+
+<!-- SCREENSHOTS (placeholder): these are the current images. The screenshots work replaces them with sample-data images and wires in the final set. -->
 ![Environments overview: capacity, resources, storage, and managed-environment coverage at a glance](docs/images/environments.png)
-
-Power Platform administration is spread across the admin center, Power Apps, Power Automate, Copilot Studio, Dataverse, and Azure. This portal brings it into one task-first workspace. It signs in with your own Microsoft Entra account and acts with your own permissions, so it never sees more than you are allowed to see.
-
-## Why teams use it
-
-| | |
-| --- | --- |
-| **See everything** | Environments, apps, flows, and agents across your tenants in one place, with 80+ ready-made inventory reports you can search and export. |
-| **Know what needs attention** | A Needs attention strip at the top of the home page flags drift, capacity pressure, pending reviews, and failed admin actions, and says so when a check could not run. Each check loads on its own, so figures appear as they arrive and one unavailable source never hides the rest. |
-| **Govern before you enforce** | See which apps and flows a data policy would break before you turn it on. Risky Copilot Studio connector requests wait for a human decision. |
-| **Keep AI spend in check** | Set Copilot credit allocations and overage controls, and cap pay-as-you-go spend with automatic guardrails. |
-| **Prove who changed what** | A searchable audit trail of every sensitive action, plus change freeze windows that flag changes made while a freeze is active. |
-| **Hear about it first** | Opt-in Teams or webhook alerts for drift, failed admin actions, and pending reviews, so nobody has to keep the portal open. |
-| **Safe by design** | Entra sign-in, role-based access, CSRF protection, tenant scoping, audited writes, and approval before sensitive changes. Missing consent or access is shown, never hidden. |
-
-## A look inside
-
 <table>
   <tr>
     <td width="50%"><img src="docs/images/home-posture.png" alt="Home page with a task-first menu and the tenant posture panel"></td>
@@ -38,8 +28,11 @@ Power Platform administration is spread across the admin center, Power Apps, Pow
     <td><b>Light, dark, or system theme.</b> The whole portal follows your preference.</td>
   </tr>
 </table>
+<!-- END SCREENSHOTS (placeholder) -->
 
-<sub>Screenshots come from a development tenant, with the signed-in user's name and tenant ID blurred. Tiles and banners that read "Unavailable" or ask you to sign in again are real states, shown as they appear when a source cannot be read.</sub>
+<sub>Screenshots come from a development tenant with sample and lab data, and the signed-in user's name and tenant ID are blurred. They illustrate the interface and are not real customer data. Tiles and banners that read "Unavailable" or ask you to sign in again are real states, shown as they appear when a source cannot be read.</sub>
+
+**Highlights:** 80+ ready-made inventory reports, a Needs attention strip on the home page, data-policy impact analysis before you enforce, Copilot credit guardrails, an audit trail with change-freeze windows, and opt-in Teams or webhook alerts.
 
 ## What you can do
 
@@ -60,23 +53,27 @@ Copy-Item .env.example .env.local   # then fill in your Entra app registration s
 pnpm dev                            # http://localhost:3100
 ```
 
-You need Node 24 (see `.nvmrc`), pnpm 10, and a dedicated Entra web app registration. Installation needs no private package feed or credentials: the lockfile records package versions and integrity hashes, and pnpm downloads from the public npm registry (`https://registry.npmjs.org/`) unless your own npm configuration says otherwise. Full setup, permissions, and optional services (Redis, Cosmos DB, the assistant) are in the [reference](docs/REFERENCE.md#local-setup). Out of the box, sessions and saved data are **not durable**: the [storage guide](docs/STORAGE.md) says what survives a restart and how to confirm it from the portal.
+You need Node 24 (see `.nvmrc`; `^22.22.3`, `^24.15.0`, and `>=26` are supported), pnpm 10, and a dedicated Entra web app registration. Installation needs no private package feed or credentials: the lockfile records package versions and integrity hashes, and pnpm downloads from the public npm registry (`https://registry.npmjs.org/`) unless your own npm configuration says otherwise. Full setup, permissions, and optional services (Redis, Cosmos DB, the assistant) are in the [reference](docs/REFERENCE.md#local-setup). Out of the box, sessions and saved data are **not durable**: the [storage guide](docs/STORAGE.md) says what survives a restart and how to confirm it from the portal.
 
-## Continuous integration
+## Security, privacy, and responsible use
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`. On a clean Ubuntu runner, with Node from `.nvmrc` and pnpm from `package.json`, it runs `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`, in that order. It uses no secrets or environment values, and lint fails on errors only, not on the existing warnings. Run the same commands locally before opening a pull request. A separate [Redis integration workflow](.github/workflows/redis-integration.yml) runs the session-store and health-check tests against a throwaway Redis container, and a [secret scan](.github/workflows/secret-scan.yml) checks the full history for committed credentials with gitleaks. Third-party actions are pinned to commit SHAs, and Dependabot proposes npm and Actions updates weekly. Read [SECURITY.md](SECURITY.md) to report a vulnerability, and [dependency updates and secret scanning](docs/SUPPLY-CHAIN.md) for what is automated and the GitHub settings only the repository owner can turn on.
+- **Whose access:** the portal acts with the signed-in user's delegated permissions. A tenant administrator grants consent to your app registration, and the portal never grants access: you still need the Power Platform, Dataverse, and Copilot Studio roles for whatever you open. Optional application identities exist only if you configure them.
+- **Responsible use:** run it only against tenants you administer or are authorized to use. Many pages change real settings.
+- **Your data stays yours:** tokens stay on the server, and the stores are your own Redis, Cosmos DB, and local files. There is **no vendor telemetry**, and nothing is sent to the maintainer. The only optional outbound calls beyond the Microsoft APIs it manages (Application Insights, an AI endpoint, an alert webhook, and similar) happen if you configure them. See [what is stored and what can leave your tenant](docs/SECURITY-AND-DATA.md).
+- **Deploying it:** follow the [hardened deployment guide](docs/HARDENED-DEPLOYMENT.md). Report a vulnerability privately through [SECURITY.md](SECURITY.md), never in a public issue, and never paste tenant data into an issue.
 
 ## Learn more
 
 - [Full reference](docs/REFERENCE.md): setup, prerequisites, reporting details, and validation status
+- [Security model, data handling, and responsible use](docs/SECURITY-AND-DATA.md) and the [hardened deployment guide](docs/HARDENED-DEPLOYMENT.md)
 - [Storage, durability and health](docs/STORAGE.md): what each store holds, Redis and Cosmos DB setup, the readiness check, and a restart verification procedure
 - [Live acceptance checklist](docs/LIVE-ACCEPTANCE.md): the operator steps, and the read-only Setup verification page, that turn configured integrations into verified ones
-- [Dependency updates and secret scanning](docs/SUPPLY-CHAIN.md): Dependabot, pinned actions, the secret scan, and the settings the owner must enable
-- [Environment variables](docs/ENVIRONMENT-VARIABLES.md)
-- [API permissions and app registration](docs/power-platform-api-permissions.md), including [what to do when something is unavailable to you](docs/power-platform-api-permissions.md#when-something-is-unavailable-to-you)
-- [Portal roles and Entra app roles](docs/rbac-entra-app-roles.md)
-- [Managed app builder](docs/managed-apps.md)
+- [Environment variables](docs/ENVIRONMENT-VARIABLES.md), [API permissions and app registration](docs/power-platform-api-permissions.md) (including [what to do when something is unavailable to you](docs/power-platform-api-permissions.md#when-something-is-unavailable-to-you)), and [portal roles and Entra app roles](docs/rbac-entra-app-roles.md)
+- [Managed app builder](docs/managed-apps.md) and [its worker runbook](docs/managed-apps-worker.md)
+- [Dependency updates and secret scanning](docs/SUPPLY-CHAIN.md) and [maintainer settings](docs/MAINTAINERS.md)
+- [Assets and trademarks](docs/ASSETS-AND-TRADEMARKS.md) and [third-party notices](THIRD-PARTY-NOTICES.md)
+- [Contributing](CONTRIBUTING.md), [support](SUPPORT.md), and the [code of conduct](CODE_OF_CONDUCT.md)
 
-The portal never grants access: you still need the Power Platform, Dataverse, and Copilot Studio roles for whatever you open. Local checks verify the code's contracts, not live tenant data, so confirm results against your own tenant before relying on them.
+Licensed under the [MIT License](LICENSE).
 
 Licensed under the terms in [LICENSE](LICENSE).

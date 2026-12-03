@@ -286,7 +286,7 @@ export async function getPowerBiDelegatedToken({ userAccessToken, userIdToken, r
 export async function getDataverseDelegatedToken({ userAccessToken, userIdToken, refreshToken, instanceUrl }: DelegatedTokenArguments & { instanceUrl?: string | null }): Promise<string> {
   // Dataverse API requires delegated permissions with instance-specific scope
   // Reference: https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/authenticate-web-api
-  // Each Dataverse instance has its own audience (e.g., https://org5e15fdde.api.crm.dynamics.com)
+  // Each Dataverse instance has its own audience (e.g., https://contoso.api.crm.dynamics.com)
   // We must scope the token to the specific instance URL using .default
   if (!instanceUrl) throw new Error('instanceUrl is required for Dataverse delegated token');
   

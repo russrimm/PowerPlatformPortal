@@ -208,22 +208,22 @@ build this image).
 
 ## Secret scanning
 
-### GitHub-native secret scanning is not available for this repository
+### GitHub-native secret scanning depends on visibility
 
-The repository is private and owned by a personal account. GitHub documents
-secret scanning as available for public repositories (free), for
-organization-owned private and internal repositories with GitHub Secret
+GitHub documents secret scanning as available for public repositories (free),
+for organization-owned private and internal repositories with GitHub Secret
 Protection on GitHub Team or GitHub Enterprise Cloud, and for user-owned
 repositories only on GitHub Enterprise Cloud with Enterprise Managed Users
 ([About secret scanning](https://docs.github.com/en/code-security/concepts/secret-security/about-secret-scanning)).
-The repository API agrees: `security_and_analysis` is empty and
-`secret-scanning/alerts` answers "Secret scanning is disabled on this
-repository". Push protection is part of the same feature, so it is not available either.
+Push protection is part of the same feature. While this repository was private
+and owned by a personal account, neither was available: `security_and_analysis`
+was empty and `secret-scanning/alerts` answered "Secret scanning is disabled on
+this repository".
 
-To get GitHub-native secret scanning and push protection, the repository would
-have to move to an organization with GitHub Secret Protection, or become
-public. Neither is recommended or done here. Until then, the gitleaks workflow
-is the protection.
+In a public repository, turn on secret scanning and push protection (see
+[MAINTAINERS.md](MAINTAINERS.md)). The gitleaks workflow stays in place as
+defense in depth, and it is the only protection when the repository is private
+and owned by a personal account.
 
 ### The in-repository scan
 
@@ -275,11 +275,11 @@ this repository's code. None of them can be turned on from a pull request.
 
 | Setting | Current state | What to do |
 | --- | --- | --- |
-| Dependabot alerts | Off (the vulnerability-alerts endpoint answers 404) | Turn on under repository Settings, Security, Advanced Security. Free for private repositories. This also enables the dependency graph the alerts need. |
+| Dependabot alerts | Off (the vulnerability-alerts endpoint answers 404) | Turn on under repository Settings, Security, Advanced Security. Free for public and private repositories. This also enables the dependency graph the alerts need. |
 | Dependabot security updates | Off (`enabled: false`) | Turn on in the same place, after alerts. Security updates are not delayed by the cooldown. |
 | Dependabot version updates | Starts once `.github/dependabot.yml` is on `main` | Nothing to enable. Check the Dependabot page under Insights, Dependency graph after the first Monday. |
-| Secret scanning and push protection | Not available (see above) | Needs GitHub Secret Protection in an organization, or a public repository. Nothing to enable today. |
-| Private vulnerability reporting | Not enabled (the API answers 404) | Optional. If it becomes available and you turn it on, update [SECURITY.md](../SECURITY.md) to point reporters at it. |
+| Secret scanning and push protection | Not available while the repository is private and personally owned (see above) | Free for public repositories: turn both on under Settings, Advanced Security once the repository is public. |
+| Private vulnerability reporting | Not enabled (the API answers 404) | Recommended for a public repository. [SECURITY.md](../SECURITY.md) points reporters at it, and falls back to contacting the maintainer when it is off. |
 | Require actions pinned to a full commit SHA | Off (`sha_pinning_required: false`) | Turn on under Settings, Actions, General **after** this change is merged to `main`. Turning it on first would fail the workflows on `main` that still use tags. |
 | Branch protection or ruleset on `main` | None (`protected: false`, no rulesets) | Require a pull request and these status checks, using the exact check names: `Install, typecheck, lint, test, build`, `Redis integration test`, and `Scan history for secrets`. Do not require the Pages workflow. A check can only be required after it has run once. |
 

@@ -1,6 +1,6 @@
 # Managed Apps delegated CLI worker
 
-This opt-in worker connects Portal 360° to **Microsoft Managed Apps CLI 0.24.0**.
+This opt-in worker connects the portal to **Microsoft Managed Apps CLI 0.24.0**.
 It supports standalone front-end applications only: React plus the Managed Apps
 runtime SDK's user/app interfaces. It does not create connectors, middle tiers,
 databases, environment settings, consent grants, or new authentication flows.

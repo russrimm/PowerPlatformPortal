@@ -3,8 +3,9 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useId, useRef, useState } from 'react'
-import { ArrowRightOnRectangleIcon, ChevronDownIcon, UserCircleIcon } from '@heroicons/react/24/outline'
+import { ArrowRightOnRectangleIcon, ChevronDownIcon, InformationCircleIcon, UserCircleIcon } from '@heroicons/react/24/outline'
 import { federatedSignOut } from '@/lib/authClient'
+import { AboutDialog } from './AboutDisclaimer'
 
 interface AccountMenuProps {
   userName: string
@@ -20,6 +21,7 @@ interface AccountMenuProps {
 export default function AccountMenu({ userName, email, photoUrl }: AccountMenuProps) {
   const [open, setOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
   const panelId = useId()
   const containerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -85,6 +87,16 @@ export default function AccountMenu({ userName, email, photoUrl }: AccountMenuPr
         </Link>
         <button
           type="button"
+          onClick={() => {
+            setOpen(false)
+            setAboutOpen(true)
+          }}
+          className="portal-nav-link w-full text-left text-sm"
+        >
+          <InformationCircleIcon className="h-4 w-4 shrink-0" aria-hidden="true" /> About and disclaimer
+        </button>
+        <button
+          type="button"
           disabled={signingOut}
           onClick={async () => {
             setSigningOut(true)
@@ -100,6 +112,7 @@ export default function AccountMenu({ userName, email, photoUrl }: AccountMenuPr
           {signingOut ? 'Signing out…' : 'Sign out'}
         </button>
       </div>
+      <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} returnFocusRef={triggerRef} />
     </div>
   )
 }
