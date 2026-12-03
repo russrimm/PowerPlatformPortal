@@ -15,6 +15,7 @@
  */
 
 import { auth } from '@/lib/auth'
+import { unstable_rethrow } from 'next/navigation'
 import { NextRequest, NextResponse } from 'next/server'
 import type { Session } from 'next-auth'
 import { getRoleFromSession, hasPermission, type Permission } from '@/lib/rbac'
@@ -66,6 +67,9 @@ export async function verifyAuth(): Promise<Session | null> {
     
     return session
   } catch (error) {
+    // Next signals "this page is dynamic" (and redirects) with errors. Swallowing one
+    // is what logged DYNAMIC_SERVER_USAGE at build time; everything else fails closed.
+    unstable_rethrow(error)
     console.error('[API Auth] Error verifying session:', error)
     return null
   }
