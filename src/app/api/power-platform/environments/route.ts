@@ -245,7 +245,7 @@ export async function GET(req: NextRequest) {
 
       return NextResponse.json(data, {
         headers: {
-          'Cache-Control': 'public, max-age=600',
+          'Cache-Control': 'private, max-age=600',
           'X-Cache': noCache ? 'BYPASS' : 'HIT'
         }
       });
