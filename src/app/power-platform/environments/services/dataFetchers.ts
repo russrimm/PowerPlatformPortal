@@ -4,7 +4,9 @@
  */
 
 import { isDevelopment } from '../constants'
-import { classifyAuthFailure, recoverPortalSession } from '@/lib/clientAuthRecovery'
+import type { AccessFailure } from '@/lib/accessState'
+import { describeCaughtClientError } from '@/lib/clientApiError'
+import { classifyAuthFailure, describeFailureMessage, recoverPortalSession } from '@/lib/clientAuthRecovery'
 
 let powerPlatformAuthUnavailable = false
 
@@ -54,12 +56,28 @@ async function attemptTokenRefresh(): Promise<boolean> {
 }
 
 /**
+ * Thrown by `fetchJson` for a failed response. It keeps the HTTP status and the
+ * parsed body, so a caller can explain the failure from the server's own flags
+ * instead of showing only the message text.
+ */
+export class FetchJsonError extends Error {
+  readonly status: number
+  readonly body: unknown
+  constructor(message: string, status: number, body: unknown) {
+    super(message)
+    this.name = 'FetchJsonError'
+    this.status = status
+    this.body = body
+  }
+}
+
+/**
  * Fetches JSON from a URL with error handling
  * Automatically attempts token refresh on 401 errors before redirecting to sign in
  * @param url - The URL to fetch from
  * @param retryCount - Internal retry counter to prevent infinite loops
  * @returns Parsed JSON response
- * @throws Error if response is not OK
+ * @throws FetchJsonError if response is not OK
  */
 export async function fetchJson(url: string, retryCount = 0): Promise<any> {
   const res = await fetch(url)
@@ -72,7 +90,7 @@ export async function fetchJson(url: string, retryCount = 0): Promise<any> {
     }
   }
   if (data == null) {
-    throw new Error(`Non-JSON response (${res.status}): ${text.slice(0, 200)}`)
+    throw new FetchJsonError(`Non-JSON response (${res.status}): ${text.slice(0, 200)}`, res.status, null)
   }
   if (!res.ok) {
     const authFailure = classifyAuthFailure(res.status, data, 'this request')
@@ -88,10 +106,10 @@ export async function fetchJson(url: string, retryCount = 0): Promise<any> {
       
       // Refresh failed: the shared recovery signs in again and returns to this page
       if (typeof window !== 'undefined') recoverPortalSession()
-      throw new Error('Authentication required')
+      throw new FetchJsonError('Authentication required', res.status, data)
     }
     const msg = authFailure?.message || data?.error || data?.message || `HTTP ${res.status}`
-    throw new Error(msg)
+    throw new FetchJsonError(msg, res.status, data)
   }
   return data
 }
@@ -206,13 +224,29 @@ export async function ensureEnvDetails(
 }
 
 /**
+ * Turns a failed transcripts request into the modal's error state: a plain-language
+ * message for display, plus the status and body so the modal can explain an access
+ * problem (for example a missing Dataverse security role) from the server's own flags.
+ */
+function describeTranscriptsFailure(error: unknown): { message: string; failure: AccessFailure | null } {
+  const subject = 'conversation transcripts'
+  if (error instanceof FetchJsonError) {
+    return {
+      message: describeFailureMessage(error.status, error.body, subject),
+      failure: { status: error.status, body: error.body },
+    }
+  }
+  return { message: describeCaughtClientError(error, subject).message, failure: null }
+}
+
+/**
  * Fetches conversation transcripts from Dataverse
  */
 export async function fetchConversationTranscripts(
   instanceUrl: string,
   setConversationModal: (updater: any) => void
 ): Promise<void> {
-  setConversationModal((prev: any) => ({ ...prev, loading: true, error: null, instanceUrl }))
+  setConversationModal((prev: any) => ({ ...prev, loading: true, error: null, failure: null, instanceUrl }))
   
   try {
     const params = new URLSearchParams({
@@ -228,15 +262,18 @@ export async function fetchConversationTranscripts(
       title: 'Conversation Transcripts', 
       loading: false, 
       error: null, 
+      failure: null,
       instanceUrl 
     })
-  } catch (e: any) {
+  } catch (e: unknown) {
+    const { message, failure } = describeTranscriptsFailure(e)
     setConversationModal({ 
       open: true, 
       items: [], 
       title: 'Conversation Transcripts', 
       loading: false, 
-      error: e.message, 
+      error: message, 
+      failure,
       instanceUrl 
     })
   }

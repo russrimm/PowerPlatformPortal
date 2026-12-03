@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { ColumnsButton } from '@/components/ui/columns-button'
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
 import { loadTableData } from '../services/tableDataLoader'
+import { fetchConversationTranscripts } from '../services/dataFetchers'
 
 
 interface TableItem {
@@ -547,22 +548,9 @@ export default function TablesModal({
 
                               // If this is conversationtranscript table, show special conversation viewer
                               if (t.logicalName === 'conversationtranscript' && modal.instanceUrl) {
-                                setConversationModal({ open: true, items: [], title: 'Conversation Transcripts', loading: true, error: null })
-                                try {
-                                  const apiUrl = toDataverseApiUrl(modal.instanceUrl)
-                                  const params = new URLSearchParams({
-                                    instanceUrl: apiUrl,
-                                    entitySet: 'conversationtranscripts',
-                                    '$select': 'conversationtranscriptid,name,content,createdon',
-                                    '$orderby': 'createdon desc',
-                                    '$top': '50'
-                                  })
-                                  const json = await fetchJson(`/api/power-platform/dataverse/query?${params.toString()}`)
-                                  const items = Array.isArray(json?.value) ? json.value : []
-                                    setConversationModal({ open: true, items, title: 'Conversation Transcripts', loading: false, error: null })
-                                  } catch (e: any) {
-                                    setConversationModal({ open: true, items: [], title: 'Conversation Transcripts', loading: false, error: e.message })
-                                  }
+                                setConversationModal({ open: true, items: [], title: 'Conversation Transcripts', loading: true, error: null, instanceUrl: modal.instanceUrl })
+                                // Same loader as the Transcripts card, so a refused read names the missing role here too.
+                                await fetchConversationTranscripts(modal.instanceUrl, setConversationModal)
                                 return
                               }
 
