@@ -543,9 +543,10 @@ function homeTenantId(): string {
  * uncacheable).
  */
 function scopeDigest(
-  session: { user?: { id?: string | null; email?: string | null; tenantId?: string | null; resourceTenantId?: string | null } } | null
+  session: { user?: { id?: string | null; objectId?: string | null; email?: string | null; tenantId?: string | null; resourceTenantId?: string | null } } | null
 ): string | null {
-  const caller = session?.user?.id || session?.user?.email || ''
+  // The verified object ID identifies the caller; an email is only a fallback label.
+  const caller = session?.user?.id || session?.user?.objectId || session?.user?.email || ''
   if (!caller) return null
 
   const tenant = session?.user?.tenantId || homeTenantId()
@@ -576,7 +577,7 @@ function scopeDigest(
  */
 export function scopeCacheKey(
   prefix: string,
-  session: { user?: { id?: string | null; email?: string | null; tenantId?: string | null; resourceTenantId?: string | null } } | null,
+  session: { user?: { id?: string | null; objectId?: string | null; email?: string | null; tenantId?: string | null; resourceTenantId?: string | null } } | null,
   params?: Record<string, string | number | boolean | null | undefined>
 ): string {
   const digest = scopeDigest(session)

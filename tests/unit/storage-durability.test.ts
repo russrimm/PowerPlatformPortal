@@ -206,8 +206,11 @@ describe('tenant registry and role overrides (single-writer files)', () => {
     registry = await import('@/lib/tenants/registry')
     rbac = await import('@/lib/rbac/tenant-rbac')
     expect((await registry.listTenants()).map(t => t.tenantId)).toEqual([TENANT_B])
-    expect(await rbac.resolveRoleForUserInTenant('person@example.test', TENANT_B, 'viewer')).toBe('operator')
-    expect(await rbac.resolveRoleForUserInTenant('person@example.test', TENANT_A, 'viewer')).toBe('viewer')
+    const person = {
+      user: { email: 'person@example.test', tenantId: TENANT_B, objectId: '33333333-3333-4333-8333-333333333333', role: 'viewer' },
+    } as never
+    expect(await rbac.resolveRoleForSession(person, TENANT_B)).toBe('operator')
+    expect(await rbac.resolveRoleForSession(person, TENANT_A)).toBeNull()
     expect(readFileSync(path.join(appData(), 'tenant-rbac-audit.jsonl'), 'utf8')).toContain('"action":"grant"')
   })
 

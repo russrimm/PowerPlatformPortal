@@ -1,5 +1,6 @@
 import { resolveAuthProviderCredentials, resolveEntraCredentials } from './authConfig'
 import { entraIssuer, isOrganizationTenant } from './entraIdentity'
+import { normalizeGuid } from './identity'
 
 export interface SessionAuthBinding {
   provider: 'azure-ad' | 'azure-devops'
@@ -8,6 +9,10 @@ export interface SessionAuthBinding {
   accountTenantId?: string
   issuer?: string
   subject?: string
+  /** Verified immutable `oid`; with `accountTenantId` it is the identity authorization binds to. */
+  objectId?: string
+  /** Present (false) only when the token says its email must not be used as a lookup key. */
+  emailTrusted?: boolean
 }
 
 /** Configuration binding is separate from the cryptographically verified account identity. */
@@ -36,6 +41,7 @@ export function hasCurrentSessionAuthBinding(payload: Record<string, unknown>): 
     && 'accountTenantId' in binding && isOrganizationTenant(binding.accountTenantId)
     && 'issuer' in binding && binding.issuer === entraIssuer(binding.accountTenantId)
     && 'subject' in binding && typeof binding.subject === 'string' && !!binding.subject
+    && 'objectId' in binding && normalizeGuid(binding.objectId) !== null
     && (expected.tenantId === 'organizations' || expected.tenantId.toLowerCase() === binding.accountTenantId.toLowerCase())
 }
 
