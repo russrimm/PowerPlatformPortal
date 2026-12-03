@@ -10,10 +10,13 @@ import {
 import { useActiveTenant } from '@/lib/hooks/useActiveTenant'
 import { isTenantSwitchPending, TENANT_SWITCH_STARTED } from '@/lib/tenant-switch'
 import { parseApiErrorResponse } from '@/lib/clientApiError'
+import { AccessStateNotice } from '@/components/ui/access-state'
+import { accessStateForCause, resolveAccessState, type AccessState } from '@/lib/accessState'
 
 import CreditConsumptionOverview from './CreditConsumptionOverview'
 
 const API = '/api/power-platform/copilot-studio/licensing-reports'
+const SUBJECT = 'Copilot Credit reports'
 const PAGE_SIZE = 50
 const MAX_AUTOMATIC_POLLS = 12
 
@@ -28,7 +31,7 @@ function reportUrl(params: Record<string, string>) {
 
 class ReportRequestError extends Error {
   constructor(message: string, readonly retryAfterSeconds = 0, readonly status = 500,
-    readonly auditUnavailable = false, readonly diagnosticText = '') {
+    readonly auditUnavailable = false, readonly diagnosticText = '', readonly access: AccessState | null = null) {
     super(message)
   }
 }
@@ -45,16 +48,19 @@ async function readReport<T>(url: string, init: RequestInit): Promise<T> {
     const diagnosticText = diagnostic.success && diagnostic.data.status === response.status
       ? ` Diagnostic reference: ${diagnostic.data.referenceId}. Provider HTTP ${diagnostic.data.status} (${diagnostic.data.operation})${diagnostic.data.code ? `; code: ${diagnostic.data.code}` : ''}${diagnostic.data.requestId ? `; request ID: ${diagnostic.data.requestId}` : ''}.`
       : ''
+    const access = auditUnavailable ? null
+      : resolveAccessState({ status: response.status, body }, { subject: SUBJECT })
+        ?? (response.status === 403 ? accessStateForCause({ cause: 'service_denied' }, { subject: SUBJECT }) : null)
     const message = ['consent', 'interaction', 'reauth'].includes(displayed.kind) ? displayed.message
       : auditUnavailable ? 'Audit logging is unavailable. The report was not submitted. Contact your portal administrator to restore durable audit storage.'
-        : response.status === 403 ? 'Access denied. Check your tenant access and required administrator role; a denial alone does not indicate missing consent.'
+        : response.status === 403 ? 'The request was refused.'
           : response.status === 404 ? 'The API may not be enabled for this tenant, or this operation/file is unavailable.'
             : response.status === 413 ? 'This report exceeds the preview limit. Download the original gzip file or request a smaller date range.'
               : response.status === 429 ? 'The service rejected this request. No automatic retry is made; follow Retry-After when provided.'
                 : 'The report request failed. Check API availability and try again.'
     const retry = Number(response.headers.get('Retry-After'))
     throw new ReportRequestError(message + diagnosticText, Number.isFinite(retry) && retry > 0 ? retry : 0,
-      response.status, auditUnavailable, diagnosticText)
+      response.status, auditUnavailable, diagnosticText, access)
   }
   return response.json() as Promise<T>
 }
@@ -79,7 +85,10 @@ export function TenantLicensingReports({ tenantId, tenantName }: { tenantId: str
   const [preview, setPreview] = useState<LicensingReportPreview | null>(null)
   const [busy, setBusy] = useState(false)
   const [loadingPreview, setLoadingPreview] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<{ message: string; access: AccessState | null } | null>(null)
+  const error = failure?.message ?? null
+  const setError = useCallback((message: string | null) => setFailure(message === null ? null : { message, access: null }), [])
+  const showFailure = useCallback((cause: unknown, message: string) => setFailure({ message, access: cause instanceof ReportRequestError ? cause.access : null }), [])
   const [auditWarning, setAuditWarning] = useState(false)
   const [nextPollAt, setNextPollAt] = useState(0)
   const [coolingDown, setCoolingDown] = useState(false)
@@ -111,7 +120,7 @@ export function TenantLicensingReports({ tenantId, tenantName }: { tenantId: str
       setNextPollAt(value.retryAfterSeconds === null ? 0 : Date.now() + value.retryAfterSeconds * 1000)
       if (value.pollingWarning) setError('The service returned no valid Retry-After. Automatic polling is paused. Retain the operation URL and inspect the response before resuming; do not submit another report.')
     }
-  }, [tenantId])
+  }, [tenantId, setError])
 
   useEffect(() => {
     const delay = nextPollAt - Date.now()
@@ -150,7 +159,7 @@ export function TenantLicensingReports({ tenantId, tenantName }: { tenantId: str
       if (!current.signal.aborted) acceptOperation(result)
     } catch (cause) {
       if (!current.signal.aborted) {
-        setError(cause instanceof ReportRequestError && (cause.status < 500 || cause.auditUnavailable) ? cause.message
+        showFailure(cause, cause instanceof ReportRequestError && (cause.status < 500 || cause.auditUnavailable) ? cause.message
           : `The submission outcome is unknown. Check the Power Platform admin center before submitting again.${cause instanceof ReportRequestError ? cause.diagnosticText : ''}`)
         if (cause instanceof ReportRequestError && cause.retryAfterSeconds) {
           setNextPollAt(Date.now() + cause.retryAfterSeconds * 1000)
@@ -190,7 +199,7 @@ export function TenantLicensingReports({ tenantId, tenantName }: { tenantId: str
       }), { signal: current.signal })
       if (!current.signal.aborted) acceptOperation(result)
     } catch (cause) {
-      if (!current.signal.aborted) setError(cause instanceof ReportRequestError ? cause.message : 'Unable to resume the operation. No new report was submitted.')
+      if (!current.signal.aborted) showFailure(cause, cause instanceof ReportRequestError ? cause.message : 'Unable to resume the operation. No new report was submitted.')
     } finally {
       if (!current.signal.aborted) { inFlight.current = false; setBusy(false) }
     }
@@ -213,7 +222,7 @@ export function TenantLicensingReports({ tenantId, tenantName }: { tenantId: str
       }
     } catch (cause) {
       if (!current.signal.aborted) {
-        setError(cause instanceof ReportRequestError ? cause.message : 'Unable to check report status. The report has not been resubmitted.')
+        showFailure(cause, cause instanceof ReportRequestError ? cause.message : 'Unable to check report status. The report has not been resubmitted.')
         if (cause instanceof ReportRequestError && cause.retryAfterSeconds) {
           setNextPollAt(Date.now() + cause.retryAfterSeconds * 1000)
         }
@@ -224,7 +233,7 @@ export function TenantLicensingReports({ tenantId, tenantName }: { tenantId: str
         setBusy(false)
       }
     }
-  }, [operation, nextPollAt, tenantId, acceptOperation, scopeChanging])
+  }, [operation, nextPollAt, tenantId, acceptOperation, scopeChanging, showFailure])
 
   useEffect(() => {
     if (operation?.status !== 'Running' || operation.retryAfterSeconds === null || busy || error || polls >= MAX_AUTOMATIC_POLLS) return
@@ -246,7 +255,7 @@ export function TenantLicensingReports({ tenantId, tenantName }: { tenantId: str
       if (!current.signal.aborted) setPreview(result)
     } catch (cause) {
       if (!current.signal.aborted) {
-        setError(cause instanceof ReportRequestError ? cause.message : 'Unable to load the report preview. The original download remains available.')
+        showFailure(cause, cause instanceof ReportRequestError ? cause.message : 'Unable to load the report preview. The original download remains available.')
         if (cause instanceof ReportRequestError && cause.retryAfterSeconds) {
           setNextPollAt(Date.now() + cause.retryAfterSeconds * 1000)
         }
@@ -353,7 +362,8 @@ export function TenantLicensingReports({ tenantId, tenantName }: { tenantId: str
         </div>
         <p className="text-sm">View report data lists every returned row. Standard gzip transfer encoding is decoded automatically and saved as CSV or JSON; raw gzip archives retain .gz and need local decompression. Preview limits: 8 MiB for raw archives, 32 MiB decoded, 50,000 rows, 256 columns. Larger files remain downloadable.</p>
       </div>}
-      {error && <p role="alert" className="[overflow-wrap:anywhere]">{error}</p>}
+      {failure?.access && <AccessStateNotice state={failure.access} headingLevel={3} />}
+      {error && !failure?.access && <p role="alert" className="[overflow-wrap:anywhere]">{error}</p>}
       {auditWarning && <p role="alert">The report request was accepted, but its acceptance audit could not be saved. Do not resubmit it; check the existing operation and contact your portal administrator.</p>}
       {error && coolingDown && <p role="status">Retry no earlier than {new Date(nextPollAt).toLocaleTimeString()}.</p>}
       {preview && requested && <CreditConsumptionOverview preview={preview} requested={requested} />}

@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useConfirm } from '@/components/ui/use-confirm'
+import { AccessStateNotice } from '@/components/ui/access-state'
+import type { AccessState } from '@/lib/accessState'
 import { getClientCsrfToken } from '@/lib/clientCsrf'
+import { failureFromCaught, throwPanelFailure } from '@/lib/panelFailure'
 
 interface InventoryEnvironment {
   name: string
@@ -85,13 +88,7 @@ function overageConsequence(payGoOverage: boolean, tenantPool: boolean): string 
   return 'Pay-as-you-go overage and tenant capacity are both off, so each environment is limited to its allocation and agents stop when it is used up.'
 }
 
-async function readError(response: Response): Promise<string> {
-  const body: unknown = await response.json().catch(() => null)
-  if (body && typeof body === 'object' && 'error' in body && typeof body.error === 'string') {
-    return body.error === 'reauth_required' ? 'Sign in again to restore access, then retry.' : body.error
-  }
-  return `Request failed with HTTP ${response.status}.`
-}
+const SUBJECT = 'environment credit limits'
 
 /**
  * Sets each environment's Copilot Credit limit and pay-as-you-go overage rule
@@ -110,22 +107,32 @@ export default function EnvironmentLimitsPanel() {
   })
   const [inventory, setInventory] = useState<InventoryEnvironment[] | null>(null)
   const [inventoryError, setInventoryError] = useState<string | null>(null)
+  const [inventoryAccess, setInventoryAccess] = useState<AccessState | null>(null)
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState<'preview' | 'apply' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [errorAccess, setErrorAccess] = useState<AccessState | null>(null)
   const [preview, setPreview] = useState<{ draft: Draft; summary: LimitSummary } | null>(null)
   const [applied, setApplied] = useState<LimitSummary | null>(null)
 
+  const clearError = () => {
+    setError(null)
+    setErrorAccess(null)
+  }
+
   const loadInventory = useCallback(async () => {
     setInventoryError(null)
+    setInventoryAccess(null)
     try {
       const response = await fetch('/api/power-platform/environments')
-      if (!response.ok) throw new Error(await readError(response))
+      if (!response.ok) await throwPanelFailure(response, 'environments')
       const body = (await response.json()) as { value?: InventoryEnvironment[] }
       setInventory(Array.isArray(body.value) ? body.value : [])
     } catch (cause) {
+      const failure = failureFromCaught(cause, 'Could not load environments.')
       setInventory([])
-      setInventoryError(cause instanceof Error ? cause.message : 'Could not load environments.')
+      setInventoryError(failure.access ? null : failure.message)
+      setInventoryAccess(failure.access)
     }
   }, [])
 
@@ -154,7 +161,7 @@ export default function EnvironmentLimitsPanel() {
   function update(next: Partial<Draft>) {
     setDraft({ ...draft, ...next })
     setApplied(null)
-    setError(null)
+    clearError()
   }
 
   async function submit(dryRun: boolean, plan?: LimitPlan): Promise<LimitSummary> {
@@ -174,20 +181,22 @@ export default function EnvironmentLimitsPanel() {
         dryRun,
       }),
     })
-    if (!response.ok) throw new Error(await readError(response))
+    if (!response.ok) await throwPanelFailure(response, SUBJECT)
     return (await response.json()) as LimitSummary
   }
 
   async function runPreview() {
     if (busy) return
     setBusy('preview')
-    setError(null)
+    clearError()
     setApplied(null)
     try {
       setPreview({ draft, summary: await submit(true) })
     } catch (cause) {
+      const failure = failureFromCaught(cause, 'The preview failed.')
       setPreview(null)
-      setError(cause instanceof Error ? cause.message : 'The preview failed.')
+      setError(failure.access ? null : failure.message)
+      setErrorAccess(failure.access)
     } finally {
       setBusy(null)
     }
@@ -203,14 +212,15 @@ export default function EnvironmentLimitsPanel() {
     })
     if (!ok) return
     setBusy('apply')
-    setError(null)
+    clearError()
     try {
       setApplied(await submit(false, plan))
       setPreview(null)
     } catch (cause) {
-      setError(
-        `${cause instanceof Error ? cause.message : 'The update failed.'} If the request was sent, preview again to see what the API now reports before retrying.`
-      )
+      const failure = failureFromCaught(cause, 'The update failed.')
+      const recheck = 'If the request was sent, preview again to see what the API now reports before retrying.'
+      setError(failure.access ? recheck : `${failure.message} ${recheck}`)
+      setErrorAccess(failure.access)
     } finally {
       setBusy(null)
     }
@@ -274,6 +284,9 @@ export default function EnvironmentLimitsPanel() {
               <p className="mt-2 text-sm tabular-nums" role="status">
                 {draft.environmentIds.length} selected
               </p>
+              {inventoryAccess && (
+                <AccessStateNotice state={inventoryAccess} headingLevel={4} onRetry={() => void loadInventory()} />
+              )}
               {inventoryError && (
                 <p className="text-sm" role="alert">
                   {inventoryError}
@@ -375,6 +388,14 @@ export default function EnvironmentLimitsPanel() {
         </fieldset>
       </form>
 
+      {errorAccess && (
+        <AccessStateNotice
+          state={errorAccess}
+          headingLevel={3}
+          className="mt-4"
+          onRetry={() => void runPreview()}
+        />
+      )}
       {error && (
         <p className="mt-4 text-sm" role="alert">
           {error}
