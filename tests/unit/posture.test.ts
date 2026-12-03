@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(), permission: vi.fn(), hasPermission: vi.fn(), authorize: vi.fn(),
   environments: vi.fn(), capacity: vi.fn(), baseline: vi.fn(), snapshots: vi.fn(),
-  reviews: vi.fn(), cosmos: vi.fn(), query: vi.fn(), windows: vi.fn(),
+  reviews: vi.fn(), cosmos: vi.fn(), query: vi.fn(), windows: vi.fn(), cached: vi.fn(),
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/api-auth', () => ({
@@ -18,7 +18,7 @@ vi.mock('@/lib/dal/authorized-tenant', () => ({
 }))
 vi.mock('@/lib/cache', () => ({
   scopeCacheKey: (prefix: string) => prefix,
-  cache5min: <T,>(_key: string, load: () => Promise<T>) => load(),
+  cache5min: <T,>(key: string, load: () => Promise<T>) => { mocks.cached(key); return load() },
 }))
 vi.mock('@/lib/power-platform/drift/collectors/environments', () => ({ collectEnvironments: mocks.environments }))
 vi.mock('@/lib/power-platform/drift/collectors/dataverseCapacity', () => ({ collectDataverseCapacity: mocks.capacity }))
@@ -31,10 +31,12 @@ vi.mock('@/lib/dal/auditLogs', () => ({ queryAuditLogs: mocks.query }))
 vi.mock('@/lib/changeFreeze', () => ({ listChangeFreezeWindows: mocks.windows }))
 
 import { GET } from '@/app/api/power-platform/posture/route'
+import { GET as GET_SIGNAL } from '@/app/api/power-platform/posture/[signal]/route'
 import { DelegatedAuthRequiredError } from '@/lib/auth/errors'
 import {
-  buildAttentionItems, countPostureChecks, describeNoAttention, summarizeCapacity, summarizeEnvironments,
-  type PostureReport,
+  applyPostureResult, buildAttentionItems, checkProblems, countPostureChecks, describeNoAttention, initialPostureEntries,
+  pickFixAccess, postureChecks, postureSignals, startPostureRefresh, summarizeCapacity, summarizeEnvironments,
+  type PostureReport, type PostureSignalResponse,
 } from '@/lib/power-platform/posture'
 import type { DriftSnapshot } from '@/lib/power-platform/drift/types'
 import { StoreUnavailableError } from '@/lib/storageHealth/unavailable'
@@ -135,11 +137,17 @@ describe('check counts and the no-attention message', () => {
   const blocked = { status: 'unavailable' as const, note: 'x' }
 
   it('counts only checks that returned data as having run', () => {
-    expect(countPostureChecks(okReport())).toEqual({ total: 5, ran: 5, couldNotRun: 0 })
+    expect(countPostureChecks(okReport())).toEqual({ total: 5, ran: 5, couldNotRun: 0, pending: 0 })
     expect(countPostureChecks(okReport({
       review: { ...blocked, pending: 0 },
       capacity: { status: 'unauthorized', note: 'x', buckets: [], highestPercent: null, highestLabel: null },
-    }))).toEqual({ total: 5, ran: 3, couldNotRun: 2 })
+    }))).toEqual({ total: 5, ran: 3, couldNotRun: 2, pending: 0 })
+  })
+
+  it('counts a check that has not answered as pending, never as run or failed', () => {
+    const { review: _review, activity: _activity, ...answered } = okReport()
+    expect(countPostureChecks(answered)).toEqual({ total: 5, ran: 3, couldNotRun: 0, pending: 2 })
+    expect(describeNoAttention(answered)).toBe('Checking your tenant: 3 of 5 checks have finished.')
   })
 
   it('reassures only when every check ran', () => {
@@ -300,5 +308,140 @@ describe('posture API', () => {
       const unknown = await (await call()).json()
       expect(unknown).toEqual({ error: 'You do not have access to this tenant.' })
     })
+  })
+
+  describe('one check at a time', () => {
+    const one = (signal: string) => GET_SIGNAL(new Request(`http://localhost/api/power-platform/posture/${signal}`), {
+      params: Promise.resolve({ signal }),
+    })
+
+    it('requires a session and portal.read before loading any check', async () => {
+      mocks.auth.mockResolvedValueOnce(null)
+      expect((await one('review')).status).toBe(401)
+      mocks.permission.mockReturnValueOnce(Response.json({ error: 'Forbidden' }, { status: 403 }))
+      expect((await one('review')).status).toBe(403)
+      expect(mocks.reviews).not.toHaveBeenCalled()
+    })
+
+    it('loads only the check that was asked for and tags the answer with it', async () => {
+      const response = await one('review')
+      expect(response.status).toBe(200)
+      expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+      const body = await response.json() as PostureSignalResponse
+      expect(body).toMatchObject({ signal: 'review', tile: { status: 'ok', pending: 2 } })
+      expect(Date.parse(body.generatedAt)).not.toBeNaN()
+      expect(mocks.environments).not.toHaveBeenCalled()
+      expect(mocks.capacity).not.toHaveBeenCalled()
+      expect(mocks.query).not.toHaveBeenCalled()
+    })
+
+    it('answers each check without waiting for a slower one, and keeps the five-minute caches for the Microsoft reads', async () => {
+      mocks.capacity.mockReturnValue(new Promise(() => undefined))
+      const environments = await (await one('environments')).json() as PostureSignalResponse
+      expect(environments.tile).toMatchObject({ status: 'ok', total: 1 })
+      expect(await (await one('drift')).json()).toMatchObject({ signal: 'drift', tile: { status: 'ok' } })
+      expect(await (await one('activity')).json()).toMatchObject({ signal: 'activity', tile: { status: 'ok' } })
+      expect(mocks.cached).toHaveBeenCalledWith('power-platform:posture:environments')
+      expect(mocks.cached).not.toHaveBeenCalledWith('power-platform:posture:capacity')
+    })
+
+    it('uses the cache for capacity too', async () => {
+      await one('capacity')
+      expect(mocks.cached).toHaveBeenCalledWith('power-platform:posture:capacity')
+    })
+
+    it('reports a failed or blocked check as that check\'s own tile, never as an empty one', async () => {
+      mocks.capacity.mockRejectedValue(new Error('upstream exploded with secret detail'))
+      mocks.environments.mockRejectedValue(new DelegatedAuthRequiredError(
+        'consent_required', 'AADSTS65001 tenant 11111111-1111-4111-8111-111111111111', ['https://service.powerapps.com/.default'],
+      ))
+      const capacity = await one('capacity')
+      expect(capacity.status).toBe(200)
+      expect(await capacity.json()).toMatchObject({
+        signal: 'capacity', tile: { status: 'unavailable', cause: 'service_unavailable', note: 'This signal could not be loaded.' },
+      })
+      const environments = JSON.stringify(await (await one('environments')).json())
+      expect(environments).toContain('consent_required')
+      expect(environments).not.toMatch(/AADSTS|11111111|secret detail/)
+    })
+
+    it('rejects a name that is not one of the five checks, after checking the session', async () => {
+      const unknown = await one('everything')
+      expect(unknown.status).toBe(404)
+      expect(await unknown.json()).toEqual({ error: 'Unknown tenant check.' })
+      expect(mocks.environments).not.toHaveBeenCalled()
+      mocks.auth.mockResolvedValueOnce(null)
+      expect((await one('everything')).status).toBe(401)
+    })
+
+    it('maps a denied tenant to the response status', async () => {
+      const { TenantAccessError } = await import('@/lib/dal/authorized-tenant')
+      mocks.authorize.mockRejectedValue(new TenantAccessError('Forbidden', 403, 'portal.read'))
+      const denied = await one('review')
+      expect(denied.status).toBe(403)
+      expect(await denied.json()).toMatchObject({ code: 'portal_permission_required', requiredPermission: 'portal.read' })
+    })
+  })
+})
+
+describe('check state in the browser', () => {
+  const answered = (pending = 1) => ({
+    ok: true as const, generatedAt: now.toISOString(), tile: { status: 'ok' as const, pending },
+  })
+
+  it('starts with every check waiting and counts none as run or failed', () => {
+    const entries = initialPostureEntries()
+    expect(countPostureChecks(postureChecks(entries))).toEqual({ total: 5, ran: 0, couldNotRun: 0, pending: 5 })
+    expect(checkProblems(entries)).toEqual([])
+    expect(postureSignals(entries)).toEqual({})
+  })
+
+  it('fills in each check as it answers and leaves the others waiting', () => {
+    const entries = applyPostureResult(initialPostureEntries(), 'review', answered(3))
+    expect(postureSignals(entries)).toEqual({ review: { status: 'ok', pending: 3 } })
+    expect(countPostureChecks(postureChecks(entries))).toEqual({ total: 5, ran: 1, couldNotRun: 0, pending: 4 })
+    expect(entries.review).toMatchObject({ loading: false, failed: false })
+    expect(entries.capacity).toMatchObject({ loading: true, tile: null })
+  })
+
+  it('counts a failed request as a check that could not run, and keeps the reason only when the server gave one', () => {
+    const started = initialPostureEntries()
+    const noReason = applyPostureResult(started, 'drift', { ok: false, access: null })
+    expect(postureChecks(noReason).drift).toMatchObject({ status: 'unavailable' })
+    expect(postureChecks(noReason).drift?.cause).toBeUndefined()
+    expect(checkProblems(noReason)).toEqual([{ signal: 'drift', label: 'Tenant drift', state: null }])
+    expect(pickFixAccess(checkProblems(noReason))).toBeNull()
+
+    const expired = applyPostureResult(started, 'review', {
+      ok: false,
+      access: { cause: 'session_expired' } as never,
+    })
+    expect(postureChecks(expired).review).toMatchObject({ status: 'unauthorized', cause: 'session_expired' })
+  })
+
+  it('keeps a shown figure when a refresh fails, and never turns a failure into zero', () => {
+    const shown = applyPostureResult(initialPostureEntries(), 'review', answered(4))
+    const refreshing = startPostureRefresh(shown)
+    expect(refreshing.review).toMatchObject({ loading: true, tile: { pending: 4 } })
+    const failed = applyPostureResult(refreshing, 'review', { ok: false, access: null })
+    expect(failed.review).toMatchObject({ loading: false, failed: true, tile: { pending: 4 } })
+    expect(checkProblems(failed).find(problem => problem.signal === 'review')).toBeUndefined()
+  })
+
+  it('lists every blocked tile with its own reason and picks consent before a new sign-in', () => {
+    let entries = initialPostureEntries()
+    entries = applyPostureResult(entries, 'review', {
+      ok: true, generatedAt: now.toISOString(), tile: { status: 'unauthorized', pending: 0, cause: 'session_expired' },
+    })
+    entries = applyPostureResult(entries, 'activity', {
+      ok: true, generatedAt: now.toISOString(),
+      tile: { ...okReport().activity, status: 'unauthorized', cause: 'consent_required', requiredScopes: ['https://service.powerapps.com/.default'] },
+    })
+    const problems = checkProblems(entries)
+    expect(problems.map(problem => [problem.signal, problem.state?.cause])).toEqual([
+      ['review', 'session_expired'], ['activity', 'consent_required'],
+    ])
+    expect(pickFixAccess(problems)).toEqual({ kind: 'consent', affected: ['activity'] })
+    expect(pickFixAccess(problems.filter(problem => problem.signal === 'review'))).toEqual({ kind: 'sign-in', affected: ['review'] })
   })
 })

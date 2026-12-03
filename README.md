@@ -11,7 +11,7 @@ Power Platform administration is spread across the admin center, Power Apps, Pow
 | | |
 | --- | --- |
 | **See everything** | Environments, apps, flows, and agents across your tenants in one place, with 80+ ready-made inventory reports you can search and export. |
-| **Know what needs attention** | A Needs attention panel at the top of the home page flags drift, capacity pressure, pending reviews, and failed admin actions, and says so when a check could not run. Each tile loads on its own, so one unavailable source never hides the rest. |
+| **Know what needs attention** | A Needs attention strip at the top of the home page flags drift, capacity pressure, pending reviews, and failed admin actions, and says so when a check could not run. Each check loads on its own, so figures appear as they arrive and one unavailable source never hides the rest. |
 | **Govern before you enforce** | See which apps and flows a data policy would break before you turn it on. Risky Copilot Studio connector requests wait for a human decision. |
 | **Keep AI spend in check** | Set Copilot credit allocations and overage controls, and cap pay-as-you-go spend with automatic guardrails. |
 | **Prove who changed what** | A searchable audit trail of every sensitive action, plus change freeze windows that flag changes made while a freeze is active. |
@@ -26,7 +26,7 @@ Power Platform administration is spread across the admin center, Power Apps, Pow
     <td width="50%"><img src="docs/images/agent-monitoring.png" alt="Copilot Studio monitoring dashboard with agent distribution charts"></td>
   </tr>
   <tr>
-    <td><b>Start from the task.</b> Six task groups replace long menus, and the posture panel shows what needs attention. A tile that cannot be read says so instead of showing zero.</td>
+    <td><b>Start from the job.</b> Eight "What do you want to do?" cards and six task groups replace long menus, and the Needs attention strip shows what to look at first. A check that cannot run says so instead of showing zero.</td>
     <td><b>Monitor every agent.</b> Counts, publishing status, classic versus modern, and solution management across all environments.</td>
   </tr>
   <tr>
@@ -47,10 +47,10 @@ Power Platform administration is spread across the admin center, Power Apps, Pow
 | --- | --- |
 | **Agents** | Monitor all agents, step through a conversation in the debugger, review an agent against ten design anti-patterns, and create classic or modern agents. |
 | **Environments & releases** | Manage environments and groups, request new ones, check solutions for deployment readiness, and plan for upcoming releases. |
-| **Apps & flows** | Inventory of apps, cloud, desktop, and agent flows, and code apps; run logs; and a managed app builder with a review-and-approve step. |
+| **Apps & flows** | Inventory of apps, cloud, desktop, and agent flows, and code apps; run logs and environment telemetry; and a managed app builder with a review-and-approve step. |
 | **Dataverse & security** | Dataverse admin and analytics, security roles, user access, relationship diagrams, and service principal access. |
-| **Governance & audit** | Data policies and impact analysis, connector policies, human review, tenant settings, roles, admin activity, alerts, and a read-only view of Microsoft Purview (Data Map, lineage, Unified Catalog). |
-| **Costs, capacity & usage** | Billing plans, pay-as-you-go guardrails, capacity and storage, adoption trends, tenant drift against an approved baseline, and recommendations. |
+| **Governance & audit** | Data policies and impact analysis, connectors and human review, tenant settings and roles, an Audit & alerts workspace (admin activity, tenant drift, alerts), and a read-only view of Microsoft Purview (Data Map, lineage, Unified Catalog). |
+| **Costs, capacity & usage** | Billing plans, pay-as-you-go guardrails, capacity and storage, adoption trends, recommendations, and known issues. |
 
 ## Quick start
 

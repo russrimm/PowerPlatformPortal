@@ -21,17 +21,17 @@ const search = collectNavSearchResults(groups)
 const workspace = NAVIGATION_WORKSPACES.find(entry => entry.id === 'power-connector-governance')!
 
 describe('connector catalog menu placement', () => {
-  it('puts the catalog by name in the Governance & audit menu, one click from the group', () => {
+  it('puts the connectors entry in the Governance & audit menu, one click from the group', () => {
     const governance = groups.find(group => group.id === 'governance')!
     const entry = governance.items.find(item => item.id === 'workspace-power-connector-governance')!
 
-    expect(entry.label).toBe('Connector catalog & policies')
+    expect(entry.label).toBe('Connectors & human review')
     expect(entry.href).toBe(CATALOG)
     expect(governance.items.length).toBeLessThanOrEqual(5)
   })
 
   it('lands on the catalog, keeps the other connector pages in the same workspace, and the workspace header matches the menu', () => {
-    expect(workspace.label).toBe('Connector catalog & policies')
+    expect(workspace.label).toBe('Connectors & human review')
     expect(workspace.href).toBe(CATALOG)
     expect(workspace.views[0]).toEqual({ label: 'Connector catalog', href: CATALOG })
     expect(workspace.views.length).toBeLessThanOrEqual(5)
@@ -63,7 +63,7 @@ describe('connector catalog menu placement', () => {
   it('shows the catalog link on the home page with a description that says what is in it', () => {
     const markup = renderToStaticMarkup(createElement(Overview))
     expect(markup).toContain(`href="${CATALOG}"`)
-    expect(markup).toContain('Connector catalog &amp; policies')
+    expect(markup).toContain('Connectors &amp; human review')
     expect(markup).toContain('Browse every connector with its icon and description')
   })
 })

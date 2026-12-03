@@ -441,8 +441,9 @@ the roles that include them, are:
 
 The home page area itself is shown to accounts with the Global Administrator,
 Global Reader, Power Platform Administrator or Dynamics 365 Administrator Entra
-role, or the Portal Admin app role. For example, the Admin activity tile on the
-home page shows **Role needed** to a Portal Viewer, because that tile needs
+role, or the Portal Admin app role. For example, a Portal Viewer sees the Admin
+activity check listed under **1 check unavailable: why?** on the home page with
+**Your portal role does not include this**, because that check needs
 `audit.view`. Ask your portal administrator to assign the role, then sign in
 again.
 

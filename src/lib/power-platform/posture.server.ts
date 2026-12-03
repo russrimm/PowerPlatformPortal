@@ -27,6 +27,8 @@ import {
   type DriftPosture,
   type EnvironmentsPosture,
   type PostureReport,
+  type PostureSignal,
+  type PostureSignalMap,
   type PostureTileBase,
   type ReviewPosture,
 } from '@/lib/power-platform/posture'
@@ -95,7 +97,7 @@ const EMPTY_DRIFT = { hasBaseline: false, capturedAt: null, findings: 0, high: 0
 const EMPTY_REVIEW = { pending: 0 }
 const EMPTY_ACTIVITY = { actions: 0, capped: false, failures: 0, freezeOverrides: 0, activeFreezes: [] }
 
-interface PostureContext {
+export interface PostureContext {
   tenantId: string
   session: Session
   canViewAudit: boolean
@@ -217,11 +219,28 @@ function loadInteractiveActivity({ canViewAudit }: PostureContext): Promise<Acti
 
 export async function buildPostureReport(context: PostureContext): Promise<PostureReport> {
   const [environments, capacity, drift, review, activity] = await Promise.all([
-    loadEnvironments(context),
-    loadCapacity(context),
-    loadDriftPosture(context.tenantId),
-    loadReviewPosture(context.tenantId),
-    loadInteractiveActivity(context),
+    loadPostureSignal('environments', context),
+    loadPostureSignal('capacity', context),
+    loadPostureSignal('drift', context),
+    loadPostureSignal('review', context),
+    loadPostureSignal('activity', context),
   ])
   return { generatedAt: new Date().toISOString(), environments, capacity, drift, review, activity }
+}
+
+const LOADERS: { [K in PostureSignal]: (context: PostureContext) => Promise<PostureSignalMap[K]> } = {
+  environments: loadEnvironments,
+  capacity: loadCapacity,
+  drift: ({ tenantId }) => loadDriftPosture(tenantId),
+  review: ({ tenantId }) => loadReviewPosture(tenantId),
+  activity: loadInteractiveActivity,
+}
+
+/**
+ * Loads one check. Every failure becomes that tile's own status and cause, so this
+ * resolves with a tile rather than rejecting. Environments and capacity keep their
+ * five-minute server caches, so the home page can ask for each check on its own.
+ */
+export function loadPostureSignal<K extends PostureSignal>(signal: K, context: PostureContext): Promise<PostureSignalMap[K]> {
+  return LOADERS[signal](context)
 }

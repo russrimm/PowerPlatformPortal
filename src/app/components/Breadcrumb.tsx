@@ -70,7 +70,7 @@ const Breadcrumb = () => {
       
       <div className="flex items-center flex-shrink-0">
         <Link 
-          href="/power-platform" 
+          href="/" 
           className="portal-nav-icon"
           title="Power Platform admin home"
           aria-label="Power Platform admin home"

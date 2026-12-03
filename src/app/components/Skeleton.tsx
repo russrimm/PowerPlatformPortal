@@ -69,21 +69,4 @@ export const CardSkeleton: React.FC = () => {
   )
 }
 
-export const DashboardSkeleton: React.FC = () => {
-  return (
-    <div className="space-y-6 p-6">
-      <Skeleton className="h-8 w-1/3" />
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {Array.from({ length: 8 }).map((_, index) => (
-          <div key={index} className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-4 space-y-3">
-            <Skeleton className="h-5 w-2/3" />
-            <Skeleton className="h-8 w-1/2" />
-            <Skeleton className="h-4 w-full" />
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 export default Skeleton

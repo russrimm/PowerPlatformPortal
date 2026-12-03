@@ -4,7 +4,7 @@ import { Suspense, useEffect, useMemo, useState, type ComponentType } from 'reac
 import { useSearchParams } from 'next/navigation';
 import { startEntraSignIn } from './actions/signInActions';
 import SignInSubmitButton from './components/SignInSubmitButton';
-import { DashboardSkeleton } from './components/Skeleton';
+import { HomeSkeleton } from '@/components/home/HomeSkeleton';
 import SectionError from './components/SectionError';
 import { LoadingSpinner } from '@/components/LoadingSpinner';
 import { useSessionExpired } from './SessionProviderWrapper';
@@ -139,7 +139,7 @@ function AuthenticatedHome() {
   const loading = (
     <div role="status" aria-label="Loading home">
       <span className="sr-only">Loading home...</span>
-      <div aria-hidden="true"><DashboardSkeleton /></div>
+      <HomeSkeleton />
     </div>
   );
 

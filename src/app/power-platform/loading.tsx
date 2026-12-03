@@ -1,54 +1,36 @@
+/**
+ * Fallback while any Power Platform page without its own loading state streams in.
+ * The home page has its own placeholder (`HomeSkeleton`); this one matches the
+ * standard page layout: a header with an icon tile, title and one-line description,
+ * a row of controls, and one panel of rows.
+ */
 export default function PowerPlatformLoading() {
   return (
-    <div
-      className="p-4 sm:p-6 min-w-0"
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-    >
+    <div className="min-w-0 p-4 sm:p-6" role="status" aria-live="polite" aria-busy="true">
       <span className="sr-only">Loading Power Platform…</span>
-      {/* Page header */}
-      <div className="animate-pulse mb-8 flex items-center gap-3">
-        <div className="w-9 h-9 bg-(--portal-standard-border)/50 rounded-lg flex-shrink-0" />
-        <div>
-          <div className="h-8 bg-(--portal-standard-border)/50 rounded w-48 mb-2" />
-          <div className="h-4 bg-(--portal-standard-border)/50 rounded w-72" />
-        </div>
-      </div>
-
-      {/* Group cards — two groups of tiles */}
-      <div className="space-y-6">
-        {[8, 6].map((itemCount, gi) => (
-          <div
-            key={gi}
-            className="animate-pulse bg-(--portal-standard-panel) rounded-xl border border-(--portal-standard-border) p-5"
-          >
-            {/* Group header */}
-            <div className="flex items-center gap-3 mb-4 pb-4 border-b border-(--portal-standard-border)">
-              <div className="w-7 h-7 bg-(--portal-standard-border)/50 rounded-md" />
-              <div>
-                <div className="h-5 bg-(--portal-standard-border)/50 rounded w-44 mb-1" />
-                <div className="h-3 bg-(--portal-standard-border)/50 rounded w-60" />
-              </div>
-            </div>
-
-            {/* Tile grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-              {Array.from({ length: itemCount }).map((_, i) => (
-                <div
-                  key={i}
-                  className="rounded-lg border border-(--portal-standard-border) bg-(--portal-standard-surface) p-3 flex items-start gap-2"
-                >
-                  <div className="w-6 h-6 bg-(--portal-standard-border)/50 rounded mt-0.5 flex-shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <div className="h-3.5 bg-(--portal-standard-border)/50 rounded w-3/4 mb-1.5" />
-                    <div className="h-3 bg-(--portal-standard-border)/50 rounded w-full" />
-                  </div>
-                </div>
-              ))}
-            </div>
+      <div className="animate-pulse" aria-hidden="true">
+        <div className="mb-4 flex items-center gap-3">
+          <div className="h-10 w-10 shrink-0 rounded-xl bg-(--portal-standard-border)/50" />
+          <div className="min-w-0 flex-1">
+            <div className="h-6 w-56 max-w-full rounded bg-(--portal-standard-border)/50" />
+            <div className="mt-2 h-4 w-96 max-w-full rounded bg-(--portal-standard-border)/50" />
           </div>
-        ))}
+        </div>
+
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="h-9 w-64 max-w-full rounded-lg bg-(--portal-standard-border)/50" />
+          <div className="h-9 w-28 rounded-lg bg-(--portal-standard-border)/50" />
+          <div className="h-9 w-28 rounded-lg bg-(--portal-standard-border)/50" />
+        </div>
+
+        <div className="portal-card rounded-xl border p-4">
+          <div className="mb-4 h-5 w-40 rounded bg-(--portal-standard-border)/50" />
+          <div className="space-y-3">
+            {Array.from({ length: 6 }, (_, index) => (
+              <div key={index} className="h-4 w-full rounded bg-(--portal-standard-border)/50" />
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   )

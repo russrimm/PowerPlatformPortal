@@ -2,21 +2,28 @@
 
 import { ArrowPathIcon, ExclamationTriangleIcon, InformationCircleIcon } from '@heroicons/react/24/outline'
 import Link from 'next/link'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 
 import { AccessStateNotice } from '@/components/ui/access-state'
-import { accessStateForCause, resolveAccessState, type AccessState } from '@/lib/accessState'
-import { readFailureBody } from '@/lib/readFailureBody'
+import type { AccessState } from '@/lib/accessState'
+import { recoverPortalSession } from '@/lib/clientAuthRecovery'
 import {
+  POSTURE_SIGNALS,
   buildAttentionItems,
   countPostureChecks,
   describeNoAttention,
+  pickFixAccess,
   type AttentionItem,
   type AttentionLevel,
-  type PostureReport,
-  type PostureTileBase,
+  type CheckProblem,
+  type FixAccess,
+  type PostureChecks,
+  type PostureSignal,
+  type PostureSignals,
 } from '@/lib/power-platform/posture'
 import { formatRelativeTime } from '@/lib/time'
+
+import { usePosture } from './PostureProvider'
 
 const LEVEL_LABELS: Record<AttentionLevel, string> = { critical: 'Critical', warning: 'Warning', info: 'Info' }
 const LEVEL_STYLES: Record<AttentionLevel, string> = {
@@ -25,44 +32,11 @@ const LEVEL_STYLES: Record<AttentionLevel, string> = {
   info: 'border-(--portal-standard-info-text)/60 bg-(--portal-standard-info-text)/15 text-(--portal-standard-info-text)',
 }
 
-interface TileProps {
-  title: string
-  href: string
-  tile: PostureTileBase
-  value: string
-  detail?: string
-}
+/** Rows shown before "Show all". */
+export const ATTENTION_ROWS_SHOWN = 3
 
-export function PostureTile({ title, href, tile, value, detail }: TileProps) {
-  const available = tile.status === 'ok'
-  return (
-    <Link
-      href={href}
-      prefetch={false}
-      className="portal-tile flex min-h-28 min-w-0 flex-col justify-between rounded-xl p-4"
-    >
-      <span className="portal-standard-eyebrow text-xs">{title}</span>
-      {available ? (
-        <>
-          <span className="mt-1 text-2xl font-semibold">{value}</span>
-          {detail && <span className="portal-standard-muted mt-1 text-xs break-words">{detail}</span>}
-        </>
-      ) : (
-        <AccessStateNotice
-          variant="compact"
-          state={accessStateForCause(
-            {
-              cause: tile.cause ?? 'service_unavailable',
-              requiredPermission: tile.requiredPermission,
-              requiredScopes: tile.requiredScopes,
-            },
-            { subject: title.toLowerCase() },
-          )}
-        />
-      )}
-    </Link>
-  )
-}
+/** Recovery for consent lives where administrators manage tenants, roles, and consent links. */
+export const CONSENT_RECOVERY_HREF = '/multi-tenant/admin'
 
 function AttentionRow({ item }: { item: AttentionItem }) {
   const Icon = item.level === 'info' ? InformationCircleIcon : ExclamationTriangleIcon
@@ -85,81 +59,50 @@ function AttentionRow({ item }: { item: AttentionItem }) {
   )
 }
 
-export function AttentionCard({ report, now }: { report: PostureReport; now?: Date }) {
-  const attention = buildAttentionItems(report, now)
-  const { couldNotRun, total } = countPostureChecks(report)
+function checkCount(count: number): string {
+  return `${count} ${count === 1 ? 'check' : 'checks'}`
+}
+
+/** The one action for checks that need consent or a new sign-in. */
+function FixAccessAction({ fix }: { fix: FixAccess }) {
+  const count = fix.affected.length
+  const button = 'portal-btn portal-btn-secondary portal-btn-sm'
   return (
-    <div className="portal-card mb-3 min-h-24 rounded-xl px-4 py-2">
-      {attention.length > 0 ? (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-(--portal-standard-border)/40 py-2 text-sm">
+      {fix.kind === 'consent' ? (
         <>
-          <ul className="divide-y divide-(--portal-standard-border)/40">
-            {attention.map(item => <AttentionRow key={item.id} item={item} />)}
-          </ul>
-          {couldNotRun > 0 && (
-            <p className="portal-standard-muted border-t border-(--portal-standard-border)/40 py-2 text-xs">
-              {couldNotRun} of {total} checks could not run, so this list may be incomplete.
-            </p>
-          )}
+          <span>{checkCount(count)} {count === 1 ? 'needs' : 'need'} admin consent before {count === 1 ? 'it' : 'they'} can run.</span>
+          <Link href={CONSENT_RECOVERY_HREF} prefetch={false} className={button}>Fix access</Link>
         </>
       ) : (
-        <p className="py-2 text-sm" role="status">{describeNoAttention(report)}</p>
+        <>
+          <span>{checkCount(count)} {count === 1 ? 'needs' : 'need'} you to sign in again.</span>
+          <button type="button" className={button} onClick={() => recoverPortalSession()}>Fix access</button>
+        </>
       )}
-    </div>
+    </p>
   )
 }
 
-function capacityDetail(report: PostureReport): string | undefined {
-  const known = report.capacity.buckets.filter(bucket => bucket.consumptionPercent !== null)
-  if (known.length === 0) return undefined
-  return known.map(bucket => `${bucket.label.replace(/ capacity$/i, '')} ${bucket.consumptionPercent}%`).join(' · ')
+export interface AttentionStripProps {
+  signals: PostureSignals
+  checks: PostureChecks
+  problems: readonly CheckProblem[]
+  updatedAt: string | null
+  loading: boolean
+  /** A refresh failed for a check whose earlier figures are still shown. */
+  staleFigures?: boolean
+  onRefresh: () => void
+  now?: Date
 }
 
-function environmentsDetail(report: PostureReport): string {
-  const { managed, unknownManaged, bySku } = report.environments
-  const skus = Object.entries(bySku)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([sku, count]) => `${count} ${sku.toLowerCase()}`)
-    .join(' · ')
-  const managedText = unknownManaged > 0 ? `${managed} managed, ${unknownManaged} unknown` : `${managed} managed`
-  return skus ? `${managedText} · ${skus}` : managedText
-}
-
-export default function PosturePanel() {
-  const [report, setReport] = useState<PostureReport | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [failed, setFailed] = useState(false)
-  const [failure, setFailure] = useState<AccessState | null>(null)
-  const controller = useRef<AbortController | null>(null)
-
-  const load = useCallback(async () => {
-    controller.current?.abort()
-    const current = new AbortController()
-    controller.current = current
-    setLoading(true)
-    setFailed(false)
-    setFailure(null)
-    try {
-      const response = await fetch('/api/power-platform/posture', { cache: 'no-store', signal: current.signal })
-      if (!response.ok) {
-        const body = await readFailureBody(response)
-        // Only the server's own signals decide the cause; any other failure keeps the generic message.
-        setFailure(resolveAccessState({ status: response.status, body }, { subject: 'the tenant checks', canRetry: true }))
-        throw new Error(`HTTP ${response.status}`)
-      }
-      setReport((await response.json()) as PostureReport)
-    } catch {
-      if (current.signal.aborted) return
-      setFailed(true)
-    } finally {
-      if (!current.signal.aborted) setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void load()
-    return () => controller.current?.abort()
-  }, [load])
+/** What needs attention, at most three rows at a time, built only from checks that ran. */
+export function AttentionStrip({ signals, checks, problems, updatedAt, loading, staleFigures = false, onRefresh, now }: AttentionStripProps) {
+  const [expanded, setExpanded] = useState(false)
+  const attention = buildAttentionItems(signals, now)
+  const { couldNotRun, pending, total } = countPostureChecks(checks)
+  const shown = expanded ? attention : attention.slice(0, ATTENTION_ROWS_SHOWN)
+  const fix = pickFixAccess(problems)
 
   return (
     <section aria-labelledby="posture-heading" className="mb-10" aria-busy={loading}>
@@ -167,12 +110,12 @@ export default function PosturePanel() {
         <div>
           <h2 id="posture-heading" className="text-lg font-semibold">Needs attention</h2>
           <p className="portal-standard-muted text-xs">
-            {report ? `Updated ${formatRelativeTime(report.generatedAt)}` : 'Checking your tenant...'}
+            {updatedAt ? `Updated ${formatRelativeTime(updatedAt)}` : 'Checking your tenant...'}
           </p>
         </div>
         <button
           type="button"
-          onClick={() => void load()}
+          onClick={onRefresh}
           disabled={loading}
           className="portal-btn portal-btn-secondary portal-btn-sm inline-flex items-center gap-2"
         >
@@ -181,69 +124,212 @@ export default function PosturePanel() {
         </button>
       </div>
 
-      {failed && report && (
+      {staleFigures && (
         <p role="status" className="portal-standard-muted mb-3 text-xs">
-          Refreshing failed, so these figures may be out of date.
+          Refreshing failed, so some of these figures may be out of date.
         </p>
       )}
 
-      {failed && !report && (failure
-        ? <AccessStateNotice state={failure} onRetry={() => void load()} />
-        : (
-          <p role="alert" className="portal-standard-status portal-standard-status-danger rounded-lg p-3 text-sm">
-            The tenant checks could not be loaded. Try refreshing.
-          </p>
-        ))}
-
-      {!report && loading && (
-        <div role="status">
-          <span className="sr-only">Loading tenant posture</span>
-          {/* Same footprint as the loaded attention card and tiles, so the page below does not jump. */}
-          <div className="portal-card mb-3 min-h-24 animate-pulse rounded-xl" aria-hidden="true" />
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            {Array.from({ length: 5 }, (_, index) => (
-              <div key={index} className="portal-tile min-h-28 animate-pulse rounded-xl" aria-hidden="true" />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {report && (
-        <>
-          <AttentionCard report={report} />
-
-          <h3 className="mb-2 mt-5 text-sm font-semibold">At a glance</h3>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            <PostureTile
-              title="Environments" href="/power-platform/environments" tile={report.environments}
-              value={report.environments.total.toLocaleString('en-US')} detail={environmentsDetail(report)}
-            />
-            <PostureTile
-              title="Dataverse capacity" href="/power-platform/licensing/tenant-capacity" tile={report.capacity}
-              value={report.capacity.highestPercent === null ? '—' : `${report.capacity.highestPercent}%`}
-              detail={capacityDetail(report)}
-            />
-            <PostureTile
-              title="Tenant drift" href="/power-platform/tenant-drift" tile={report.drift}
-              value={report.drift.hasBaseline ? `${report.drift.findings.toLocaleString('en-US')} findings` : 'No baseline'}
-              detail={[
-                report.drift.hasBaseline ? `${report.drift.high} high · ${report.drift.medium} medium` : null,
-                report.drift.capturedAt ? `Checked ${formatRelativeTime(report.drift.capturedAt)}` : null,
-              ].filter(Boolean).join(' · ')}
-            />
-            <PostureTile
-              title="Human review requests" href="/power-platform/governance/human-review" tile={report.review}
-              value={`${report.review.pending.toLocaleString('en-US')} pending`}
-              detail={report.review.pending === 0 ? 'No requests waiting' : 'Requests waiting for a decision'}
-            />
-            <PostureTile
-              title="Admin activity, 24 hours" href="/power-platform/governance/admin-activity" tile={report.activity}
-              value={`${report.activity.actions.toLocaleString('en-US')}${report.activity.capped ? '+' : ''} actions`}
-              detail={`${report.activity.failures} failed · ${report.activity.freezeOverrides} during a freeze`}
-            />
-          </div>
-        </>
-      )}
+      {/* Reserves room for the loaded list, so the page below does not jump. */}
+      <div className="portal-card mb-3 min-h-24 rounded-xl px-4 py-2">
+        {attention.length > 0 ? (
+          <>
+            <ul className="divide-y divide-(--portal-standard-border)/40">
+              {shown.map(item => <AttentionRow key={item.id} item={item} />)}
+            </ul>
+            {attention.length > ATTENTION_ROWS_SHOWN && (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(value => !value)}
+                className="portal-nav-link min-h-8 text-sm"
+              >
+                {expanded ? 'Show fewer' : `Show all ${attention.length}`}
+              </button>
+            )}
+            {pending > 0 && (
+              <p className="portal-standard-muted border-t border-(--portal-standard-border)/40 py-2 text-xs" role="status">
+                Still checking {pending} of {total} checks.
+              </p>
+            )}
+            {couldNotRun > 0 && (
+              <p className="portal-standard-muted border-t border-(--portal-standard-border)/40 py-2 text-xs">
+                {couldNotRun} of {total} checks could not run, so this list may be incomplete.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="py-2 text-sm" role="status">{describeNoAttention(checks)}</p>
+        )}
+        {fix && <FixAccessAction fix={fix} />}
+      </div>
     </section>
   )
+}
+
+export interface GlanceStat {
+  value: string
+  /** Read instead of `value` by screen readers, when the symbol alone would not say it. */
+  spokenValue?: string
+  label: string
+  href: string
+}
+
+/** The value and label for one check that ran, or null when it has no figure to show. */
+export function glanceStat(signal: PostureSignal, signals: PostureSignals): GlanceStat | null {
+  const count = (value: number) => value.toLocaleString('en-US')
+  switch (signal) {
+    case 'environments': {
+      const tile = signals.environments
+      return tile?.status === 'ok'
+        ? { value: count(tile.total), label: 'Environments', href: '/power-platform/environments' }
+        : null
+    }
+    case 'capacity': {
+      const tile = signals.capacity
+      if (tile?.status !== 'ok') return null
+      return {
+        value: tile.highestPercent === null ? '—' : `${tile.highestPercent}%`,
+        ...(tile.highestPercent === null ? { spokenValue: 'No figure reported for' } : {}),
+        label: 'Dataverse capacity',
+        href: '/power-platform/licensing/tenant-capacity',
+      }
+    }
+    case 'drift': {
+      const tile = signals.drift
+      if (tile?.status !== 'ok') return null
+      return tile.hasBaseline
+        ? { value: count(tile.findings), label: 'Drift findings', href: '/power-platform/tenant-drift' }
+        : { value: 'None set', label: 'Drift baseline', href: '/power-platform/tenant-drift' }
+    }
+    case 'review': {
+      const tile = signals.review
+      return tile?.status === 'ok'
+        ? { value: count(tile.pending), label: 'Pending review requests', href: '/power-platform/governance/human-review' }
+        : null
+    }
+    case 'activity': {
+      const tile = signals.activity
+      return tile?.status === 'ok'
+        ? {
+          value: `${count(tile.actions)}${tile.capped ? '+' : ''}`,
+          label: 'Admin actions, 24 hours',
+          href: '/power-platform/governance/admin-activity',
+        }
+        : null
+    }
+  }
+}
+
+function GlanceTile({ stat }: { stat: GlanceStat }) {
+  return (
+    <Link
+      href={stat.href}
+      prefetch={false}
+      className="portal-tile flex min-h-16 min-w-0 flex-col justify-center rounded-xl px-3 py-2"
+    >
+      <span className="text-xl font-semibold">
+        <span aria-hidden={stat.spokenValue ? true : undefined}>{stat.value}</span>
+        {stat.spokenValue && <span className="sr-only">{stat.spokenValue}</span>}
+      </span>
+      <span className="portal-standard-muted text-xs break-words">{stat.label}</span>
+    </Link>
+  )
+}
+
+interface ProblemGroup {
+  key: string
+  state: AccessState | null
+  labels: string[]
+}
+
+/** One entry per distinct reason, so five checks blocked by the same gap read as one explanation. */
+function groupProblems(problems: readonly CheckProblem[]): ProblemGroup[] {
+  const groups = new Map<string, ProblemGroup>()
+  for (const problem of problems) {
+    const key = problem.state ? `${problem.state.cause}|${problem.state.requirement ?? ''}` : 'not-loaded'
+    const group = groups.get(key)
+    if (group) group.labels.push(problem.label)
+    else groups.set(key, { key, state: problem.state, labels: [problem.label] })
+  }
+  return [...groups.values()]
+}
+
+/** Checks that could not run are one line, with the reasons a click away. */
+export function UnavailableChecks({
+  problems, open, onRetry,
+}: { problems: readonly CheckProblem[]; open?: boolean; onRetry?: () => void }) {
+  if (problems.length === 0) return null
+  const count = problems.length
+  return (
+    <details open={open} className="mt-3 text-sm" data-unavailable-checks={count}>
+      <summary className="cursor-pointer py-1 font-medium">
+        {count} {count === 1 ? 'check' : 'checks'} unavailable: why?
+      </summary>
+      <div className="mt-3 space-y-4">
+        {groupProblems(problems).map(group => (
+          <div key={group.key}>
+            <p className="mb-1 text-xs font-medium">Affects: {group.labels.join(', ')}</p>
+            {group.state ? (
+              <AccessStateNotice state={group.state} headingLevel={3} onRetry={onRetry} />
+            ) : (
+              <p role="alert" className="portal-standard-status portal-standard-status-danger rounded-lg p-3 text-sm">
+                {group.labels.join(', ')} could not be loaded. Try refreshing.
+              </p>
+            )}
+          </div>
+        ))}
+      </div>
+    </details>
+  )
+}
+
+export interface GlanceRowProps {
+  signals: PostureSignals
+  checks: PostureChecks
+  problems: readonly CheckProblem[]
+  onRetry?: () => void
+}
+
+/** A compact row of figures from the checks that ran, with a placeholder for each that is still loading. */
+export function GlanceRow({ signals, checks, problems, onRetry }: GlanceRowProps) {
+  const { ran, pending } = countPostureChecks(checks)
+  const tiles = POSTURE_SIGNALS.flatMap(signal => {
+    const stat = glanceStat(signal, signals)
+    if (stat) return [<li key={signal} className="min-w-0"><GlanceTile stat={stat} /></li>]
+    if (checks[signal] === undefined) {
+      return [<li key={signal} className="portal-tile min-h-16 animate-pulse rounded-xl" aria-hidden="true" />]
+    }
+    return []
+  })
+  return (
+    <section aria-labelledby="glance-heading" className="mb-10" aria-busy={pending > 0}>
+      <h2 id="glance-heading" className="mb-3 text-lg font-semibold">At a glance</h2>
+      {pending > 0 && <p role="status" className="sr-only">Loading tenant posture</p>}
+      {tiles.length > 0 && (
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">{tiles}</ul>
+      )}
+      <UnavailableChecks problems={problems} open={ran === 0 && pending === 0} onRetry={onRetry} />
+    </section>
+  )
+}
+
+export function NeedsAttention() {
+  const posture = usePosture()
+  return (
+    <AttentionStrip
+      signals={posture.signals}
+      checks={posture.checks}
+      problems={posture.problems}
+      updatedAt={posture.updatedAt}
+      loading={posture.loading}
+      staleFigures={posture.staleFigures}
+      onRefresh={posture.refresh}
+    />
+  )
+}
+
+export function AtAGlance() {
+  const posture = usePosture()
+  return <GlanceRow signals={posture.signals} checks={posture.checks} problems={posture.problems} onRetry={posture.refresh} />
 }
