@@ -156,7 +156,13 @@ only **System Administrator** (organization-wide) and **Bot Transcript Viewer**
 cannot. Without it Dataverse returns HTTP 403 with `0x80040220` (missing
 `prvReadconversationtranscript`), and the page says the account has no read
 access to conversation transcripts in that environment. Counts stay unavailable
-there until an administrator assigns **Bot Transcript Viewer**.
+there until an administrator assigns **Bot Transcript Viewer**. The
+**Environments** page's **Transcripts** list reads the same table, so it reports
+the same requirement: instead of "Request failed" or an empty list, its dialog
+names the **Bot Transcript Viewer** role, says an administrator of that
+environment assigns it, and offers a copyable request. An environment where the
+table does not exist shows an empty list, and a Dataverse outage is reported as
+an error with a **Try again** button, never as "no transcripts".
 
 - Assign it per user, not to everyone. In the default environment every
   licensed user is an Environment Maker, and the role exposes conversation
@@ -411,6 +417,7 @@ text to your clipboard; it sends nothing and starts no approval workflow.
 | Extra sign-in needed | [An extra sign-in step is required](#an-extra-sign-in-step-is-required) | You |
 | Sign-in expired | [Your sign-in expired](#your-sign-in-expired) | You |
 | Denied by Microsoft | [Microsoft denied access](#microsoft-denied-access) | You, then your Entra administrator |
+| Environment role needed | [Your Dataverse security role does not include it](#your-dataverse-security-role-does-not-include-it) | An administrator of that environment |
 | Not reachable | [A Microsoft service did not respond](#a-microsoft-service-did-not-respond) | You, by trying again |
 | Storage unavailable | [Portal storage is unavailable](#portal-storage-is-unavailable) | Your portal operator |
 | Not set up | [A feature is not set up](#a-feature-is-not-set-up) | Your portal operator |
@@ -471,6 +478,18 @@ role in the selected tenant (activate it in PIM if your organization requires
 that), then sign in again. If access is still denied, ask your Entra
 administrator to confirm the role and the portal's delegated permissions. A 403
 alone does not prove that consent is missing.
+
+### Your Dataverse security role does not include it
+
+Dataverse accepted your sign-in but refused the read, because your account lacks
+a security role or privilege in that one environment. Portal roles and Entra
+consent do not change this. Reading conversation transcripts needs the **Bot
+Transcript Viewer** security role there; see
+[Conversation transcript access](#conversation-transcript-access). An
+administrator of that environment assigns the role under **Power Platform admin
+center** > **Environments** > the environment > **Settings** > **Users +
+permissions** > **Users**. **Copy a request for your admin** prepares the text.
+Then reload the page.
 
 ### A Microsoft service did not respond
 

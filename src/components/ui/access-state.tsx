@@ -9,6 +9,7 @@ import {
   LockClosedIcon,
   ServerStackIcon,
   ShieldExclamationIcon,
+  UserGroupIcon,
   WrenchScrewdriverIcon,
 } from '@heroicons/react/24/outline'
 import { useCallback, useId, useState, type ComponentType, type SVGProps } from 'react'
@@ -24,6 +25,7 @@ const ICONS: Record<AccessCause, Icon> = {
   interaction_required: ShieldExclamationIcon,
   session_expired: ClockIcon,
   service_denied: LockClosedIcon,
+  dataverse_role: UserGroupIcon,
   service_unavailable: ExclamationTriangleIcon,
   storage_unavailable: ServerStackIcon,
   not_configured: WrenchScrewdriverIcon,

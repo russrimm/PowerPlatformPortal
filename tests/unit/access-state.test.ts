@@ -120,6 +120,34 @@ describe('resolveAccessState: authoritative server signals', () => {
     expect(resolveAccessState({ status: 503, body: { notConfigured: true } }, options)?.cause).toBe('not_configured')
   })
 
+  it('names a missing Dataverse security role from the route code, who assigns it, and never guesses it from a bare 403', () => {
+    const state = resolveAccessState(
+      { status: 403, body: { code: 'dataverse_role_required', requiredRole: 'Bot Transcript Viewer' } },
+      { subject: 'conversation transcripts', canRetry: true },
+    )!
+    expect(state).toMatchObject({ cause: 'dataverse_role', fixer: 'environment_admin', action: { kind: 'copy-request' } })
+    expect(state.requirement).toBe('Bot Transcript Viewer security role in this environment')
+    expect(state.summary).toContain('conversation transcripts')
+    expect(state.summary).toContain('the Bot Transcript Viewer security role')
+    expect(state.action.text).toContain('Bot Transcript Viewer')
+    expect(resolveAccessState({ status: 403, body: { error: 'Forbidden' } }, options)).toBeNull()
+  })
+
+  it('drops a Dataverse role the portal does not list, so server text cannot reach the page', () => {
+    const state = resolveAccessState(
+      { status: 403, body: { code: 'dataverse_role_required', requiredRole: 'alex.viewer@contoso.example' } },
+      options,
+    )!
+    expect(state.cause).toBe('dataverse_role')
+    expect(state.requirement).toBeUndefined()
+    expect(JSON.stringify(state)).not.toContain('contoso.example')
+  })
+
+  it('maps the Dataverse outage code to a retryable service state', () => {
+    expect(resolveAccessState({ status: 502, body: { code: 'dataverse_unavailable' } }, { ...options, canRetry: true }))
+      .toMatchObject({ cause: 'service_unavailable', action: { kind: 'retry' } })
+  })
+
   it('offers a retry for transient causes only when the page can retry, and the guide otherwise', () => {
     const body = { code: 'storage_unavailable' }
     expect(resolveAccessState({ status: 503, body }, { ...options, canRetry: true })?.action).toMatchObject({ kind: 'retry', label: 'Try again' })
@@ -159,6 +187,7 @@ describe('accessStateForCause: server-side tile and signal causes', () => {
       interaction_required: ['you', 'sign-in'],
       session_expired: ['you', 'sign-in'],
       service_denied: ['entra_admin', 'copy-request'],
+      dataverse_role: ['environment_admin', 'copy-request'],
       service_unavailable: ['you', 'guide'],
       storage_unavailable: ['operator', 'guide'],
       not_configured: ['operator', 'guide'],
@@ -252,6 +281,8 @@ describe('no leakage', () => {
       { status: 401, body: { ...hostile, interactionRequired: true } },
       { status: 401, body: { ...hostile, error: 'reauth_required' } },
       { status: 403, body: { ...hostile, code: 'inventory_forbidden' } },
+      { status: 403, body: { ...hostile, code: 'dataverse_role_required', requiredRole: SENSITIVE[1] } },
+      { status: 502, body: { ...hostile, code: 'dataverse_unavailable' } },
       { status: 502, body: { ...hostile, code: 'inventory_unavailable' } },
       { status: 503, body: { ...hostile, code: 'storage_unavailable' } },
       { status: 503, body: { ...hostile, code: 'audit_storage_unavailable' } },

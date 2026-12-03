@@ -1112,6 +1112,11 @@ function PowerPlatformEnvironmentsContent({ initialEnvironments, initialUpdatedA
           userDisplayNames={userDisplayNames as React.ComponentProps<typeof ConversationModal>['userDisplayNames']}
           fetchUserDisplayName={fetchUserDisplayName}
           isLoading={conversationModal.loading}
+          error={conversationModal.error}
+          failure={conversationModal.failure}
+          onRetry={conversationModal.instanceUrl
+            ? () => { void fetchConversationTranscripts(conversationModal.instanceUrl as string) }
+            : undefined}
         />
       )}
 

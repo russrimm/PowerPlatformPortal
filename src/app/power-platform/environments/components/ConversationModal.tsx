@@ -16,6 +16,8 @@ import {
   ArrowDownTrayIcon,
 } from "@heroicons/react/24/outline"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { AccessStateNotice } from '@/components/ui/access-state'
+import { resolveAccessState, type AccessFailure } from '@/lib/accessState'
 import { formatAbsoluteDateTime, formatTimeOfDay } from '@/lib/time'
 import { csvSafeCell } from '@/lib/exportUtils'
 
@@ -52,6 +54,11 @@ interface ConversationModalProps {
   userDisplayNames: Record<string, string>
   fetchUserDisplayName: (userId: string) => Promise<void>
   isLoading?: boolean
+  /** Why the transcripts could not be loaded. Kept apart from an empty list so a failure is never read as "no transcripts". */
+  error?: string | null
+  /** Status and body of the failed request, used to name the cause (for example a missing Dataverse role). */
+  failure?: AccessFailure | null
+  onRetry?: () => void
 }
 
 interface ConversationAnalysis {
@@ -394,11 +401,20 @@ export default function ConversationModal({
   userDisplayNames,
   fetchUserDisplayName,
   isLoading = false,
+  error = null,
+  failure = null,
+  onRetry,
 }: ConversationModalProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState("")
   const [filterEscalated, setFilterEscalated] = useState(false)
 
+  // Decided by the server's own flags and codes (see `resolveAccessState`), never guessed from a status alone.
+  const access = useMemo(
+    () => (failure ? resolveAccessState(failure, { subject: 'conversation transcripts', canRetry: Boolean(onRetry) }) : null),
+    [failure, onRetry],
+  )
+  const hasFailed = !isLoading && Boolean(error)
   useEffect(() => {
     if (!isOpen) return
     conversations.forEach(conv => {
@@ -446,11 +462,15 @@ export default function ConversationModal({
                 Conversation Transcripts
               </DialogTitle>
               <DialogDescription className="text-xs text-(--portal-standard-muted)">
-                {conversations.length} transcript{conversations.length !== 1 ? "s" : ""}
-                {totalEscalated > 0 && (
-                  <span className="ml-2 text-(--portal-standard-warning-text)">
-                    · {totalEscalated} escalated ({Math.round(totalEscalated / conversations.length * 100)}%)
-                  </span>
+                {isLoading ? "Loading…" : hasFailed ? "Could not be loaded" : (
+                  <>
+                    {conversations.length} transcript{conversations.length !== 1 ? "s" : ""}
+                    {totalEscalated > 0 && (
+                      <span className="ml-2 text-(--portal-standard-warning-text)">
+                        · {totalEscalated} escalated ({Math.round(totalEscalated / conversations.length * 100)}%)
+                      </span>
+                    )}
+                  </>
                 )}
               </DialogDescription>
             </div>
@@ -465,6 +485,7 @@ export default function ConversationModal({
         </div>
 
         {/* Search + filter bar */}
+        {!hasFailed && (
         <div className="flex items-center gap-2 px-4 py-3 border-b border-(--portal-standard-border) bg-(--portal-standard-panel) shrink-0">
           <div className="relative flex-1">
             <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-(--portal-standard-muted) pointer-events-none" />
@@ -489,6 +510,7 @@ export default function ConversationModal({
             Escalated only
           </button>
         </div>
+        )}
 
         {/* Transcript list */}
           <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2 bg-(--portal-standard-surface)">
@@ -497,6 +519,20 @@ export default function ConversationModal({
               <div className="w-8 h-8 border-2 border-(--portal-standard-info-text) border-t-transparent rounded-full animate-spin" />
               <span className="text-sm text-(--portal-standard-muted)">Loading transcripts…</span>
             </div>
+          ) : hasFailed ? (
+            access ? (
+              <AccessStateNotice state={access} headingLevel={3} onRetry={onRetry} />
+            ) : (
+              <section role="alert" className="portal-severity-surface portal-severity-critical min-w-0 p-4 text-sm">
+                <h3 className="text-base font-semibold">Transcripts could not be loaded</h3>
+                <p className="mt-1 break-words">{error}</p>
+                {onRetry && (
+                  <button type="button" className="portal-btn portal-btn-primary portal-btn-sm mt-3" onClick={onRetry}>
+                    Try again
+                  </button>
+                )}
+              </section>
+            )
           ) : filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-(--portal-standard-muted)">
               <ChatBubbleLeftRightIcon className="w-10 h-10 mb-3 opacity-40" />
@@ -524,7 +560,7 @@ export default function ConversationModal({
         </div>
 
         {/* Footer count */}
-        {!isLoading && filtered.length > 0 && (
+        {!isLoading && !hasFailed && filtered.length > 0 && (
           <div className="px-4 py-2 border-t border-(--portal-standard-border) bg-(--portal-standard-panel) shrink-0">
             <p className="text-xs text-(--portal-standard-muted) text-center">
               Showing {filtered.length} of {conversations.length} transcripts

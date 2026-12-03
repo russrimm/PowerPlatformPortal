@@ -17,9 +17,10 @@ import { STORAGE_REASONS, type StorageReason } from '@/lib/storageHealth/types'
  * guessed to be a missing portal role, because a 403 can also be a tenant
  * check, a CSRF failure or a Microsoft service denial.
  *
- * Output is built only from fixed text plus three vetted inputs: a permission
- * name the portal defines, a resource and scope name from a fixed list, and a
- * storage reason code from the closed storage-health vocabulary. Server `error`,
+ * Output is built only from fixed text plus four vetted inputs: a permission
+ * name the portal defines, a Dataverse role name from a fixed list, a resource
+ * and scope name from a fixed list, and a storage reason code from the closed
+ * storage-health vocabulary. Server `error`,
  * `message` and `details` text, tenant IDs, user names, hosts, tokens and paths
  * are never copied, so the result is safe to show to a user who lacks access.
  */
@@ -30,6 +31,7 @@ export const ACCESS_CAUSES = [
   'interaction_required',
   'session_expired',
   'service_denied',
+  'dataverse_role',
   'service_unavailable',
   'storage_unavailable',
   'not_configured',
@@ -37,7 +39,7 @@ export const ACCESS_CAUSES = [
 ] as const
 export type AccessCause = (typeof ACCESS_CAUSES)[number]
 
-export type AccessFixer = 'you' | 'portal_admin' | 'entra_admin' | 'operator'
+export type AccessFixer = 'you' | 'portal_admin' | 'entra_admin' | 'environment_admin' | 'operator'
 export type AccessActionKind = 'sign-in' | 'copy-request' | 'retry' | 'guide' | 'none'
 export type AccessTone = 'warning' | 'info' | 'danger'
 
@@ -75,6 +77,8 @@ export interface AccessOptions {
 export interface AccessCauseInput {
   cause: AccessCause
   requiredPermission?: string
+  /** A Dataverse security role the server named. Only names in `DATAVERSE_ROLE_NAMES` are shown. */
+  requiredRole?: string
   requiredScopes?: unknown
   storageReason?: string
   /** Set for the Power Platform navigation gate, which is granted by Entra roles, not a portal permission. */
@@ -97,6 +101,7 @@ export const ACCESS_GUIDE_ANCHORS: Record<AccessCause, string> = {
   interaction_required: 'an-extra-sign-in-step-is-required',
   session_expired: 'your-sign-in-expired',
   service_denied: 'microsoft-denied-access',
+  dataverse_role: 'your-dataverse-security-role-does-not-include-it',
   service_unavailable: 'a-microsoft-service-did-not-respond',
   storage_unavailable: 'portal-storage-is-unavailable',
   not_configured: 'a-feature-is-not-set-up',
@@ -119,8 +124,15 @@ const FIXER_LABELS: Record<AccessFixer, string> = {
   you: 'You',
   portal_admin: 'Your portal administrator',
   entra_admin: 'Your Entra administrator',
+  environment_admin: 'An administrator of this environment',
   operator: 'Your portal operator',
 }
+
+/**
+ * Dataverse security roles a route may name. A role outside this list is dropped,
+ * so server text can never reach the page through the role field.
+ */
+export const DATAVERSE_ROLE_NAMES = ['Bot Transcript Viewer'] as const
 
 interface KnownResource {
   resource: string
@@ -288,6 +300,26 @@ export function accessStateForCause(input: AccessCauseInput, options: AccessOpti
         compactTitle: 'Denied by Microsoft',
         compactNote: 'Microsoft refused this account. Open the page for details.',
       }
+    case 'dataverse_role': {
+      const role = DATAVERSE_ROLE_NAMES.find(name => name === input.requiredRole)
+      const needed = role ? `the ${role} security role` : 'a Dataverse security role that includes it'
+      return {
+        ...base,
+        tone: 'warning',
+        title: 'A Dataverse security role is needed',
+        summary: `Dataverse refused your account when the portal tried to read ${subject}. It needs ${needed} in this environment. Signing in again will not fix this.`,
+        fixer: 'environment_admin',
+        fixerLabel: FIXER_LABELS.environment_admin,
+        requirement: role ? `${role} security role in this environment` : undefined,
+        action: copy(requestText(
+          'Request: Dataverse security role',
+          `I cannot read ${subject} in the Power Platform & Copilot Studio portal because Dataverse refused my account in this environment. Please assign me ${role ? `the ${role} security role` : 'a security role that includes read access'} there, then I will reload.`,
+          cause,
+        )),
+        compactTitle: 'Environment role needed',
+        compactNote: 'Ask an administrator of this environment.',
+      }
+    }
     case 'service_unavailable':
       return {
         ...base,
@@ -366,7 +398,10 @@ export function resolveAccessState(failure: AccessFailure, options: AccessOption
     return make('portal_permission', { requiredPermission: fields.requiredPermission })
   }
   if (code === 'inventory_forbidden') return make('service_denied')
-  if (code === 'inventory_unavailable') return make('service_unavailable')
+  if (code === 'dataverse_role_required') {
+    return make('dataverse_role', { requiredRole: typeof fields.requiredRole === 'string' ? fields.requiredRole : undefined })
+  }
+  if (code === 'inventory_unavailable' || code === 'dataverse_unavailable') return make('service_unavailable')
   if (code === 'storage_unavailable') {
     return make('storage_unavailable', { storageReason: typeof fields.storageReason === 'string' ? fields.storageReason : undefined })
   }

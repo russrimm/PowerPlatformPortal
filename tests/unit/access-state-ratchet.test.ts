@@ -21,6 +21,7 @@ const CONVERTED = [
   'src/app/power-platform/licensing/payg-guardrails/PaygGuardrailsClient.tsx',
   'src/app/power-platform/copilot-studio/CopilotStudioDashboard.tsx',
   'src/app/power-platform/inventory-reports/components/InventoryPresetReport.tsx',
+  'src/app/power-platform/environments/components/ConversationModal.tsx',
 ]
 
 const root = path.resolve(import.meta.dirname, '..', '..')

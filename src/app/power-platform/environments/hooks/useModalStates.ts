@@ -3,6 +3,7 @@
  */
 
 import { useState } from 'react'
+import type { AccessFailure } from '@/lib/accessState'
 import type { SolutionAnalysisResponse } from '@/lib/power-platform/solution-analysis/types'
 
 export interface FlowCounts {
@@ -140,6 +141,8 @@ export interface ConversationModalState {
   title: string
   loading: boolean
   error: string | null
+  /** Status and body of the failed request, so the modal can name the cause. Absent when the load did not fail. */
+  failure?: AccessFailure | null
   instanceUrl: string | null
 }
 
