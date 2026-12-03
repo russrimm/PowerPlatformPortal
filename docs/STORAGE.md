@@ -335,4 +335,7 @@ acceptance steps**: this repository's tests use fixtures and a local Redis only
   `Redis integration` GitHub Actions workflow runs it against a `redis`
   service container.
 - Nothing in the repository contacts a real Cosmos DB account or Azure Cache for
-  Redis. Those remain operator acceptance steps.
+  Redis. Those remain operator acceptance steps; the
+  [live acceptance checklist](LIVE-ACCEPTANCE.md#storage-restart-durability-redis-and-cosmos-db)
+  has the exact Cosmos DB and Redis steps, and the Setup verification page
+  checks reachability and authorization of each backend.
