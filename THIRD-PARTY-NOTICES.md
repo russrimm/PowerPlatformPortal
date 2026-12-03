@@ -2,7 +2,7 @@
 
 This portal is built on open-source packages. This file lists the **production** dependencies resolved from `pnpm-lock.yaml`, with the license each package declares. It is an inventory, not legal advice. The authoritative license text for each package is the one shipped inside that package. The project's own code is under the [MIT License](LICENSE).
 
-Brand and icon assets bundled in `public/` are covered separately in [docs/ASSETS-AND-TRADEMARKS.md](docs/ASSETS-AND-TRADEMARKS.md).
+Brand and icon assets are covered separately in [docs/ASSETS-AND-TRADEMARKS.md](docs/ASSETS-AND-TRADEMARKS.md): the repository ships no third-party brand or icon files, and `public/` holds one original icon.
 
 ## Regenerate
 
