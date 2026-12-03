@@ -11,7 +11,7 @@ import { verifyAuth, UNAUTHORIZED_RESPONSE } from '@/lib/api-auth'
 import { createScopedMemoryCache, scopeCacheKey } from '@/lib/cache'
 import { getDataverseTokenForUser, getDataverseDelegatedToken } from '@/lib/dataverseToken'
 import { getServerTokens } from '@/lib/getServerToken'
-import { isValidDataverseUrl } from '@/lib/validators'
+import { isSameCollectionUrl, isValidDataverseUrl } from '@/lib/validators'
 import { toClientError } from '@/lib/api-errors'
 import { logger } from '@/lib/logger'
 
@@ -138,6 +138,13 @@ export async function GET(req: NextRequest) {
 
     // If nextLink is provided, fetch that directly (don't use cache)
     if (nextLink) {
+      // The link round-trips through the browser, so it is untrusted input. Only
+      // the EntityDefinitions collection of the supplied environment may be
+      // followed, and the check runs before any token is acquired or sent.
+      const collectionUrl = `${instanceUrl.replace(/\/$/, '')}/api/data/v9.2/EntityDefinitions`;
+      if (!isSameCollectionUrl(collectionUrl, nextLink)) {
+        return Response.json({ error: 'nextLink does not belong to the supplied instanceUrl' }, { status: 400 });
+      }
       const token = await getDataverseTokenForUser(instanceUrl);
       if (!token) throw new Error('Failed to acquire Dataverse token');
       const headers = {
@@ -148,8 +155,7 @@ export async function GET(req: NextRequest) {
         Prefer: 'odata.include-annotations=\"OData.Community.Display.V1.FormattedValue\"'
       };
       
-      // The nextLink should already be a full URL with skiptoken
-      const res = await fetch(nextLink, { headers });
+      const res = await fetch(nextLink, { headers, redirect: 'error' });
       const text = await res.text();
       let json: DataverseMetadataResponse;
       try {
@@ -227,7 +233,7 @@ export async function GET(req: NextRequest) {
       
       fallbackSteps.push({ step: stepName, url, reason });
       
-      const res = await fetch(url, { headers });
+      const res = await fetch(url, { headers, redirect: 'error' });
       const text = await res.text();
       let json: DataverseMetadataResponse; 
       try { 

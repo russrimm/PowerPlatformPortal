@@ -1,12 +1,15 @@
 import { z } from 'zod'
 
+import { isValidDataverseUrl } from '@/lib/validators'
+
 import { createNonEmptyRecordSchema, GuidSchema, RelativeODataIdSchema } from './primitives'
 
 const NonEmptyRecordSchema = createNonEmptyRecordSchema('Expected at least one field to upsert')
 
 export const DataverseElasticUpsertMultipleSchema = z
   .object({
-    instanceUrl: z.string().url(),
+    // The bearer token is sent to this host, so it must be a canonical Dataverse URL.
+    instanceUrl: z.string().trim().refine(isValidDataverseUrl, 'Invalid Dataverse URL'),
     entitySetName: z.string().min(1).max(200).trim(),
     tableLogicalName: z.string().min(1).max(200).trim(),
     // Only required when using id/partitionid identification rather than @odata.id.

@@ -100,7 +100,8 @@ try {
     // Execute Dataverse Web API query
     const response = await fetch(apiUrl.toString(), {
       method: 'GET',
-      headers
+      headers,
+      redirect: 'error',
     })
 
     if (!response.ok) {
@@ -263,6 +264,7 @@ export async function POST(request: Request) {
 
     const response = await fetch(apiUrl, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         Authorization: `Bearer ${dataverseToken}`,
         Accept: 'application/json',

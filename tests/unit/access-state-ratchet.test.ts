@@ -22,6 +22,19 @@ const CONVERTED = [
   'src/app/power-platform/copilot-studio/CopilotStudioDashboard.tsx',
   'src/app/power-platform/inventory-reports/components/InventoryPresetReport.tsx',
   'src/app/power-platform/environments/components/ConversationModal.tsx',
+  // Credit governance, environment limits, Copilot governance and report panels.
+  'src/app/power-platform/licensing/payg-guardrails/components/EnvironmentLimitsPanel.tsx',
+  'src/app/power-platform/copilot-studio/credit-governance/components/LicensingReportsPanel.tsx',
+  'src/app/power-platform/copilot-governance/ExternalModelsPanel.tsx',
+  'src/app/power-platform/copilot-governance/CopilotGovernancePanel.tsx',
+  'src/app/power-platform/copilot-studio/user-prompt-report/UserPromptReportClient.tsx',
+  'src/app/power-platform/inventory-reports/components/InventoryRelationshipsReport.tsx',
+]
+
+/** Pages that only need the sign-in expiry or consent message, so they use the shared classifier. */
+const RECOVERY_CLASSIFIER = [
+  'src/app/power-platform/environments/request/page.tsx',
+  'src/components/chat/ChatPendingActionCard.tsx',
 ]
 
 const root = path.resolve(import.meta.dirname, '..', '..')
@@ -34,11 +47,21 @@ const FORBIDDEN: Array<{ name: string; pattern: RegExp }> = [
   { name: 'a hand-written role gate', pattern: /Ask a portal administrator to assign it|need the Portal Operator or Portal Admin role|Contact your administrator|do not grant Power Platform navigation access/ },
   { name: 'a role or consent cause guessed from a bare 403', pattern: /status\s*===\s*403[^\n]*(role|consent|permission)/i },
   { name: 'a lumped consent guess for every unauthorized signal', pattern: /needs additional consent or admin rights/ },
+  { name: 'a direct next-auth signIn call instead of the shared recovery', pattern: /\bsignIn\(/ },
+  { name: 'a hand-written "Access denied" message', pattern: /['"`]Access denied[.'"`]/ },
 ]
 
 describe('converted pages use the shared access state', () => {
   it('lists real files', () => {
-    for (const file of CONVERTED) expect(existsSync(path.join(root, file)), file).toBe(true)
+    for (const file of [...CONVERTED, ...RECOVERY_CLASSIFIER]) expect(existsSync(path.join(root, file)), file).toBe(true)
+  })
+
+  it('reads an expired session or consent gap through the shared classifier', () => {
+    for (const file of RECOVERY_CLASSIFIER) {
+      const source = read(file)
+      expect(source, file).toContain('classifyAuthFailure')
+      expect(source, file).not.toMatch(/reauth_required/)
+    }
   })
 
   it('renders the shared state for the failure it handles', () => {

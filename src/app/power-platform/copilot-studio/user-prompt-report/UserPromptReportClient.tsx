@@ -2,6 +2,9 @@
 import UserNameWithPresence from '@/components/UserNameWithPresence'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import PageHeader from '@/app/components/PageHeader'
+import { AccessStateNotice } from '@/components/ui/access-state'
+import type { AccessState } from '@/lib/accessState'
+import { failureFromCaught, throwPanelFailure } from '@/lib/panelFailure'
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
 import {
   ArrowDownTrayIcon,
@@ -253,6 +256,7 @@ export default function UserPromptReportClient() {
   const [data, setData] = useState<ApiResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [access, setAccess] = useState<AccessState | null>(null)
   const [search, setSearch] = useState('')
   // Kept separately so the environment filter stays usable while a reload or a failed request has no data.
   const [environmentOptions, setEnvironmentOptions] = useState<Array<{ environmentId: string; displayName: string }>>([])
@@ -275,6 +279,7 @@ export default function UserPromptReportClient() {
     const isLatest = () => requestGeneration.current === generation && !controller.signal.aborted
     setLoading(true)
     setError(null)
+    setAccess(null)
     try {
       const params = new URLSearchParams({
         windowDays: String(windowDays),
@@ -285,24 +290,18 @@ export default function UserPromptReportClient() {
       const res = await fetch(`/api/power-platform/copilot-studio/user-prompt-report?${params.toString()}`, {
         signal: controller.signal,
       })
+      if (!isLatest()) return
+      if (!res.ok) await throwPanelFailure(res, 'the user prompt report')
       const body = await res.json().catch(() => ({}))
       if (!isLatest()) return
-      if (!res.ok) {
-        if (body?.error === 'reauth_required') {
-          throw new Error(
-            body?.consentRequired
-              ? 'Admin consent is required before this report can read Dataverse or Entra data.'
-              : 'Your session expired. Sign in again to run this report.'
-          )
-        }
-        throw new Error(body?.message ?? body?.error ?? `HTTP ${res.status}`)
-      }
       const payload = body as ApiResponse
       setData(payload)
       if (payload.environments?.length && !environmentId) setEnvironmentOptions(payload.environments)
     } catch (e) {
       if (!isLatest()) return
-      setError(e instanceof Error ? e.message : String(e))
+      const failure = failureFromCaught(e, 'Unable to load the report.')
+      setError(failure.access ? null : failure.message)
+      setAccess(failure.access)
       setData(null)
     } finally {
       if (requestGeneration.current === generation) {
@@ -431,13 +430,15 @@ export default function UserPromptReportClient() {
         </div>
       </div>
 
+      {access && <AccessStateNotice state={access} onRetry={() => void fetchReport()} />}
+
       {error && (
         <div
           role="alert"
           className="portal-card p-4 border border-(--portal-standard-danger-text)/30 bg-(--portal-standard-danger-bg)"
         >
           <p className="text-sm font-medium text-(--portal-standard-danger-text)">Error loading report</p>
-          <p className="text-xs text-(--portal-standard-danger-text) mt-1 font-mono break-all">{error}</p>
+          <p className="text-xs text-(--portal-standard-danger-text) mt-1 break-words">{error}</p>
         </div>
       )}
 
