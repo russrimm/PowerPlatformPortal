@@ -122,7 +122,7 @@ export const NAV_CATALOG_AREAS: NavArea[] = [
           { name: 'DLP Policies', href: '/power-platform/dlp-policies', description: 'Data Loss Prevention policies', icon: ShieldExclamationIcon },
           { name: 'DLP Impact Analysis', href: '/power-platform/dlp-impact', description: 'Which apps and flows a data policy would break, before you enforce it', icon: ShieldExclamationIcon },
           { name: 'Rule-based Policies', href: '/power-platform/governance/rule-based-policies', description: 'Tenant rule-based governance policies', icon: ShieldExclamationIcon },
-          { name: 'Connector Catalog', href: '/power-platform/connectors', description: 'All connectors with ACP allow/block policy status and Learn docs', icon: LinkIcon },
+          { name: 'Connector Catalog', href: '/power-platform/connectors', description: 'Gallery and table of every connector, with icon, publisher, tier, description, and Learn docs', icon: LinkIcon },
           { name: 'Advanced Connector Policies', href: '/power-platform/governance/advanced-connector-policies', description: 'Connector allowlists, allowed actions, and where each ACP is enforced', icon: LinkIcon },
           { name: 'Environment Governance Policies', href: '/power-platform/governance/environment-policies', description: 'Every ACP and DLP policy applied to each environment, in one matrix', icon: ShieldExclamationIcon },
           { name: 'Flow Operations Catalog', href: '/power-platform/flow-operations', description: 'Browse connector operations available in your environment', icon: BoltIcon },
@@ -231,7 +231,7 @@ export const NAV_TASKS: NavSubPage[] = [
     description: 'Data policies, connector controls, tenant settings, and who changed what.',
     children: [
       workspace('power-data-policies', 'Data policies (DLP)', 'Data loss prevention policies, impact analysis, and environment policies'),
-      workspace('power-connector-governance', 'Connectors & human review', 'Connector catalog, advanced policies, flow operations, and human review requests'),
+      workspace('power-connector-governance', 'Connector catalog & policies', 'Browse every connector with its icon and description, then manage connector policies, flow operations, and human review requests'),
       workspace('power-tenant-administration', 'Tenant settings & roles', 'Tenant settings, role assignments, cross-tenant reports, admin activity, and alerts'),
       page('/power-platform/purview', 'Microsoft Purview', 'Data Map, scans, glossary, lineage, and Unified Catalog, read with your own roles'),
     ],

@@ -20,6 +20,11 @@ interface PartialResultsBannerProps {
    * or going to the native admin center. Keep it specific and actionable.
    */
   readonly action?: string
+  /**
+   * Replaces the first sentence when the list stopped for a reason other than the
+   * page limit, for example a later page failed. Keep it to one plain sentence.
+   */
+  readonly reason?: string
   readonly className?: string
 }
 
@@ -44,6 +49,7 @@ export default function PartialResultsBanner({
   shownCount,
   noun,
   action,
+  reason,
   className = '',
 }: PartialResultsBannerProps) {
   if (complete !== false) return null
@@ -60,9 +66,9 @@ export default function PartialResultsBanner({
         />
         <p className="text-sm text-amber-900 dark:text-amber-200 wrap-anywhere">
           <span className="font-semibold">Partial results.</span>{' '}
-          {typeof shownCount === 'number'
+          {reason ?? (typeof shownCount === 'number'
             ? `This tenant has more ${noun} than are shown here — the first ${shownCount.toLocaleString()} were retrieved before the request hit its page limit.`
-            : `This tenant has more ${noun} than are shown here — the request hit its page limit before retrieving them all.`}{' '}
+            : `This tenant has more ${noun} than are shown here — the request hit its page limit before retrieving them all.`)}{' '}
           Totals and counts on this page describe only the {noun} listed.
           {action ? ` ${action}` : ''}
         </p>

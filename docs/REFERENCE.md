@@ -744,6 +744,52 @@ submission, status, and download acceptance remains unverified; an operator
 must resolve any provider consent or interactive-auth/MFA challenge and complete
 that flow. No permissions, roles, cloud resources, or deployment were changed.
 
+## Connector catalog
+
+**Where it is:** Governance & audit → **Connector catalog & policies**
+(`/power-platform/connectors`). The menu entry opens the catalog, and the same
+workspace holds Advanced policies, Flow operations, and Human review requests.
+The page offers a card **Gallery** (icon, name, publisher, tier as text, the full
+description with a "Read full description" control, connector name, Learn link)
+and the original **Table**. Search covers name, publisher, description, and the
+short connector name. Filters are tier, publisher, and capability (shown only
+when the catalog reports capability values). Sorting is best match, name,
+publisher, or tier. The gallery shows 48 cards per page and the table 100 rows,
+so 1,600+ connectors stay fast; icons load lazily and fall back to an initials
+tile when missing or unreachable. **Export CSV** writes every connector that
+matches the filters, not only the visible page.
+
+**API:** `GET /api/power-platform/connectors/catalog` reads
+`api.powerapps.com/providers/Microsoft.PowerApps/scopes/admin/apis` with the
+signed-in user's delegated Power Apps token, falling back to
+`.../apis?$filter=environment eq '~Default'` when the admin scope is not enabled.
+It follows `nextLink` (or `@odata.nextLink`) page by page, accepting only links on
+the same origin and under `/providers/Microsoft.PowerApps/`, bounded to 60 pages,
+5,000 connectors, and 50 seconds, and drops duplicates by resource id. The
+response carries `total` (unique connectors returned), `complete`,
+`partialReason` (`page_cap`, `item_cap`, `time_cap`, `page_failed`, or
+`link_rejected`), `pagesFetched`, and `source`. The upstream API reports no total,
+so when `complete` is false `total` is a lower bound and the page shows a
+partial-results notice. Only a complete catalog is cached (10 minutes, per
+caller, gzipped to stay under the 1 MB cache entry limit); `?refresh=1` skips the
+cache. A first-page failure is an error, not an empty list: Microsoft's refusal is
+a 403 with `code: inventory_forbidden`, anything else a 502 with
+`code: inventory_unavailable`, and a missing delegated grant is the usual 401
+consent body. The page maps these to the shared access states.
+
+**Not verified:** Microsoft Learn documents only the per-environment Connector
+Catalog API (`api.powerplatform.com/connectivity/environments/{environmentId}/connectors`),
+which returns `value` with no continuation link. The tenant-wide Power Apps list
+is not documented there, so whether it returns a continuation link, and its page
+size, could not be confirmed without a live tenant. Missing publisher, tier, and
+description stay "Unknown publisher", "Tier not reported", and "No description
+reported" instead of being guessed. Tier is the catalog's own classification, not
+a license entitlement or a data policy decision, and connector lists can differ
+by license, region, environment, and role. Icons come from Microsoft CDN URLs in
+`iconUri` (Learn's connector reference serves them from an `azurefd.net` host);
+the portal's Content Security Policy already allows any `https:` image source, so
+no policy change was needed.
+
 ## Consolidated inventory reports
 
 The seven overlapping **Counts and distribution** choices are combined into:
