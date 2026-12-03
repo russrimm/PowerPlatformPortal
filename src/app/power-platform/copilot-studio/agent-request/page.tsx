@@ -1,8 +1,8 @@
 import AgentRequestForm from './AgentRequestForm'
 
 export const metadata = {
-  title: 'Request a Modern Agent | Copilot Studio | Portal 360°',
-  description: 'Turn requirements into a modern GitHub Copilot harness agent workspace, with a reviewed Power Platform CLI creation handoff.',
+  title: 'Create a Modern Agent | Copilot Studio | Portal 360°',
+  description: 'Describe a modern GitHub Copilot harness agent in a sentence, review it, then create it automatically in an environment or download the workspace.',
 }
 
 export default function AgentRequestPage() {

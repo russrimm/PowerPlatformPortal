@@ -86,7 +86,7 @@ export const NAV_CATALOG_AREAS: NavArea[] = [
         children: [
           { name: 'Copilot Studio Agents', href: '/power-platform/copilot-studio', description: 'Analytics dashboard for all Copilot Studio agents', icon: RobotIcon },
           { name: 'Copilot Studio Dashboard', href: '/power-platform/copilot-studio/dashboard', description: 'Report pages for telemetry, environments, publish status, auth types, and connector usage', icon: ChartBarIcon },
-          { name: 'Request a Modern Agent', href: '/power-platform/copilot-studio/agent-request', description: 'Prepare a GitHub Copilot harness agent workspace from requirements, with a reviewed PAC creation handoff', icon: SparklesIcon },
+          { name: 'Create a Modern Agent', href: '/power-platform/copilot-studio/agent-request', description: 'Describe a GitHub Copilot harness agent in a sentence, review it, then create it automatically in an environment or download the workspace', icon: SparklesIcon },
           { name: 'Agent Builder', href: '/power-platform/copilot-studio/agent-builder', description: 'Create classic Copilot Studio agent drafts from a guided wizard', icon: SparklesIcon },
           { name: 'Agent Review', href: '/power-platform/copilot-studio/agent-review', description: 'Review an exported agent solution against ten design anti-patterns from the Copilot Agent Kit', icon: ClipboardDocumentListIcon },
           { name: 'Agent Connector Report', href: '/power-platform/copilot-studio/connector-report', description: 'Flattened report of agent to connector relationships', icon: LinkIcon },

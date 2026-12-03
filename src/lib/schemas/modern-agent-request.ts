@@ -26,8 +26,17 @@ export const MODERN_KNOWLEDGE_SUFFIX = '.knowledge.source'
 export const MODERN_PROCEDURE_SUFFIX = '.skill.procedure'
 export const MODERN_PACKAGING_WARNING = 'Creation handoff blocked with PAC 2.12.2: its solution ZIP does not include the requested reader access policy. The authored workspace is available, but do not import unless the included preflight passes with compatible tooling.'
 
-const requiredText = (max: number) => z.string().trim().min(1, 'This field is required.').max(max)
-const optionalText = (max: number) => z.string().trim().max(max)
+// Instructions and names become YAML, JSON and XML values in the created agent, so markup and
+// control characters are refused here rather than escaped later.
+export const PLAIN_TEXT_ERROR = 'Use plain text only. Remove HTML tags, script links, and control characters.'
+const MARKUP = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>|<!--|<\?|javascript:|data:text\/html/i
+// Tab, line feed, and carriage return are the only control characters allowed.
+const hasControlCharacter = (value: string) =>
+  Array.from(value).some(char => { const code = char.charCodeAt(0); return (code < 32 && code !== 9 && code !== 10 && code !== 13) || code === 127 })
+export const isPlainText = (value: string) => !MARKUP.test(value) && !hasControlCharacter(value)
+
+const requiredText = (max: number) => z.string().trim().min(1, 'This field is required.').max(max).refine(isPlainText, PLAIN_TEXT_ERROR)
+const optionalText = (max: number) => z.string().trim().max(max).refine(isPlainText, PLAIN_TEXT_ERROR)
 
 export const ModernAgentEnvironmentSchema = z.object({
   environmentId: PowerPlatformEnvironmentIdSchema,

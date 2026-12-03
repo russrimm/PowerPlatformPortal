@@ -56,7 +56,7 @@
     "src/app/api/power-platform/recommendations/route.ts": "27236374bb1df72394bbe09be6c76ccc548bff8d7ab72a755d8fe750ed327208",
     "src/app/api/power-platform/usage/_shared.ts": "ac5236c1a9b1a9819de5bb721cb2ca4b042b45016a56da9748373d7f1661ee53",
     "src/app/api/power-platform/usage/route.ts": "aa0150addd5a8c692cc964f32ed5d1202b6e81a0e56730bc6954b97117ffa969",
-    "src/app/power-platform/copilot-studio/CopilotStudioDashboard.tsx": "86e142aeaa09dfc85fa167781f09281efd02b4b5a08413a15350c16806b17390",
+    "src/app/power-platform/copilot-studio/CopilotStudioDashboard.tsx": "e03248b49938817d8e4d17660e495dfb79b85125d2c3aab15a65282e742c942a",
     "src/app/api/power-platform/storage-history/route.ts": "1f34d12f892821b034829c855b4191cc13f14f82b77f623bbf683325be6aad8b",
     "src/app/power-platform/copilot-studio/threat-protection/ThreatProtectionClient.tsx": "db353587d4ba723cf5f2fb9e25fee78b65024b9ca88d7e28d3be70abd8642ae8",
     "src/app/power-platform/environments/EnvironmentsClient.tsx": "36d54ba8c8ce90b8c87fec04080fd1ea7f680aa5302d87b2c3ace3b27324b333",
@@ -114,7 +114,10 @@
     "src/app/power-platform/erd-generator/ERDGeneratorClient.tsx": "7a8c675eb522c8557ebe6071d4421333013e8a786af083c98d901d744afdce92",
     "src/app/power-platform/inventory-reports/components/InventoryRelationshipsReport.tsx": "f5b3bf43a11dfb93a89fe95e10e6d29559cdcd82d51c2eec7d4f2b7fb49ad5a4",
     "src/app/power-platform/licensing/payg-guardrails/components/EnvironmentLimitsPanel.tsx": "e5d2467cdec174bf7fd43003edf8b2a5f465e4a9b5c0ca1397afa9a059ca8cad",
-    "src/app/power-platform/apps/page.tsx": "197e512701020c0c943aa9cae9ef7cd3b336397d800fe5324510dae00625da18"
+    "src/app/power-platform/apps/page.tsx": "197e512701020c0c943aa9cae9ef7cd3b336397d800fe5324510dae00625da18",
+    "src/app/power-platform/copilot-studio/agent-builder/page.tsx": "83fb587e1488952c0c9bbf9423de33b463aa5fff9e5d863db8ccf376b28c7374",
+    "src/app/power-platform/copilot-studio/agent-request/AgentRequestForm.tsx": "23cf80f38d94e06a8d8c7119aff6882ae0b617e3fd41b35bd003202f2e2cd9e0",
+    "src/app/power-platform/copilot-studio/agent-request/page.tsx": "9f3f50c55ea3aae16d847888bb38e557d54278c28701a99191a21a5b5063b9da"
   },
   "pages": [
     "/power-platform/apps",
@@ -452,6 +455,10 @@
       "/api/power-platform/alerts",
       "/api/power-platform/alerts/run",
       "/api/power-platform/alerts/test",
+      "/api/power-platform/copilot-studio/modern-agent/validate",
+      "/api/power-platform/copilot-studio/modern-agent/create",
+      "/api/power-platform/copilot-studio/modern-agent/status",
+      "/api/power-platform/copilot-studio/modern-agent/draft",
       "/api/power-platform/environment-telemetry/agent-connections",
       "/api/power-platform/environment-telemetry/destinations",
       "/api/power-platform/environment-telemetry/drilldown",

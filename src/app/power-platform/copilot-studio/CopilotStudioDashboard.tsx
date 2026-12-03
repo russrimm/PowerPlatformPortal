@@ -254,7 +254,7 @@ export default function CopilotStudioDashboard() {
         refreshing={loading}
         actions={
           <Link href="/power-platform/copilot-studio/agent-request" className="portal-btn portal-btn-primary">
-            Request a modern agent
+            Create a modern agent
           </Link>
         }
       />

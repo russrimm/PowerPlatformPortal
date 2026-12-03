@@ -780,6 +780,112 @@ tenant: the Copilot Studio per-agent setting response (no connection string was
 read), the inventory agent query, the 403 answer of the admin flow endpoint for a
 non-administrator, and the signed-in page.
 
+## Create a modern agent
+
+`/power-platform/copilot-studio/agent-request` (Agents) turns a name and a
+sentence into a modern (GitHub Copilot harness) agent. It replaced a single-page
+form of 18 inputs, 13 of them required and 10 of those typed blanks. Now there are
+3 required inputs (environment, name, purpose; 2 typed), one starting point
+(General helper, Support assistant, or Knowledge Q&A), and 16 optional inputs under
+a collapsed **Advanced options**. Every optional value has a default that is shown
+as the field's placeholder, so nothing is hidden:
+
+| Value | Default |
+| --- | --- |
+| Environment | The only one listed, otherwise the one you used last |
+| Business owner | Your display name |
+| Publisher prefix and schema name | The environment's default publisher prefix (found when you check the environment, `new` until then), plus the agent name in PascalCase |
+| Model and language | GPT-5; your browser language when supported, else English (United States) |
+| Instructions, users, limits, handoff, acceptance scenarios | Written from the purpose, the starting point, and the tone |
+
+A review step lists exactly what will be created, and which values are defaults,
+yours, or AI drafts, before anything happens. Then choose:
+
+1. **Create it for me.** *Check the environment* (read-only), confirm, then the
+   portal imports the agent. The check reads the signed-in person's roles, looks for
+   name collisions (agent, solution, and leftover components) and the publisher, and
+   returns a fingerprint of the reviewed request. Create works only for that exact
+   request, so a changed review must be checked again.
+2. **Download the workspace.** Unchanged: a ZIP with the reviewed PAC steps.
+
+**Optional AI draft.** *Draft the details for me* sends only the name and purpose to
+the administrator-configured Azure AI endpoint, through `src/lib/aiEndpoint.ts`
+(no default endpoint, Azure AI hosts only, redirects refused). With no endpoint
+configured it sends nothing and the page says AI is not configured. It never runs
+unless the button is pressed.
+
+### How automatic creation works
+
+The portal builds an unmanaged solution package from the reviewed request, with the
+layout `pac copilot pack` writes for a CLI-authored agent, re-reads the package
+against the request, and imports it with the documented Dataverse
+**ImportSolutionAsync** action using the signed-in person's delegated token (the
+same route as `pac solution import`). It then follows the job's `asyncoperation`
+(`statecode` 3, `statuscode` 30 is success) and reports success only after reading
+the agent back from the environment. Overwrite and workflow activation are off, and
+nothing is published. It does not call `PvaPublish`, `PvaProvision`, or
+`PvaCreateBotComponents`, which Microsoft documents as "for internal use only", or
+the Copilot Studio authoring gateway.
+
+| Route (`POST`, all behind `portal.write` and CSRF) | Purpose |
+| --- | --- |
+| `/api/power-platform/copilot-studio/modern-agent/validate` | Read-only dry run |
+| `/api/power-platform/copilot-studio/modern-agent/create` | Starts the import after the reviewed fingerprint matches, a fresh server-side check passes, and the audit record is saved |
+| `/api/power-platform/copilot-studio/modern-agent/status` | Reads the job once; the browser polls it and honors `Retry-After` |
+| `/api/power-platform/copilot-studio/modern-agent/draft` | Optional AI draft |
+
+Safeguards:
+
+- Authentication, `portal.write`, CSRF, a per-person rate limit, and the authorized
+  tenant are checked before any body is read or any upstream call is made. A
+  selected secondary tenant fails with an explanation rather than using the home
+  tenant.
+- The environment URL must pass the Dataverse host validator before a token is
+  requested, every request goes to that one origin with redirects refused, and
+  upstream error bodies are never read or returned.
+- One creation at a time per person and tenant (Redis when configured, otherwise
+  per process). The lock holds the job's identifiers, so another tab resumes the
+  same import instead of starting a second one.
+- The audit record of the request is **required** and is saved before anything is
+  uploaded; if audit storage is unavailable nothing is created and the page says so.
+  The outcome is recorded once when the job finishes. Free text (name, instructions,
+  owner) is never recorded.
+- Nothing is overwritten: a name collision blocks the create. There is no delete,
+  update, or publish.
+- A job's identifiers (never names or content) are kept in the browser tab's
+  session storage, so a refresh resumes watching the job and cannot resubmit it.
+  Polling stops after 15 minutes with a message that says where to look.
+- Failures use fixed, plain-language text mapped through the shared access states
+  (consent, extra sign-in, expired sign-in, Dataverse role) and never show raw
+  upstream text, tokens, tenant IDs, or host names. A timeout after the import was
+  sent is reported as *unconfirmed*, not failed.
+- Instructions and names must be plain text. HTML tags, script links, and control
+  characters are refused, and every file name in the package comes from a validated
+  schema name.
+
+Permissions, roles, and consent: see
+[Creating a modern agent automatically](power-platform-api-permissions.md#creating-a-modern-agent-automatically).
+Live acceptance is a write and has **not been executed**; see
+[Create a modern agent automatically](LIVE-ACCEPTANCE.md#create-a-modern-agent-automatically).
+
+**What the fixtures cover and what they do not.** Every test and screenshot for this
+feature uses synthetic responses at the HTTP boundary. They show how the portal
+behaves for the documented Dataverse response shapes. They do not show that a real
+environment accepts this package or that the created agent opens in Copilot Studio.
+The package layout follows the structure of Microsoft's published agent solution
+samples and the downloadable preflight, and has not been compared with a `pac copilot
+pack` output or imported into a live environment.
+
+Microsoft documentation relied on: [Solution staging, with asynchronous import and
+export](https://learn.microsoft.com/power-platform/alm/solution-async),
+[ImportSolutionAsync](https://learn.microsoft.com/power-apps/developer/data-platform/webapi/reference/importsolutionasync),
+[Import solutions](https://learn.microsoft.com/power-apps/maker/data-platform/import-update-export-solutions),
+[pac copilot](https://learn.microsoft.com/power-platform/developer/cli/reference/copilot),
+[Agent (bot) table reference](https://learn.microsoft.com/power-apps/developer/data-platform/reference/entities/bot),
+[Service protection API limits](https://learn.microsoft.com/power-apps/developer/data-platform/api-limits#retry-operations),
+and [Clone your agent in Visual Studio Code](https://learn.microsoft.com/microsoft-copilot-studio/visual-studio-code-extension-clone-agent)
+for the agent URL shape.
+
 ## Microsoft Purview
 
 `/power-platform/purview` (Governance) is a read-only view of the Microsoft
