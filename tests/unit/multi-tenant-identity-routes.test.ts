@@ -16,7 +16,7 @@ vi.mock('@/lib/dal/tenant-context', () => ({
 vi.mock('@/lib/graphClient', () => ({ getGraphClientForUser: vi.fn() }))
 vi.mock('@/lib/csrf', () => ({ validateCsrf: () => ({ ok: true }) }))
 vi.mock('@/lib/securityAudit', () => ({
-  logSensitiveActionSuccess: vi.fn(), logSensitiveActionFailure: vi.fn(),
+  persistAuditOutcome: vi.fn(async () => true), logSensitiveActionFailure: vi.fn(),
 }))
 vi.mock('@/lib/tenants/registry', () => ({
   listTenants: mocks.listTenants, getTenant: mocks.getTenant, addTenant: mocks.addTenant,

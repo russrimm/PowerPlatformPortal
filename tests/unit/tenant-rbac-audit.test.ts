@@ -14,6 +14,7 @@ import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const TENANT = '33333333-3333-4333-8333-333333333333'
+const ADMIN_OBJECT_ID = '44444444-4444-4444-8444-444444444444'
 const SECRET_PATH_FRAGMENT = 'tenant-rbac-audit'
 
 const mocks = vi.hoisted(() => ({
@@ -23,12 +24,13 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/api-auth', () => ({
-  verifyAuth: async () => ({ user: { email: 'admin@example.test', role: 'admin' } }),
+  verifyAuth: async () => ({ user: { email: 'admin@example.test', role: 'admin', tenantId: TENANT, objectId: ADMIN_OBJECT_ID } }),
   requirePermission: () => null,
   requireCsrf: () => null,
   getUserEmail: () => 'admin@example.test',
   UNAUTHORIZED_RESPONSE: () => new Response(null, { status: 401 }),
 }))
+vi.mock('@/lib/tenants/registry', () => ({ getTenant: async (tenantId: string) => ({ tenantId }) }))
 vi.mock('@/lib/securityAudit', () => ({
   persistAuditOutcome: mocks.persistAuditOutcome,
   logSensitiveActionFailure: mocks.logSensitiveActionFailure,
@@ -67,7 +69,21 @@ describe('tenant role store', () => {
     await rbac.grantRole({ email: 'Person@Example.test', tenantId: TENANT, role: 'operator', actorEmail: 'admin@example.test' })
 
     expect(auditEntries()).toMatchObject([{ action: 'grant', target: 'person@example.test', tenantId: TENANT, from: null, to: 'operator' }])
-    expect(await rbac.resolveRoleForUserInTenant('person@example.test', TENANT, 'viewer')).toBe('operator')
+    expect(await rbac.listAllOverrides()).toMatchObject([{ email: 'person@example.test', tenantId: TENANT, role: 'operator' }])
+  })
+
+  it('records whether a grant is bound to an identity, and refuses a bound grant it cannot record', async () => {
+    const rbac = await import('@/lib/rbac/tenant-rbac')
+    const bound = { identityTenantId: TENANT, objectId: ADMIN_OBJECT_ID }
+    await rbac.grantRole({ email: 'person@example.test', tenantId: TENANT, role: 'viewer', actorEmail: 'admin@example.test', ...bound })
+    expect(auditEntries()).toMatchObject([{ action: 'grant', bound: true }])
+
+    rmSync(auditFile(), { force: true })
+    breakAuditLog()
+    await expect(rbac.grantRole({ email: 'other@example.test', tenantId: TENANT, role: 'admin', actorEmail: 'admin@example.test', ...bound }))
+      .rejects.toBeInstanceOf(rbac.TenantRoleAuditError)
+    rbac._clearCache()
+    expect(await rbac.listAllOverrides()).toMatchObject([{ email: 'person@example.test', bound: true }])
   })
 
   it('refuses a grant when the log cannot be written, and changes nothing', async () => {
@@ -79,7 +95,7 @@ describe('tenant role store', () => {
 
     expect(existsSync(roleFile())).toBe(false)
     rbac._clearCache()
-    expect(await rbac.resolveRoleForUserInTenant('person@example.test', TENANT, 'viewer')).toBe('viewer')
+    expect(await rbac.listAllOverrides()).toEqual([])
   })
 
   it('refuses a revoke when the log cannot be written, and keeps the override', async () => {
@@ -92,7 +108,7 @@ describe('tenant role store', () => {
       .rejects.toBeInstanceOf(rbac.TenantRoleAuditError)
 
     rbac._clearCache()
-    expect(await rbac.resolveRoleForUserInTenant('person@example.test', TENANT, 'viewer')).toBe('operator')
+    expect(await rbac.listAllOverrides()).toMatchObject([{ email: 'person@example.test', tenantId: TENANT, role: 'operator' }])
   })
 
   it('logs the failure once, without the user, tenant, path or raw error', async () => {
@@ -121,7 +137,7 @@ describe('tenant role store', () => {
 
     expect(auditEntries().map(entry => entry.action)).toEqual(['grant', 'grant_failed'])
     rbac._clearCache()
-    expect(await rbac.resolveRoleForUserInTenant('person@example.test', TENANT, 'viewer')).toBe('viewer')
+    expect(await rbac.listAllOverrides()).toEqual([])
   })
 })
 
