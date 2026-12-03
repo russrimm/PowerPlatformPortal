@@ -49,7 +49,7 @@ and do not rely on this page for authorization details.
 - Set `AUTH_URL` to the canonical `https://` address. In production the portal requires it, and the session cookie is marked `Secure`.
 - The portal sets HSTS in production. Terminate TLS at your proxy or platform with a current TLS version.
 - The portal rebuilds forwarded host and protocol values from `AUTH_URL`. Even so, configure the proxy to **strip untrusted `X-Forwarded-*` headers from clients** and set its own.
-- Rate limiting keys on the client IP taken from `X-Forwarded-For`. It is only meaningful behind a proxy that appends the real client address and overwrites client-supplied values. Without that, the limit can be evaded or shared.
+- Rate limiting counts requests by client IP (taken from `X-Forwarded-For`) and, for signed-in users, by session. The IP part is only meaningful behind a proxy that appends the real client address and overwrites client-supplied values. Without that, the limit can be evaded or shared.
 - Set `SERVER_ACTIONS_ALLOWED_ORIGINS` only for extra proxy hostnames; it does not exempt API requests from CSRF checks.
 - Cookie names are namespaced with `AUTH_COOKIE_NAMESPACE`. Give each deployment a unique namespace and avoid sharing a parent domain with applications you do not control.
 
