@@ -1,32 +1,28 @@
 // GET /api/power-platform/connectors/catalog
-// Returns the global Power Platform connector catalog with ACP (Admin Connector Policy) status.
+// Returns the Power Platform connector catalog the signed-in user's token can list, following the
+// service's paging so the full list (1,600+ connectors in a typical tenant) is returned, not page one.
 //
 // Connector catalog: api.powerapps.com/providers/Microsoft.PowerApps/scopes/admin/apis
 // ACP policies:      api.bap.microsoft.com/.../adminConnectorPolicies
+//
+// `?refresh=1` skips the 10-minute cache. Only a complete catalog is cached, so a partial result is
+// retried on the next request instead of being served for ten minutes.
 
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyAuth, UNAUTHORIZED_RESPONSE } from '@/lib/api-auth'
+import { toClientError } from '@/lib/api-errors'
 import { getBapTokenForUser, getPowerAppsTokenForUser } from '@/lib/graphClient'
-import { cache10min, scopeCacheKey } from '@/lib/cache'
+import { cache10min, keyForRefresh, readCachedValue, scopeCacheKey, writeCachedValue } from '@/lib/cache'
+import {
+  CatalogUpstreamError,
+  decodeCatalogSnapshot,
+  encodeCatalogSnapshot,
+  loadConnectorCatalog,
+  type CatalogSnapshot,
+} from '@/lib/power-platform/connectorCatalogLoader'
+import type { CatalogPayload } from '@/lib/power-platform/connectorCatalog'
 
-
-interface RawConnector {
-  id?: string
-  name?: string
-  type?: string
-  properties?: {
-    displayName?: string
-    iconUri?: string
-    iconUrl?: string
-    publisher?: string
-    tier?: string
-    connectorType?: string
-    capabilities?: string[]
-    createdTime?: string
-    changedTime?: string
-    description?: string
-  }
-}
+const CATALOG_CACHE_TTL_SECONDS = 600
 
 interface AcpPolicy {
   connectorId?: string
@@ -35,63 +31,17 @@ interface AcpPolicy {
   [key: string]: unknown
 }
 
-const CATALOG_BASE = 'https://api.powerapps.com'
-
-/** The tenant-wide `scopes/admin/apis` route is not enabled in every tenant and answers
- *  404 with an empty body there. `apis?$filter=environment eq '~Default'` returns the
- *  same shaped payload (id / properties.displayName / properties.iconUri) and is the
- *  endpoint the per-environment connector list already uses successfully. */
-function catalogUrl(environmentFilter?: string): string {
-  const params = new URLSearchParams({
-    'api-version': '2016-11-01',
-    'showApisWithToS': 'true',
-    'hideDlpExemptApis': 'false',
-  })
-  if (environmentFilter) params.set('$filter', `environment eq '${environmentFilter}'`)
-  const path = environmentFilter
-    ? 'providers/Microsoft.PowerApps/apis'
-    : 'providers/Microsoft.PowerApps/scopes/admin/apis'
-  return `${CATALOG_BASE}/${path}?${params}`
-}
-
-type CatalogFetchResult =
-  | { ok: true; items: RawConnector[] }
-  | { ok: false; status: number; detail: string }
-
-async function fetchApis(token: string, environmentFilter?: string): Promise<CatalogFetchResult> {
-  const res = await fetch(catalogUrl(environmentFilter), {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-    signal: AbortSignal.timeout(30_000),
-  })
-  if (!res.ok) {
-    const text = await res.text()
-    return { ok: false, status: res.status, detail: text.substring(0, 200) }
+async function loadCatalog(cacheKey: string, refresh: boolean): Promise<CatalogSnapshot> {
+  if (!refresh) {
+    const cached = decodeCatalogSnapshot(await readCachedValue<string>(cacheKey))
+    if (cached) return cached
   }
-  const data = await res.json()
-  return { ok: true, items: Array.isArray(data.value) ? (data.value as RawConnector[]) : [] }
-}
-
-async function fetchConnectorCatalog(): Promise<RawConnector[]> {
   const token = await getPowerAppsTokenForUser()
-
-  let result = await fetchApis(token)
-  if (!result.ok || result.items.length === 0) {
-    const fallback = await fetchApis(token, '~Default')
-    if (!fallback.ok) {
-      const failure = result.ok ? fallback : result
-      throw new Error(`Connector catalog fetch failed (${failure.status}): ${failure.detail}`)
-    }
-    result = fallback
+  const snapshot = await loadConnectorCatalog({ token })
+  if (snapshot.complete && snapshot.connectors.length > 0) {
+    await writeCachedValue(cacheKey, encodeCatalogSnapshot(snapshot), CATALOG_CACHE_TTL_SECONDS)
   }
-
-  // Deduplicate
-  const seen = new Set<string>()
-  return result.items.filter((c) => {
-    const key = c.id ?? c.name
-    if (!key || seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
+  return snapshot
 }
 
 async function fetchAcpPolicies(tenantId: string): Promise<AcpPolicy[]> {
@@ -108,7 +58,34 @@ async function fetchAcpPolicies(tenantId: string): Promise<AcpPolicy[]> {
   return Array.isArray(data.value) ? data.value : (Array.isArray(data) ? data : [])
 }
 
-export async function GET(_request: NextRequest) {
+/**
+ * Maps a failed catalog read to a body the page can classify with `resolveAccessState`. A denial from
+ * Power Apps is answered 403 (never 401, which the client reads as an expired portal session), and every
+ * other upstream failure is a 502 the page presents as "could not be read right now".
+ */
+function catalogFailure(error: unknown): NextResponse {
+  if (error instanceof CatalogUpstreamError) {
+    console.error('[Connector catalog]', error.message)
+    if (error.status === 401 || error.status === 403) {
+      return NextResponse.json(
+        { error: 'Power Apps denied access to the connector catalog for this account.', code: 'inventory_forbidden' },
+        { status: 403 },
+      )
+    }
+    return NextResponse.json(
+      { error: 'The connector catalog could not be read. Try again shortly.', code: 'inventory_unavailable' },
+      { status: 502 },
+    )
+  }
+  return toClientError(error, {
+    fallback: 'The connector catalog could not be read. Try again shortly.',
+    status: 502,
+    extra: { code: 'inventory_unavailable' },
+    logPrefix: 'Connector catalog',
+  })
+}
+
+export async function GET(request: NextRequest) {
   const session = await verifyAuth()
   if (!session) return UNAUTHORIZED_RESPONSE()
   const TENANT_ID = session.user?.tenantId
@@ -117,12 +94,18 @@ export async function GET(_request: NextRequest) {
     return NextResponse.json({ error: 'Sign in again to establish the account organization.' }, { status: 401 })
   }
 
+  const refresh = new URL(request.url).searchParams.get('refresh') === '1'
+  const catalogKey = scopeCacheKey('pp:connector-catalog:v2', session)
+  const acpKey = await keyForRefresh(scopeCacheKey(`pp:acp-policies:${TENANT_ID}`, session), refresh)
+
   const [catalogResult, acpResult] = await Promise.allSettled([
-    cache10min(scopeCacheKey('pp:connector-catalog', session), fetchConnectorCatalog),
-    cache10min(scopeCacheKey(`pp:acp-policies:${TENANT_ID}`, session), () => fetchAcpPolicies(TENANT_ID!)),
+    loadCatalog(catalogKey, refresh),
+    cache10min(acpKey, () => fetchAcpPolicies(TENANT_ID)),
   ])
 
-  const rawConnectors = catalogResult.status === 'fulfilled' ? catalogResult.value : []
+  if (catalogResult.status === 'rejected') return catalogFailure(catalogResult.reason)
+  const snapshot = catalogResult.value
+
   const acpPolicies = acpResult.status === 'fulfilled' ? acpResult.value : []
 
   // Build ACP lookup: connectorId (lowercased) → policyType
@@ -132,32 +115,19 @@ export async function GET(_request: NextRequest) {
     if (key) acpMap.set(key, policy.policyType ?? 'Unknown')
   }
 
-  // Shape and merge
-  const value = rawConnectors.map((c) => {
-    const nameKey = (c.name ?? '').toLowerCase()
-    const idKey = (c.id ?? '').toLowerCase()
-    const acpStatus = acpMap.get(idKey) ?? acpMap.get(nameKey) ?? 'NotConfigured'
-    return {
-      id: c.id,
-      name: c.name,
-      type: c.type,
-      displayName: c.properties?.displayName ?? c.name,
-      iconUri: c.properties?.iconUri ?? c.properties?.iconUrl,
-      publisher: c.properties?.publisher ?? 'Microsoft',
-      tier: c.properties?.tier ?? 'Standard',
-      connectorType: c.properties?.connectorType,
-      capabilities: c.properties?.capabilities ?? [],
-      createdTime: c.properties?.createdTime,
-      changedTime: c.properties?.changedTime,
-      description: c.properties?.description,
-      acpStatus,
-    }
-  })
+  const value = snapshot.connectors.map((connector) => ({
+    ...connector,
+    acpStatus: acpMap.get(connector.id.toLowerCase()) ?? acpMap.get(connector.name.toLowerCase()) ?? 'NotConfigured',
+  }))
 
-  return NextResponse.json({
+  const payload: CatalogPayload = {
     value,
     total: value.length,
-    catalogError: catalogResult.status === 'rejected' ? String(catalogResult.reason) : undefined,
-    acpError: acpResult.status === 'rejected' ? String(acpResult.reason) : undefined,
-  })
+    complete: snapshot.complete,
+    ...(snapshot.partialReason ? { partialReason: snapshot.partialReason } : {}),
+    pagesFetched: snapshot.pagesFetched,
+    source: snapshot.source,
+    ...(acpResult.status === 'rejected' ? { acpError: 'Connector policy status could not be read.' } : {}),
+  }
+  return NextResponse.json(payload)
 }

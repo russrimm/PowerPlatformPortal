@@ -138,7 +138,7 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
     ],
   },
 {
-    id: 'power-connector-governance', label: 'Connectors & human review', href: '/power-platform/connectors',
+    id: 'power-connector-governance', label: 'Connector catalog & policies', href: '/power-platform/connectors',
     members: [
       '/power-platform/connectors', '/power-platform/governance/advanced-connector-policies',
       '/power-platform/flow-operations', '/power-platform/governance/human-review',
