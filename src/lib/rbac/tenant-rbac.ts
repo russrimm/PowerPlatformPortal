@@ -263,7 +263,7 @@ export function requireOperatorTenant(session: Session | null | undefined): Next
   return NextResponse.json(
     {
       error: 'Forbidden',
-      message: 'This change requires an identity from the operator tenant (HOME_TENANT_ID).',
+      message: 'This action requires an identity from the operator tenant (HOME_TENANT_ID).',
     },
     { status: 403 },
   )

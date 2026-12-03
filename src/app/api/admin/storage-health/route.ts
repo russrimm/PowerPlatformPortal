@@ -7,7 +7,8 @@
  * reachable and authorized right now.
  *
  * Administrators only (`rbac.manage`, the same permission as the Tenants &
- * roles page). Signed-out callers get 401 and other roles get 403 before any
+ * roles page) from the operator tenant (`HOME_TENANT_ID`). Signed-out callers
+ * get 401 and other roles or tenants get 403 before any
  * backend is contacted. The unauthenticated liveness probe stays at
  * `/api/auth/check` and reveals nothing about storage.
  *
@@ -20,6 +21,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { UNAUTHORIZED_RESPONSE, requirePermission, verifyAuth } from '@/lib/api-auth'
+import { requireOperatorTenant } from '@/lib/rbac/tenant-rbac'
 import { getStorageHealth } from '@/lib/storageHealth/service'
 
 const responseHeaders = { 'Cache-Control': 'private, no-store' }
@@ -29,6 +31,9 @@ export async function GET(request: NextRequest) {
   if (!session) return UNAUTHORIZED_RESPONSE()
   const denied = requirePermission(session, 'rbac.manage')
   if (denied) return denied
+  // Deployment-wide infrastructure health is not one tenant's data.
+  const operatorDenied = requireOperatorTenant(session)
+  if (operatorDenied) return operatorDenied
 
   const refresh = new URL(request.url).searchParams.get('refresh') === '1'
   try {

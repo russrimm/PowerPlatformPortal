@@ -61,7 +61,8 @@ vulnerability. The portal therefore applies these rules:
    per-tenant assignment. Everyone else has no role there at all: no read access,
    no listing of the tenant, no probes with its stored credentials.
 8. **Portal-wide changes need the operator tenant.** Registering or removing
-   tenants requires an admin from the operator tenant. Managing per-tenant roles
+   tenants, and reading the deployment's storage health, require an admin from
+   the operator tenant. Managing per-tenant roles
    requires `rbac.manage` and an identity issued by the target tenant or the
    operator tenant.
 9. **Selections are never grants.** A `?tenant=` value or tenant cookie chooses

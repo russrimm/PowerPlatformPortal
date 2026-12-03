@@ -172,7 +172,7 @@ For a production deployment that should keep its data:
 
 - **Liveness (public, minimal):** `GET /api/auth/check` returns
   `{ ok: true, timestamp }` to anyone and reveals nothing about storage.
-- **Storage readiness (administrators only):** `GET /api/admin/storage-health`.
+- **Storage readiness (administrators from the operator tenant only):** `GET /api/admin/storage-health`.
   Signed-out callers get 401; any role other than administrator gets 403 before
   any backend is contacted. The same data appears as **Storage and durability**
   at the top of **Tenants & roles** (`/multi-tenant/admin`) with a **Check again**
