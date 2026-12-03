@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { PlayIcon, NoSymbolIcon } from '@heroicons/react/24/outline';
+import { ChatBubbleLeftRightIcon, PlayIcon, NoSymbolIcon } from '@heroicons/react/24/outline';
 import { getCsrfCookieCandidates } from '@/lib/authCookies';
 import { buildNativePortalLink } from '@/lib/nativePortalLinks';
 import { connectorIconUriFromId } from '../utils/connectorBadges';
@@ -440,8 +440,9 @@ export default function AppsModal({
                   target="_blank"
                   rel="noopener noreferrer"
                   title="Chat in Teams"
+                  aria-label={`Chat with ${displayName} in Teams (opens in a new tab)`}
                 >
-                  <img src="/teams.svg" alt={`Chat with ${displayName} in Teams`} className="w-3.5 h-3.5" />
+                  <ChatBubbleLeftRightIcon className="w-3.5 h-3.5" aria-hidden="true" />
                 </a>
               </div>
             )}
