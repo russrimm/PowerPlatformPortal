@@ -1,0 +1,11 @@
+# Blank issues stay enabled because the portal's "Report issue" button opens a
+# prefilled blank issue (title and body); disabling them would drop that prefill.
+# The forms and contact links below still ask people to keep tenant data out.
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/russrimm/PowerPlatformPortal/security/policy
+    about: Do not open an issue for a vulnerability. Follow the security policy to report it privately. Never paste tokens, tenant IDs, or customer data into any issue.
+  - name: Read the support policy
+    url: https://github.com/russrimm/PowerPlatformPortal/blob/main/SUPPORT.md
+    about: This is a best-effort community project with no support commitment. Setup answers are in the documentation.

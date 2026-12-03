@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in the portal does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. This is a community project maintained on a best-effort basis, with no support commitment.
+
+        **Do not report security vulnerabilities here.** Use the private process in the [security policy](https://github.com/russrimm/PowerPlatformPortal/security/policy).
+
+        **Issues are public.** Do not paste tokens, client secrets, cookies, tenant IDs, environment IDs, user names or email addresses, customer data, or screenshots that show them. Replace identifiers with `00000000-0000-0000-0000-000000000000` and names with `contoso`.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed all tokens, secrets, tenant and environment IDs, user names, email addresses, and customer data from this report.
+          required: true
+        - label: This is not a security vulnerability.
+          required: true
+        - label: I checked that a message such as "unavailable" or "needs permission" is not a missing Microsoft consent or role (see the permissions guide).
+          required: false
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Sign in as ...
+        2. Open ...
+        3. Select ...
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit or version
+      description: The `main` commit you are running (`git rev-parse --short HEAD`).
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Node.js and pnpm versions, how you run the portal (local, container, platform), whether Redis and Cosmos DB are configured, and the browser. Leave out anything that identifies your organization.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output
+      description: Error text or log lines, with every identifier and secret removed.
+      render: text
