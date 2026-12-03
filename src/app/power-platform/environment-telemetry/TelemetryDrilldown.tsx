@@ -17,7 +17,9 @@ import { InformationCircleIcon } from '@heroicons/react/24/outline'
 
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
 import { describeCaughtClientError } from '@/lib/clientApiError'
+import { flowIdsToResolve } from '@/lib/power-platform/environment-telemetry/flows'
 import {
+  MAX_FLOW_NAME_LOOKUPS,
   PROVIDER_LABELS,
   TIME_RANGES,
   type ComponentOption,
@@ -25,15 +27,17 @@ import {
   type DrilldownPayload,
   type EnvironmentTelemetryRow,
   type ExceptionRow,
-  type FailingOperationRow,
   type SectionResult,
   type SlowOperationRow,
   type TelemetryProvider,
   type TimeRangeId,
 } from '@/lib/power-platform/environment-telemetry/types'
 
+import AgentConnections from './AgentConnections'
+import { buildFailingColumns, type FlowNameView } from './failingColumns'
 import { FailureNotice, toFailure, type ClientFailure } from './failure'
-import { OriginTag, dash, formatInt, formatMs, formatPercent, rateClass } from './format'
+import { ConfidenceTag, OriginTag, dash, formatInt, formatMs, formatPercent, rateClass } from './format'
+import { useFlowNames } from './useFlowNames'
 
 const ENDPOINT = '/api/power-platform/environment-telemetry'
 
@@ -88,17 +92,6 @@ function SectionNote({ section }: { section: SectionResult<unknown> }) {
   return <p role="status" className="mb-2 text-xs text-(--portal-standard-muted)">{section.note}</p>
 }
 
-const failingColumns: DataTableColumn<FailingOperationRow>[] = [
-  { key: 'provider', header: 'Source', sortable: true, sortValue: (r) => PROVIDER_LABELS[r.provider], cell: (r) => PROVIDER_LABELS[r.provider], className: 'whitespace-nowrap text-xs' },
-  { key: 'operation', header: 'Operation', sortable: true, sortValue: (r) => r.operation, rowHeader: true, className: 'max-w-[320px]', cell: (r) => <span className="block truncate" title={r.operation}>{r.operation}</span> },
-  { key: 'failed', header: 'Failed', numeric: true, sortable: true, sortValue: (r) => r.failed, cell: (r) => formatInt(r.failed) },
-  { key: 'operations', header: 'Total', numeric: true, sortable: true, sortValue: (r) => r.operations, cell: (r) => formatInt(r.operations) },
-  { key: 'rate', header: 'Failure rate', numeric: true, sortable: true, sortValue: (r) => r.failureRatePct, cell: (r) => <span className={rateClass(r.failureRatePct)}>{formatPercent(r.failureRatePct)}</span> },
-  { key: 'code', header: 'Top result', sortable: true, sortValue: (r) => r.topResultCode ?? '', cell: (r) => r.topResultCode ?? dash, className: 'text-xs' },
-  { key: 'first', header: 'First failed', sortable: true, sortValue: (r) => r.firstFailed ?? '', exportValue: (r) => r.firstFailed ?? '', cell: (r) => when(r.firstFailed), className: 'whitespace-nowrap text-xs' },
-  { key: 'last', header: 'Last failed', sortable: true, sortValue: (r) => r.lastFailed ?? '', exportValue: (r) => r.lastFailed ?? '', cell: (r) => when(r.lastFailed), className: 'whitespace-nowrap text-xs' },
-]
-
 const exceptionColumns: DataTableColumn<ExceptionRow>[] = [
   { key: 'problem', header: 'Problem ID', sortable: true, sortValue: (r) => r.problemId, rowHeader: true, className: 'max-w-[240px]', cell: (r) => <span className="block truncate" title={r.problemId}>{r.problemId}</span> },
   { key: 'type', header: 'Type', sortable: true, sortValue: (r) => r.type, className: 'max-w-[200px] text-xs', cell: (r) => <span className="block truncate" title={r.type}>{r.type}</span> },
@@ -129,6 +122,7 @@ interface Props {
 /** Errors and metrics for one environment, read from its destination with the signed-in user's token. */
 export default function TelemetryDrilldown({ row, range }: Props) {
   const [chosenId, setChosenId] = useState<string | null>(null)
+  const [chosenName, setChosenName] = useState<string | null>(null)
   const [options, setOptions] = useState<DestinationsPayload | null>(null)
   const [optionsLoading, setOptionsLoading] = useState(false)
   const [optionsFailure, setOptionsFailure] = useState<ClientFailure | null>(null)
@@ -222,8 +216,27 @@ export default function TelemetryDrilldown({ row, range }: Props) {
   const hasThrottling = timeline.some((point) => point.Throttled > 0)
   const chosenOption: ComponentOption | undefined = options?.components.find((component) => component.resourceId === chosenId)
   const discovered = row.destinations[0] ?? null
-  const destinationName = data?.destination.name ?? chosenOption?.name ?? (chosenId ? null : discovered?.name ?? null)
+  const destinationName = data?.destination.name ?? chosenOption?.name ?? chosenName ?? (chosenId ? null : discovered?.name ?? null)
   const destinationOrigin = data ? data.destination.origin : chosenId ? 'chosen' : discovered?.origin ?? null
+
+  // Flow names resolve after the telemetry has rendered; the table shows IDs until (and unless) they arrive.
+  const flowTargets = useMemo(() => {
+    const { ids, overLimit } = flowIdsToResolve(data?.failingOperations.rows ?? [], MAX_FLOW_NAME_LOOKUPS)
+    return { lookup: ids.length ? { environmentId: row.environmentId, flowIds: ids } : null, overLimit }
+  }, [data, row.environmentId])
+  const flowNames = useFlowNames(flowTargets.lookup)
+  const flowNameView = useMemo<FlowNameView>(
+    () => ({ names: flowNames.names, loading: flowNames.loading, failed: flowNames.failed, overLimit: flowTargets.overLimit }),
+    [flowNames, flowTargets],
+  )
+  const failingColumns = useMemo(() => buildFailingColumns(flowNameView), [flowNameView])
+  const showsFlows = flowTargets.lookup !== null
+
+  function choose(resourceId: string | null, name: string | null) {
+    setChosenId(resourceId)
+    setChosenName(name)
+    setData(null)
+  }
 
   return (
     <div className="space-y-4">
@@ -269,10 +282,14 @@ export default function TelemetryDrilldown({ row, range }: Props) {
                 <select
                   id="et-resource"
                   value={chosenId ?? ''}
-                  onChange={(event) => { setChosenId(event.target.value || null); setData(null) }}
+                  onChange={(event) => {
+                    const picked = options.components.find((component) => component.resourceId === event.target.value)
+                    choose(event.target.value || null, picked?.name ?? null)
+                  }}
                   className="w-full rounded-lg border border-(--portal-standard-border) bg-(--portal-standard-panel) px-3 py-2 text-sm text-(--portal-standard-text) focus:outline-none focus:ring-2 focus:ring-(--portal-standard-focus)"
                 >
                   <option value="">{row.destinations.length ? 'Use the discovered destination' : 'Choose a resource…'}</option>
+                  {chosenId && !chosenOption && <option value={chosenId}>{chosenName ?? 'The resource you chose'}</option>}
                   {options.components.map((component) => (
                     <option key={component.resourceId} value={component.resourceId}>
                       {component.name} · {component.resourceGroup}
@@ -298,6 +315,12 @@ export default function TelemetryDrilldown({ row, range }: Props) {
           </div>
         </div>
       </section>
+
+      <AgentConnections
+        environmentId={row.environmentId}
+        chosenId={chosenId}
+        onChoose={(resourceId, name) => choose(resourceId, name)}
+      />
 
       {!canQuery && (
         <div role="status" className="portal-card flex gap-2 p-4 text-sm text-(--portal-standard-muted)">
@@ -401,8 +424,14 @@ export default function TelemetryDrilldown({ row, range }: Props) {
             </Card>
           </div>
 
-          <Card title="Top failing operations" description="Dataverse API operations, flows (by flow ID), and agents with failures, most failures first.">
+          <Card title="Top failing operations" description="Dataverse API operations, flows (by name when Power Automate returns it, always with the flow ID), and agents with failures, most failures first.">
             <SectionNote section={data.failingOperations} />
+            {showsFlows && (
+              <p role="status" className="mb-2 text-xs text-(--portal-standard-muted)">
+                Flow names are looked up separately in Power Automate as you <ConfidenceTag confidence="undocumented" /> and can be missing;
+                the flow ID is always shown.{flowNames.note ? ` ${flowNames.note}` : ''}
+              </p>
+            )}
             <DataTable
               caption="Top failing operations"
               columns={failingColumns}

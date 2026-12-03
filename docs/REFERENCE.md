@@ -645,9 +645,9 @@ The page therefore degrades in three steps and always says which one applied:
 | Observed | Azure Resource Graph lists the Application Insights resources you can read; one aggregate query per resource finds which environments appear in it | Documented APIs; the inference is ours. It shows where telemetry arrives, not what is configured, so an absent environment is labeled **Not detected**, never "not configured". At most 25 resources are probed per request. |
 | Chosen | You pick a resource for one drilldown | Held in that request only; nothing is saved. |
 
-Not read: per-agent connection strings (`applicationinsightsconfiguration`, an
-undocumented endpoint the Copilot Studio pages already use) and canvas app
-connection strings (stored in the app package, no API). Environments are loaded
+Not read: canvas app connection strings (stored in the app package, no API) and any
+agent-level setting beyond which resource an agent reports to (see
+[Flow names](#flow-names-and-per-agent-connections)). Environments are loaded
 in groups of at most 60, configured ones first, and the header shows "Loaded N of
 M environments".
 
@@ -667,8 +667,64 @@ Status is healthy, degraded (at least 5% of 20 or more operations failed, or an
 export scenario is not connected), no telemetry, not configured or not detected,
 no access, or unavailable. The drilldown adds volume and failures over time with
 HTTP 429 throttling, p50/p95/p99 latency, top failing operations (Dataverse API,
-flows by flow ID, agents), Dataverse exceptions grouped by problem ID, and the
+flows by name and flow ID, agents), Dataverse exceptions grouped by problem ID, and the
 slowest operations and plug-ins, each as a sortable, exportable table.
+
+### Flow names and per-agent connections
+
+Two follow-up reads sit on the drilldown. Both are read-only, run as you, and add
+no environment variables. Neither can block the telemetry: each is its own request
+that the page makes after (flow names) or only when asked (agent connections).
+
+**Flow names.** Telemetry keys a cloud flow by ID (`customDimensions.resourceId`,
+the flow's workflow GUID). After the failing-operations table renders, the page
+asks `POST /api/power-platform/environment-telemetry/flow-names` for the names of
+at most 25 of those IDs (most failures first). Each name is read with your
+delegated Power Automate token (Microsoft Flow Service, `Flows.Read.All`), the same
+flow service the Flows pages use: the admin endpoint first, which can read any
+flow in the environment, then, if that refuses your account, the flows you own or
+share (the endpoint accepts a `$filter` on the flow name, which keeps that read to
+a summary). Lookups run four at a time with a 10-second timeout each, and no new
+lookup starts after 25 seconds; answers that stay true (a name, no access, not found) are cached per user
+for five minutes, and a timeout, throttle, or outage is not cached. The table shows
+the name with a shortened ID in its own column; the CSV export carries the name (or
+the ID when there is no name) and the full ID. When a name is missing the row keeps
+the ID and says why: needs administrator consent, not available to you (no access,
+or deleted), not found (the admin endpoint reports it missing), timed out,
+throttled, rejected, or failed. Confidence:
+**undocumented**. The flow service is reachable through the Power Automate
+Management connector but Microsoft does not publish it as a REST API for general
+use, so the label is conservative.
+
+**Per-agent connections.** A Copilot Studio agent can report to its own Application
+Insights resource through a connection string, separate from the environment's Data
+export. Press **Find agent connections** in the drilldown to run
+`POST /api/power-platform/environment-telemetry/agent-connections`:
+
+| Step | Source | Confidence |
+| --- | --- | --- |
+| Agents in the environment | Power Platform inventory (Resource Query, `microsoft.copilotstudio/agents`, delegated `ResourceQuery.Resources.Read`) | Documented |
+| Each agent's own setting | `GET {regional Copilot Studio host}/api/botmanagement/2022-01-15/environments/{environment}/bots/{agent}/applicationinsightsconfiguration`, the endpoint the Copilot Studio pages already use (Power Virtual Agents audience) | **Undocumented** |
+| Match to a component you can read | One Azure Resource Graph query by instrumentation key and application ID | Documented; your own Azure RBAC decides what is visible |
+
+The connection string and instrumentation key are parsed on the server, matched,
+and discarded: the response carries only the agent, a resource name and ARM ID, a
+status, and per-source confidence, and nothing is logged beyond a status and short
+error code. At most 50 agents are read per request, four at a time with a
+10-second timeout each, and no new read starts after 35 seconds; the page says when the list was cut
+off or an agent was not read. A complete answer is cached per user for five
+minutes (a partial one is not), and **Read again** bypasses it. Every state is
+explicit: no setting of its own, no access to the setting, agent not found, setting
+read but the resource is not visible to you, a consent gap for the Power Platform
+API, Copilot Studio, or Azure Resource Manager, or a source that is unavailable.
+This is observed-style evidence of what an agent is set to report to, not proof
+that telemetry arrives. **Query** on a row opens the existing "Chosen by you"
+drilldown for that resource, in this view only; nothing is saved. That drilldown
+uses the environment-level queries (Dataverse requests, flow runs, `InvokeAgent`
+spans, exceptions); telemetry an agent writes through its own connection string
+lands in other tables such as `customEvents`
+([agent-level telemetry](https://learn.microsoft.com/microsoft-copilot-studio/advanced-bot-framework-composer-capture-telemetry)),
+so sections can be empty or partial.
 
 **Safety.** Queries come from a fixed catalog; the browser sends only an
 environment ID, a preset range (24 hours, 7 days, 30 days), and an optional
@@ -678,11 +734,24 @@ messages are truncated with e-mail addresses and GUIDs masked but can still carr
 tenant data, so the view is for admins. Results are capped (one extra row is
 requested to detect a cut-off list) and well inside the Azure Monitor query limits
 of [500,000 rows, 10 minutes, and 5 concurrent queries per user](https://learn.microsoft.com/azure/azure-monitor/fundamentals/service-limits#log-analytics-workspaces).
+The two follow-up requests accept only validated GUIDs (an environment ID plus up
+to 25 flow IDs, or an environment ID plus a refresh flag), require CSRF, and send
+no connection string, key, or query text. Their failures are statuses in the
+response, not blank cells, and logs carry only a status and short error code.
 
 KQL was validated read-only against a real component receiving Dataverse and
 Copilot Studio environment-level export. The Power Automate queries follow the
 documented schema but were not run against flow data, and live use in the portal
 needs a signed-in session.
+
+What was and was not verified for the follow-ups: the Flow service shapes (the admin
+and user single-flow reads, the `$filter` on the user list, `FlowNotFound` as a 404,
+and payload sizes up to about 2 MB per flow) and the Resource Graph `in~` match by
+instrumentation key and application ID were checked read-only with the Azure CLI
+(statuses, key names, and counts only; nothing kept). Not verified against a live
+tenant: the Copilot Studio per-agent setting response (no connection string was
+read), the inventory agent query, the 403 answer of the admin flow endpoint for a
+non-administrator, and the signed-in page.
 
 ## Microsoft Purview
 

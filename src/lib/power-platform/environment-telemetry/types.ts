@@ -153,6 +153,8 @@ export interface TimelineRow {
 export interface FailingOperationRow {
   provider: TelemetryProvider
   operation: string
+  /** Cloud flow ID (lower-case GUID) when this is a flow row keyed by one; the key for the name lookup. */
+  flowId: string | null
   operations: number
   failed: number
   failureRatePct: number
@@ -196,6 +198,95 @@ export interface DrilldownPayload {
   slowOperations: SectionResult<SlowOperationRow>
   /** Tables Azure Monitor withheld; a non-empty list means the numbers are incomplete. */
   partialAccess?: { deniedTables: string[] }
+}
+
+// ── Flow names ──────────────────────────────────────────────────────────────
+
+/** Most flow IDs resolved to names in one request, so a lookup stays bounded. */
+export const MAX_FLOW_NAME_LOOKUPS = 25
+
+export type FlowNameStatus =
+  | 'ok'
+  /** Power Automate refused this account (not an owner or shared user, and not an administrator). */
+  | 'no_access'
+  /** No such flow in the environment (deleted, or an ID from elsewhere). */
+  | 'not_found'
+  | 'consent_required'
+  | 'timeout'
+  | 'throttled'
+  /** Power Automate did not accept the token. */
+  | 'rejected'
+  | 'unavailable'
+
+export interface FlowNameEntry {
+  flowId: string
+  name: string | null
+  status: FlowNameStatus
+}
+
+export interface FlowNamesPayload {
+  generatedAt: string
+  environmentId: string
+  /** `consent_required` and `unavailable` mean no entry could be resolved at all. */
+  status: 'ok' | 'consent_required' | 'unavailable'
+  /** Client-safe explanation when something could not be resolved (kept under 300 characters). */
+  note: string | null
+  /** The Power Automate flow service is not a published public API, so the label is conservative. */
+  confidence: SourceConfidence
+  entries: FlowNameEntry[]
+}
+
+// ── Per-agent Application Insights connections ──────────────────────────────
+
+/** Most agents whose own setting is read for one environment. */
+export const MAX_AGENT_SETTING_READS = 50
+
+export type AgentConnectionStatus =
+  /** The agent reports to a component you can see. */
+  | 'connected'
+  /** The agent has a setting, but no component you can see matches it. */
+  | 'unresolved'
+  /** The agent has no Application Insights connection of its own. */
+  | 'not_set'
+  | 'no_access'
+  | 'not_found'
+  | 'unavailable'
+  /** The setting was not read (consent gap, or the request ran out of time). */
+  | 'not_read'
+
+export interface AgentConnectionRow {
+  agentId: string
+  agentName: string
+  status: AgentConnectionStatus
+  /** Client-safe explanation for any status other than `connected`. */
+  note: string | null
+  /** Resource name and ARM ID only; the connection string and key never leave the server. */
+  component: { resourceId: string; name: string } | null
+}
+
+export type AgentSourceStatus = 'ok' | 'consent_required' | 'no_access' | 'unavailable'
+
+export interface AgentSourceState {
+  status: AgentSourceStatus
+  confidence: SourceConfidence
+  note: string
+}
+
+export interface AgentConnectionsPayload {
+  generatedAt: string
+  environment: { environmentId: string; displayName: string }
+  agents: AgentConnectionRow[]
+  /** Agents the inventory returned; a lower bound when `truncated` is true, because only the first batch is read. */
+  agentsFound: number
+  truncated: boolean
+  sources: {
+    /** Which agents exist in the environment (Power Platform inventory). */
+    agents: AgentSourceState
+    /** Each agent's own Application Insights setting (undocumented Copilot Studio endpoint). */
+    settings: AgentSourceState
+    /** Matching a setting to a component you can read (Azure Resource Graph). */
+    components: AgentSourceState
+  }
 }
 
 /** Status thresholds, shown in the UI so "degraded" is never a black box. */
