@@ -14,6 +14,7 @@ import { removeTenant, getTenant } from '@/lib/tenants/registry'
 import { GUID_RE } from '@/lib/validators'
 import { logSensitiveActionSuccess, logSensitiveActionFailure } from '@/lib/securityAudit'
 import { getRoleFromSession } from '@/lib/rbac'
+import { requireOperatorTenant } from '@/lib/rbac/tenant-rbac'
 
 const TENANT_REGISTRY_UPSTREAM = 'portal/tenants/registry'
 
@@ -30,6 +31,9 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
 
   const permDenied = requirePermission(session, 'rbac.manage')
   if (permDenied) return permDenied
+
+  const operatorDenied = requireOperatorTenant(session)
+  if (operatorDenied) return operatorDenied
 
   const { tenantId } = await params
   if (!tenantId || !GUID_RE.test(tenantId)) {

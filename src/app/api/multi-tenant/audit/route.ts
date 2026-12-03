@@ -15,6 +15,8 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyAuth, UNAUTHORIZED_RESPONSE, requirePermission } from '@/lib/api-auth'
+import { hasPermission } from '@/lib/rbac'
+import { resolveRoleForSession } from '@/lib/rbac/tenant-rbac'
 import { toClientError } from '@/lib/api-errors'
 
 const AUDIT_PATH = path.join(process.cwd(), 'App_Data', 'tenant-rbac-audit.jsonl')
@@ -70,10 +72,18 @@ export async function GET(request: NextRequest) {
     .map(safeParse)
     .filter((e): e is AuditEntry => e !== null)
 
+  // Entries name role holders in each tenant, so show only tenants the caller may audit.
+  const auditable = new Map<string, boolean>()
+  for (const entryTenant of new Set(all.map((e) => String(e.tenantId).toLowerCase()))) {
+    const role = await resolveRoleForSession(session, entryTenant)
+    auditable.set(entryTenant, role !== null && hasPermission(role, 'audit.view'))
+  }
+
   // Walk newest-first so filtering can short-circuit at `limit`.
   const filtered: AuditEntry[] = []
   for (let i = all.length - 1; i >= 0 && filtered.length < limit; i -= 1) {
     const entry = all[i]
+    if (!auditable.get(String(entry.tenantId).toLowerCase())) continue
     if (tenantId && entry.tenantId !== tenantId) continue
     if (action && entry.action !== action) continue
     if (actor && !(entry.actor ?? '').toLowerCase().includes(actor)) continue

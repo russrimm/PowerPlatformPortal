@@ -31,7 +31,7 @@ const claims = (tenantId = NEW) => ({
 })
 const binding = (tenantId = NEW) => ({
   provider: 'azure-ad' as const, tenantId: 'organizations', clientId: CLIENT,
-  accountTenantId: tenantId, issuer: claims(tenantId).iss, subject: 'unit-account',
+  accountTenantId: tenantId, issuer: claims(tenantId).iss, subject: 'unit-account', objectId: tenantId,
 })
 async function jwtCallback(token: JWT, account?: object) {
   const callback = state.config!.callbacks!.jwt!
@@ -86,6 +86,32 @@ describe('account switches, session binding and refresh', () => {
     expect(hasCurrentSessionAuthBinding({ authProvider: 'azure-ad', authBinding: binding() })).toBe(false)
   })
 
+  it('invalidates sessions issued before the object ID was bound to the session', () => {
+    const { objectId: _objectId, ...legacy } = binding()
+    expect(hasCurrentSessionAuthBinding({ authProvider: 'azure-ad', authBinding: legacy })).toBe(false)
+    expect(hasCurrentSessionAuthBinding({ authProvider: 'azure-ad', authBinding: { ...binding(), objectId: 'not-a-guid' } })).toBe(false)
+  })
+
+  it('does not turn another tenant user with the operator email into an admin (nOAuth)', async () => {
+    vi.stubEnv('HOME_TENANT_ID', OLD)
+    vi.stubEnv('RBAC_ADMIN_EMAILS', 'admin@example.test')
+    state.verifyIdentity.mockResolvedValue(claims(NEW))
+    const foreign = await jwtCallback({}, { provider: 'azure-ad', id_token: 'unit-id-token', access_token: 'unit-access' })
+    expect(foreign).toMatchObject({ role: 'viewer', email: 'admin@example.test' })
+    state.verifyIdentity.mockResolvedValue(claims(OLD))
+    const home = await jwtCallback({}, { provider: 'azure-ad', id_token: 'unit-id-token', access_token: 'unit-access' })
+    expect(home).toMatchObject({ role: 'admin', authBinding: binding(OLD) })
+  })
+
+  it('exposes the verified object ID and email trust to the session, never the claims themselves', async () => {
+    state.verifyIdentity.mockResolvedValue({ ...claims(), acct: 1 })
+    const token = await jwtCallback({}, { provider: 'azure-ad', id_token: 'unit-id-token', access_token: 'unit-access' })
+    expect(token?.authBinding).toMatchObject({ objectId: NEW, emailTrusted: false })
+    const sessionCallback = state.config!.callbacks!.session!
+    const session = await sessionCallback({ session: { user: {}, expires: '' }, token: token! } as Parameters<typeof sessionCallback>[0])
+    expect(session.user).toMatchObject({ tenantId: NEW, objectId: NEW, accountId: 'unit-account', emailTrusted: false })
+  })
+
   it('refreshes only in the verified organization and preserves that binding and rotated refresh token', async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({
       access_token: 'unit-refreshed-access', refresh_token: 'unit-rotated', id_token: 'unit-refreshed-id', expires_in: 3600,
@@ -112,6 +138,19 @@ describe('account switches, session binding and refresh', () => {
     })
     expect(token?.error).toBe('RefreshAccessTokenError')
     expect(state.store.delete).toHaveBeenCalledWith('unit-session')
+    vi.unstubAllGlobals()
+  })
+
+  it('fails closed when a refresh returns the same subject under a different object ID', async () => {
+    state.verifyIdentity.mockResolvedValue({ ...claims(), oid: OLD })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      access_token: 'unit-access', id_token: 'unit-id', expires_in: 3600,
+    })))
+    const token = await jwtCallback({
+      authProvider: 'azure-ad', authBinding: binding(), accessToken: 'unit-expired',
+      refreshToken: 'unit-refresh', expiresAt: 1, jti: 'unit-session',
+    })
+    expect(token?.error).toBe('RefreshAccessTokenError')
     vi.unstubAllGlobals()
   })
 

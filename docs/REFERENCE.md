@@ -163,7 +163,15 @@ or fallback data are provided.
 
 Portal RBAC defaults to **viewer**. Use the existing `PortalAdmin`,
 `PortalOperator`, or `PortalViewer` app roles, or explicit `RBAC_*` mappings
-described in [the app-role guide](rbac-entra-app-roles.md).
+described in [the app-role guide](rbac-entra-app-roles.md). Authorization is
+bound to the verified tenant and object ID, not to an email address: the
+`RBAC_*` email, domain, group and object-ID lists apply to the operator tenant
+(`HOME_TENANT_ID`) unless an entry is scoped as `<tenant-guid>:<value>`, and
+another tenant's identity is not admitted to a tenant unless it comes from the
+operator tenant or holds an explicit assignment. For public or internet-facing
+deployments use a single-tenant registration with `AUTH_SIGNIN_TENANT_ID` set to
+your tenant GUID. The [identity model](rbac-entra-app-roles.md#identity-model)
+explains the rules, the migration, and the residual limitations.
 API authorization, CSRF, nonce-based CSP, tenant scoping, audit logging, and
 approval-before-write remain enforced. The new Power Platform layout also
 requires an authenticated session for every Power Platform page.

@@ -12,10 +12,8 @@ import {
 } from '@/lib/api-auth'
 import { toClientError } from '@/lib/api-errors'
 import { listTenants, addTenant } from '@/lib/tenants/registry'
-import {
-  resolveRoleForUserInTenant,
-  listTenantsWithOverrideForUser,
-} from '@/lib/rbac/tenant-rbac'
+import { hasPermission } from '@/lib/rbac'
+import { requireOperatorTenant, resolveTenantAccess } from '@/lib/rbac/tenant-rbac'
 import { AddTenantSchema } from '@/lib/schemas/multi-tenant'
 import { logSensitiveActionSuccess, logSensitiveActionFailure } from '@/lib/securityAudit'
 
@@ -23,21 +21,24 @@ export async function GET() {
   const session = await verifyAuth()
   if (!session) return UNAUTHORIZED_RESPONSE()
 
-  const email = getUserEmail(session)
-  const [tenants, overrides] = await Promise.all([
-    listTenants(),
-    listTenantsWithOverrideForUser(email),
-  ])
-  const overrideMap = new Map(overrides.map((o) => [o.tenantId, o.role]))
+  const tenants = await listTenants()
 
-  // Resolve effective role per tenant so the switcher can show it.
-  const decorated = await Promise.all(
-    tenants.map(async (t) => ({
-      ...t,
-      effectiveRole: await resolveRoleForUserInTenant(email, t.tenantId),
-      hasExplicitOverride: overrideMap.has(t.tenantId),
-    }))
-  )
+  // Resolve effective role per tenant so the switcher can show it. A tenant the
+  // caller is not admitted to is not listed, and credential references are shown
+  // only to callers who can manage the tenant.
+  const decorated = (await Promise.all(
+    tenants.map(async (t) => {
+      const access = await resolveTenantAccess(session, t.tenantId)
+      if (access.role === null) return null
+      const canManage = hasPermission(access.role, 'rbac.manage')
+      return {
+        ...t,
+        ...(canManage ? {} : { appOnlyClientId: undefined, appOnlySecretRef: undefined }),
+        effectiveRole: access.role,
+        hasExplicitOverride: access.explicit,
+      }
+    })
+  )).filter((t) => t !== null)
 
   return NextResponse.json({ tenants: decorated })
 }
@@ -51,6 +52,9 @@ export async function POST(request: NextRequest) {
 
   const permDenied = requirePermission(session, 'rbac.manage')
   if (permDenied) return permDenied
+
+  const operatorDenied = requireOperatorTenant(session)
+  if (operatorDenied) return operatorDenied
 
   let body: unknown
   try {

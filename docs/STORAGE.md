@@ -61,6 +61,10 @@ memory and log a warning.
   be changed with `COSMOS_DB_AUDIT_CONTAINER_ID` and
   `COSMOS_DB_USER_SETTINGS_CONTAINER_ID`.
 - Neither container has a time-to-live, so records stay until you remove them.
+- The `user-settings` key (`id` and `/userId`) is the user's email for identities
+  from the operator tenant (`HOME_TENANT_ID`), so existing settings stay readable,
+  and `<tenant-guid>:<object-id>` for identities from any other tenant, because
+  the same email asserted by another tenant is not the same person.
 - Audit writes are best effort: a failed write is logged and the originating
   action still succeeds. This is why the health panel reports audit storage
   separately and the portal records write failures (see
@@ -97,7 +101,11 @@ memory and log a warning.
 
 `App_Data/tenant-registry.json` and `App_Data/tenant-rbac.json`, plus the
 append-only change log `App_Data/tenant-rbac-audit.jsonl`. `App_Data` is under
-the portal's working directory. These files are atomic (written to a temporary
+the portal's working directory. `tenant-rbac.json` holds each assignment's email
+lookup key and, once bound, the tenant and object ID of the identity it belongs
+to (see [the identity model](rbac-entra-app-roles.md#identity-model)); treat it as
+containing user identifiers. Files written before binding existed stay valid and
+are bound on first use. These files are atomic (written to a temporary
 file and renamed) but single-writer. A file that cannot be read or parsed makes
 the registry and role lookups fail with an error; the portal never treats it as
 empty and never overwrites it. The change log has no rotation.
