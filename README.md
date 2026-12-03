@@ -11,53 +11,22 @@ A task-first web portal for people who administer Power Platform and Copilot Stu
 ![Sample data: the Environments overview for a fictional organization, with environment types, capacity consumption, resource inventory, top storage consumers, and managed-environment coverage](docs/images/environments.png)
 
 <table>
-  <tr>
-    <td width="50%"><img src="docs/images/home-posture.png" alt="Sample data: the admin home page with a Needs attention list, job cards, and an At a glance row of tenant figures"></td>
-    <td width="50%"><img src="docs/images/home-access-states.png" alt="Sample data: the admin home page for a read-only user, where two checks that cannot run are explained with who can fix each one and what is needed"></td>
-  </tr>
-  <tr>
-    <td><b>Start from the job.</b> Eight "What do you want to do?" cards and six task groups replace long menus, and the Needs attention strip shows what to look at first. A check that cannot run says so instead of showing zero.</td>
-    <td><b>Missing access is explained.</b> When a check needs a portal role or a service is unavailable, the page says why, who can fix it, and what to ask for.</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/images/agent-monitoring.png" alt="Sample data: the Copilot Studio dashboard with agent counts and charts for environments, publishing, generation, solutions, authentication, and connectors"></td>
-    <td width="50%"><img src="docs/images/usage-trends.png" alt="Sample data: a Power Automate usage trend chart"></td>
-  </tr>
-  <tr>
-    <td><b>Monitor every agent.</b> Counts, publishing status, classic versus modern, and solution management across all environments.</td>
-    <td><b>Track adoption.</b> Power Apps, Power Automate, and Copilot Studio usage trends with CSV export.</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/images/setup-verification.png" alt="Sample data: Setup verification results with passed checks and an admin-consent step explained"></td>
-    <td width="50%"><img src="docs/images/connector-catalog.png" alt="Sample data: the connector catalog gallery with search and filters"></td>
-  </tr>
-  <tr>
-    <td><b>Verify your setup.</b> A read-only page runs each configured integration and says what passed, what needs consent, and what to do next.</td>
-    <td><b>Browse connectors.</b> Search the connector catalog by tier and publisher before writing a data policy.</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/images/environments-dark.png" alt="Sample data: the Environments overview in the dark theme"></td>
-    <td width="50%"><img src="docs/images/setup-verification-dark.png" alt="Sample data: Setup verification results in the dark theme"></td>
-  </tr>
-  <tr>
-    <td colspan="2"><b>Light, dark, or system theme.</b> The whole portal follows your preference.</td>
-  </tr>
+  <tr><td width="50%"><img src="docs/images/home-posture.png" alt="Sample data: the admin home page with a Needs attention list, job cards, and an At a glance row of tenant figures"></td><td width="50%"><img src="docs/images/home-access-states.png" alt="Sample data: the admin home page for a read-only user, where two checks that cannot run are explained with who can fix each one and what is needed"></td></tr>
+  <tr><td><b>Start from the job.</b> Eight "What do you want to do?" cards and six task groups replace long menus, and the Needs attention strip shows what to look at first. A check that cannot run says so instead of showing zero.</td><td><b>Missing access is explained.</b> When a check needs a portal role or a service is unavailable, the page says why, who can fix it, and what to ask for.</td></tr>
+  <tr><td width="50%"><img src="docs/images/agent-monitoring.png" alt="Sample data: the Copilot Studio dashboard with agent counts and charts for environments, publishing, generation, solutions, authentication, and connectors"></td><td width="50%"><img src="docs/images/usage-trends.png" alt="Sample data: a Power Automate usage trend chart"></td></tr>
+  <tr><td><b>Monitor every agent.</b> Counts, publishing status, classic versus modern, and solution management across all environments.</td><td><b>Track adoption.</b> Power Apps, Power Automate, and Copilot Studio usage trends with CSV export.</td></tr>
+  <tr><td width="50%"><img src="docs/images/setup-verification.png" alt="Sample data: Setup verification results with passed checks and an admin-consent step explained"></td><td width="50%"><img src="docs/images/connector-catalog.png" alt="Sample data: the connector catalog gallery with search and filters"></td></tr>
+  <tr><td><b>Verify your setup.</b> A read-only page runs each configured integration and says what passed, what needs consent, and what to do next.</td><td><b>Browse connectors.</b> Search the connector catalog by tier and publisher before writing a data policy.</td></tr>
+  <tr><td width="50%"><img src="docs/images/environments-dark.png" alt="Sample data: the Environments overview in the dark theme"></td><td width="50%"><img src="docs/images/setup-verification-dark.png" alt="Sample data: Setup verification results in the dark theme"></td></tr>
+  <tr><td colspan="2"><b>Light, dark, or system theme.</b> The whole portal follows your preference.</td></tr>
 </table>
 
 <table>
-  <tr>
-    <td width="34%"><img src="docs/images/home-mobile.png" alt="Sample data: the admin home page in a 375 pixel wide window"></td>
-    <td width="33%"><img src="docs/images/sign-in.png" alt="The signed-out page with a Sign In with Entra ID button"></td>
-    <td width="33%"><img src="docs/images/setup-required.png" alt="The signed-out page of an unconfigured portal with a setup-required message"></td>
-  </tr>
-  <tr>
-    <td><b>Works on a phone.</b> The home page reflows to one column.</td>
-    <td><b>Sign in with Entra.</b> The real signed-out page.</td>
-    <td><b>First-run guidance.</b> The real page of an unconfigured build.</td>
-  </tr>
+  <tr><td width="34%"><img src="docs/images/home-mobile.png" alt="Sample data: the admin home page in a 375 pixel wide window"></td><td width="33%"><img src="docs/images/sign-in.png" alt="The signed-out page with a Sign In with Entra ID button"></td><td width="33%"><img src="docs/images/setup-required.png" alt="The signed-out page of an unconfigured portal with a setup-required message"></td></tr>
+  <tr><td><b>Works on a phone.</b> The home page reflows to one column.</td><td><b>Sign in with Entra.</b> The real signed-out page.</td><td><b>First-run guidance.</b> The real page of an unconfigured build.</td></tr>
 </table>
 
-<sub>Screenshots show synthetic sample data for a fictional organization; no real tenant, user, or customer information appears in them. The two signed-out pages are real captures of an unconfigured build, and the other pages come from the portal's own components rendered with invented data. Real tenants will look different, and results depend on your permissions and consent.</sub>
+<sub>Screenshots show synthetic sample data for a fictional organization; no real tenant, user, or customer information appears in them. The two signed-out pages are real captures of an unconfigured build; the others are the portal's own components rendered with invented data. Real tenants will look different, and results depend on your permissions and consent.</sub>
 
 **Highlights:** 80+ ready-made inventory reports, a Needs attention strip on the home page, data-policy impact analysis before you enforce, Copilot credit guardrails, an audit trail with change-freeze windows, and opt-in Teams or webhook alerts.
 
