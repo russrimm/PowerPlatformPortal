@@ -16,6 +16,7 @@ visibility changes.
 | Dependabot version updates | [`.github/dependabot.yml`](../.github/dependabot.yml) | Weekly pull requests for npm packages and for GitHub Actions. Minor and patch updates are grouped into one pull request per ecosystem, major updates arrive separately, at most five pull requests are open per ecosystem, and a cooldown holds back brand-new releases (7 days by default; 14 for npm majors, 3 for npm patches). |
 | Pinned actions | [`.github/workflows/`](../.github/workflows) | Every third-party action is pinned to a full commit SHA with a trailing `# vX.Y.Z` comment, so a moved tag cannot change what runs. Dependabot updates the SHA and the comment together. |
 | Secret scan | [`.github/workflows/secret-scan.yml`](../.github/workflows/secret-scan.yml), [`.gitleaks.toml`](../.gitleaks.toml) | On every pull request and push to `main`, scans the full git history with [gitleaks](https://github.com/gitleaks/gitleaks) and fails the check on a finding. Output is redacted. |
+| Dependency audit | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml), step "Audit production dependencies" | After the install, runs `pnpm audit --prod --audit-level=high` and fails the job on a high or critical advisory in a production dependency. See [Known vulnerabilities in dependencies](#known-vulnerabilities-in-dependencies). |
 | Ignore rules | [`.gitignore`](../.gitignore) | Keeps `.env*` (except `.env.example`), `.next*` build output, `.next-production-check`, `*.log`, key and certificate files, and runtime stores out of git. |
 | Guard tests | `tests/unit/ci-workflow.test.ts`, `tests/unit/supply-chain.test.ts`, `tests/unit/repository-references.test.ts` | Fail if an action is unpinned, a workflow gains write permissions, secrets, or `pull_request_target`, `dependabot.yml` lists an ecosystem the repository has no manifest for, or `.env*` stops being ignored. |
 
@@ -56,6 +57,154 @@ gh api repos/actions/checkout/commits/<commit-sha> --jq .sha
 
 Then write `uses: owner/repo@<40-character sha> # vX.Y.Z` with the exact release
 tag that points at that commit.
+
+## Known vulnerabilities in dependencies
+
+Checked on 2026-12-03 with pnpm 10.34.5 against the npm audit service
+(`pnpm audit --prod` for production dependencies, `pnpm audit` for everything).
+The numbers move whenever a new advisory is published, so re-run the commands
+rather than trusting this page.
+
+### What CI enforces, and why only that
+
+CI runs `pnpm audit --prod --audit-level=high` and fails on a **high or critical
+advisory in a production dependency**. It passes today (0 high, 0 critical).
+Three choices keep it from producing noise:
+
+- **Production only.** Dev-only tooling (ESLint, Vitest) never ships, and its advisories would fail unrelated pull requests the day they are published.
+- **High and above.** Moderate and low advisories are tracked in this page instead, because many have no patched release inside the range a parent package allows.
+- **Blocking, not advisory.** A known high-severity production advisory is exactly what should not reach `main`, and the audit needs no secrets or extra tooling.
+
+The step reads the live advisory database, so it can start failing with no code
+change when a new advisory appears, and it can fail on a registry outage (re-run
+the job). When it fails: upgrade the parent package that pulls the dependency; if
+no patched release exists and the code path is not reachable, add the advisory
+to pnpm's audit ignore list (`pnpm.auditConfig.ignoreGhsas` in `package.json`)
+and record the reasoning in the table below in the same pull request.
+
+### Counts before and after
+
+| Scope | Before (2026-12-03, `main` lockfile) | After |
+| --- | --- | --- |
+| Production (`pnpm audit --prod`) | 20: 0 critical, 4 high, 14 moderate, 2 low | 3: 0 critical, 0 high, 2 moderate, 1 low |
+| Everything (`pnpm audit`) | 35: 1 critical, 8 high, 23 moderate, 3 low | 12: 1 critical, 1 high, 8 moderate, 2 low |
+| Dev-only (everything minus production) | 15: 1 critical, 4 high, 9 moderate, 1 low | 9: 1 critical, 1 high, 6 moderate, 1 low |
+
+### What changed
+
+| Package | Change | Resolves |
+| --- | --- | --- |
+| `next` | 16.4.1 to 16.4.6 (exact pin, newest 16.4.x patch release on the registry) | Seven advisories fixed in 16.4.5; see the next section |
+| `@azure/identity` | 4.13.1 to 4.14.1 (exact pin) | GHSA-xcx6-jx8p-x3h5 (high, `@azure/msal-node` below 7.1.0): 4.14.1 depends on `@azure/msal-node` `^7.1.0` |
+| `@redis/client`, `@redis/entraid` | `^6.0.1` to `^6.4.0` (resolves 6.0.1 to 6.4.0) | The same advisory: `@redis/entraid` 6.0.1 pinned `@azure/msal-node` 5.6.0, 6.4.0 requires `^7.1.0` |
+| `@azure/monitor-opentelemetry` | `^1.18.2` to `^1.21.0` (resolves 1.18.2 to 1.21.0) | GHSA-45rx-2jwx-cxfr (high, `@opentelemetry/propagator-jaeger` 2.8.0 to 2.10.0), GHSA-qqmp-wf37-98f9 (`instrumentation-mysql` and `-pg` publish the database user name) |
+| `@opentelemetry/api` | `^1.9.0` to `1.9.1` (exact pin) | Keeps one copy of the API. `@azure/monitor-opentelemetry` asks for `^1.9.1`, which would otherwise resolve to 1.10.0 next to 1.9.0, and the OpenTelemetry SDK packages declare a peer range that stops below 1.10.0 |
+| `fast-xml-parser` | `^5.5.7` to `^5.12.1` (resolves 5.7.1 to 5.12.1) | GHSA-474x-hrwr-fgx4 and GHSA-7cfw-w2rf-f3jc (quadratic-time parsing) |
+| `vitest` | 4.1.11 to 4.1.12 (exact pin) | The two `@vitest/mocker` advisories (dev only) |
+| `brace-expansion`, `js-yaml` | Lockfile only, inside the ranges their parents already allow | GHSA-q2hr-2g5m-vwhr (all three lines), GHSA-qhr7-859c-m2p7, GHSA-6j4f-fj2g-mc7p, GHSA-2883-xcg3-v3hh |
+| Removed (no code referenced them) | `gsap`, `pptxgenjs`, `mssql`, `@types/mssql`, `mammoth`, `swiper`, `@radix-ui/react-progress` | `gsap` also carried the non-OSI "no charge" license; removing `pptxgenjs` removes `image-size` (two high advisories, fixed only in a major release that `pptxgenjs` 4.0.1, the latest, does not allow) |
+
+There are no `pnpm.overrides`. Each fix came from a direct upgrade, from a
+parent package, or from refreshing a lockfile entry inside the range its parent
+already allows. `eslint-config-next` stays at `^16.0.10` (resolves 16.1.4): the
+16.4.x line pulls `eslint-plugin-react-hooks` 7.1.x, whose new React Compiler
+rules turn the lint run into 3 errors and about 100 more warnings in existing
+code. That needs its own clean-up. No advisory affects `eslint-config-next`.
+
+A package was removed only when no tracked file, including docs, tests, scripts
+and the `tools` folder, mentions it. They all arrived in the first commit with the
+original application and were never imported here.
+
+### Next.js 16.4.6 and this application
+
+All seven Next.js advisories fixed in 16.4.5 are patched by the upgrade. Most do
+not apply to this configuration, which was checked in the code and in the
+installed documentation, not assumed:
+
+| Advisory | Applies here? |
+| --- | --- |
+| GHSA-rhh4-g77r-r9qj, GHSA-vc7v-qv4w-wrv8, GHSA-mfr8-8qww-v76h (cross-user cache disclosure with `use cache`) | No. The source has no `use cache` directive and does not enable `cacheComponents`. `unstable_cache` is used by one route (`role-definitions`) and is not affected on its own. |
+| GHSA-vvgp-ww4w-46vf (shared fallback shell poisoning) | No. It needs `cacheComponents: true`. |
+| GHSA-f3mh-rxg3-f5g2 (HttpOnly cookie in `x-middleware-set-cookie` on Edge routes) | No. No route sets `runtime = 'edge'`; the proxy runs on the Node.js runtime. |
+| GHSA-pc58-hwjq-p385 (response desynchronization behind a pipelining HTTP/1.1 proxy) | Possibly. `api/power-platform/copilot-studio/licensing-reports` returns an upstream response body through `NextResponse`. Patched. |
+| GHSA-7qx7-33qx-rqx2 (SVG check bypass in `/_next/image`) | Low. `images.dangerouslyAllowSVG` is already `true` and no `remotePatterns` are configured, so the optimizer only serves local files. Patched. |
+
+Checked against a production build of this branch with no cookies and placeholder
+settings (no real tenant was contacted; external requests were blocked in the
+browser):
+
+- 17 sampled API routes answer 401 signed out; no route answered 500.
+- Pages render the sign-in screen and the client sends signed-out visitors there; Edge (headless) shows no console errors, including CSP violations.
+- Security headers are intact on pages and on API errors: the CSP, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, and HSTS; `X-Powered-By` is absent.
+- The CSP nonce differs on every request and every inline script on the sign-in page carries the current nonce.
+- `/_next/image` rejects an external URL (400) and an unknown local path (404), and the server answers a forged session cookie on a mutating call with the CSRF refusal (403).
+- Pages and unknown routes carry `Cache-Control: private, no-cache, no-store, max-age=0, must-revalidate`.
+
+Cache headers on API responses were also reviewed, because several of these
+advisories are about one user's response reaching another. API route handlers
+send no `Cache-Control` unless the route sets one (Next.js adds none), and
+three authenticated routes set `public`, which lets a CDN or reverse proxy store
+one user's data and replay it to the next: `environments`, `apps`, and
+`graph/me/photo`. They now send `private, max-age=...`, and
+`tests/unit/api-cache-headers.test.ts` fails if any API route sets `public` or
+`s-maxage`. A blanket `private, no-store` default through `next.config.ts` was
+tried and rejected: Next.js applies it over a route's own header, which would
+remove the intentional `private, max-age` caching on several routes. Routes that
+send no header at all are unchanged.
+
+### Advisories left open on purpose
+
+Production:
+
+| Advisory | Why it is still open | Exposure here | Remove when |
+| --- | --- | --- | --- |
+| GHSA-3v2p-hm54-8qcq, `@opentelemetry/instrumentation-http` 0.221.0 (moderate; inbound URL query strings are written to server spans unredacted) | The fix is 0.222.0. The newest `@azure/monitor-opentelemetry` (1.21.0) depends on `^0.221.0`, and a `0.x` caret range does not admit 0.222. An override would put an untested minor of a pre-1.0 package under Microsoft's exporter, and telemetry cannot be verified without a live Application Insights resource. | Telemetry is off unless `APPLICATIONINSIGHTS_CONNECTION_STRING` is set. When on, query strings (for example the sign-in callback's single-use authorization code) are readable by whoever can read that Application Insights resource, which the operator owns. | A `@azure/monitor-opentelemetry` release that depends on `instrumentation-http` 0.222 or later |
+| GHSA-w5hq-g745-h8pq, `uuid` 8.3.2 through `exceljs` (moderate; `v3`, `v5`, `v6` skip a bounds check on a caller-supplied buffer) | The fix is `uuid` 11.1.1 or later, a major release; `exceljs` 4.4.0, the latest, pins `^8.3.0`. | Not reachable. `exceljs` calls only `v4()` with no buffer (`cf-rule-ext-xform.js`), and the advisory does not touch `v4`. | `exceljs` moves to a newer `uuid`, or is replaced |
+| GHSA-238p-pmpm-9mq7, `katex` 0.16.47 through `mermaid` (low; reads inherited properties if `Object.prototype` is already polluted) | The fix is 0.18.2; Mermaid 11 depends on `katex` `^0.16`. A Mermaid major release is in an open Dependabot pull request and is not part of this change. | It needs an existing prototype-pollution bug to matter. Mermaid renders only in the browser, on the ERD generator page, with `securityLevel: 'strict'`. | Mermaid is upgraded to a release that depends on `katex` 0.18.2 or later |
+
+Development only (never shipped, not audited in CI):
+
+| Advisory | Why it is still open |
+| --- | --- |
+| GHSA-ghv9-86vm-4v8m, `cross-spawn` 7.0.6 (critical; command injection when spawning batch files on Windows), through ESLint | The fix, 7.1.0, is not on the npm registry yet (7.0.6 is the newest published). ESLint spawns no user-supplied command. Re-check after the next ESLint or `cross-spawn` release. |
+| `vite` 8.2.1 through Vitest (GHSA-587h-7wmj-h5pm high, four moderate, one low; all concern the Vite dev server and its bundled `launch-editor`) | Fixed in 8.2.4. Vitest declares `vite` both as a dependency and a peer, so pnpm keeps the existing resolution and `pnpm update` does not move it. Vitest uses Vite only to transform test files; no dev server runs in `pnpm test` or CI. Fix it by re-resolving `vite` on purpose, or with the Vitest 5 upgrade. |
+| `minimatch` 10.2.5 through `eslint-config-next` (GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249; moderate) | The fixes are in `minimatch` 11, outside the range `typescript-estree` allows. Only lint-time glob matching on repository files. |
+
+### Regenerating the lockfile behind a registry mirror
+
+`pnpm-lock.yaml` must hold only package names, versions and integrity hashes.
+When the configured registry is a mirror (for example a company proxy whose
+metadata points at its own download host), pnpm writes a `tarball:` URL for every
+package it resolves, and `tests/unit/ci-workflow.test.ts` then fails. After any
+`pnpm install`, `pnpm update` or `pnpm add`, check the lockfile and remove those
+fields:
+
+```powershell
+Select-String -Path pnpm-lock.yaml -Pattern 'tarball:' | Measure-Object   # must be 0
+```
+
+The integrity hashes pnpm records come from the registry's own metadata. For this
+change, the 945 packages present both before and after have byte-identical
+`resolution` lines, and CI installs with `--frozen-lockfile` from the public
+registry, which rejects any package whose hash differs.
+
+### The managed apps builder lockfile
+
+`tools/managed-apps/build/package-lock.json` (used only by the optional managed
+apps worker's Docker image, see [managed-apps-worker.md](managed-apps-worker.md))
+used to resolve all 32 packages from a Microsoft Azure Artifacts feed
+(`ms-feed-25.pkgs.visualstudio.com/1es-public`) with SHA-1 hashes. That feed is
+readable without credentials from the network this was checked on, and the same
+tarballs are on the public npm registry. It now resolves from
+`https://registry.npmjs.org` with SHA-512 hashes. Proof, for each of the 32
+packages: the tarball downloaded from the feed hashes to the SHA-512 recorded by
+the npm registry, and that record carries a valid npm registry signature (ECDSA
+over `name@version:integrity`, checked offline with npm's published signing
+keys); the file contents also match the public package as indexed by jsDelivr.
+`npm ci --omit=dev --ignore-scripts` succeeds from the rewritten lockfile. The
+builder therefore needs no Microsoft-internal credentials. Not verified: a
+download from `registry.npmjs.org` itself, which this network blocks (CI does not
+build this image).
 
 ## Secret scanning
 

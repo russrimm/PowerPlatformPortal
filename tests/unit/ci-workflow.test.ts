@@ -28,7 +28,7 @@ describe('clean install and CI', () => {
     expect(lockfile).toMatch(/resolution: \{integrity: sha(1|512)-/)
   })
 
-  it('runs install, typecheck, lint, test and build on pull requests and pushes to main', () => {
+  it('runs install, a production audit, typecheck, lint, test and build on pull requests and pushes to main', () => {
     const workflow = parse(read('.github', 'workflows', 'ci.yml'))
     expect(Object.keys(workflow.on).sort()).toEqual(['pull_request', 'push'])
     expect(workflow.on.push.branches).toEqual(['main'])
@@ -40,6 +40,7 @@ describe('clean install and CI', () => {
     const commands = steps.flatMap(step => (step.run ? [step.run.trim()] : []))
     expect(commands).toEqual([
       'pnpm install --frozen-lockfile',
+      'pnpm audit --prod --audit-level=high',
       'pnpm typecheck',
       'pnpm lint',
       'pnpm test',
