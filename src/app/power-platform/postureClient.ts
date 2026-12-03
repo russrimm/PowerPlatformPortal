@@ -3,6 +3,7 @@ import { readFailureBody } from '@/lib/readFailureBody'
 import {
   POSTURE_SIGNALS,
   POSTURE_SIGNAL_LABELS,
+  type PostureFailure,
   type PostureFetchResult,
   type PostureSignal,
   type PostureSignalResponse,
@@ -21,36 +22,48 @@ function isTileResponse(value: unknown, signal: PostureSignal): value is Posture
 /**
  * Asks for one check. `null` means the request was aborted and the caller should
  * ignore it. A failed request is returned as a failure, never as an empty tile.
+ * A failure names an access cause only when the server's own signals did; otherwise
+ * it says whether the portal answered with an error or could not be reached.
  */
 export async function fetchPostureSignal(signal: PostureSignal, abort: AbortSignal): Promise<PostureFetchResult | null> {
+  const failed = (failure: PostureFailure): PostureFetchResult | null => (abort.aborted ? null : { ok: false, failure })
+  let response: Response
   try {
-    const response = await fetch(`${BASE}/${signal}`, { cache: 'no-store', signal: abort })
-    if (!response.ok) {
-      const body = await readFailureBody(response)
-      if (abort.aborted) return null
-      // Only the server's own signals decide the cause; any other failure keeps the generic message.
-      const access = resolveAccessState(
-        { status: response.status, body },
-        { subject: POSTURE_SIGNAL_LABELS[signal].toLowerCase(), canRetry: true },
-      )
-      return { ok: false, access }
-    }
-    const body: unknown = await response.json()
-    if (abort.aborted) return null
-    if (!isTileResponse(body, signal)) return { ok: false, access: null }
-    return { ok: true, tile: body.tile, generatedAt: body.generatedAt }
+    response = await fetch(`${BASE}/${signal}`, { cache: 'no-store', signal: abort })
   } catch {
-    return abort.aborted ? null : { ok: false, access: null }
+    return failed({ kind: 'network' })
   }
+
+  if (!response.ok) {
+    const body = await readFailureBody(response)
+    if (abort.aborted) return null
+    const access = resolveAccessState(
+      { status: response.status, body },
+      { subject: POSTURE_SIGNAL_LABELS[signal].toLowerCase(), canRetry: true },
+    )
+    return { ok: false, failure: access ? { kind: 'access', access } : { kind: 'portal' } }
+  }
+
+  let body: unknown
+  try {
+    body = await response.json()
+  } catch (error) {
+    // Text the portal sent that is not JSON is the portal's fault; a body cut off mid-read is the connection's.
+    return failed({ kind: error instanceof SyntaxError ? 'portal' : 'network' })
+  }
+  if (abort.aborted) return null
+  if (!isTileResponse(body, signal)) return failed({ kind: 'portal' })
+  return { ok: true, tile: body.tile, generatedAt: body.generatedAt }
 }
 
-/** Starts every check at once and reports each one the moment it answers. */
+/** Starts the requested checks at once (every check by default) and reports each one the moment it answers. */
 export async function loadPostureSignals(options: {
   signal: AbortSignal
+  signals?: readonly PostureSignal[]
   onResult: (signal: PostureSignal, result: PostureFetchResult) => void
 }): Promise<void> {
-  const { signal: abort, onResult } = options
-  await Promise.all(POSTURE_SIGNALS.map(async signal => {
+  const { signal: abort, signals = POSTURE_SIGNALS, onResult } = options
+  await Promise.all(signals.map(async signal => {
     const result = await fetchPostureSignal(signal, abort)
     if (result && !abort.aborted) onResult(signal, result)
   }))

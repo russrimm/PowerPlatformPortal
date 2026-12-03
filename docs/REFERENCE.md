@@ -115,6 +115,12 @@ own cookie variant so an old secure cookie cannot override a local selection.
 Saved selections are also isolated by verified account and organization; an
 old account's selection cannot become a new account's default.
 
+A dev server that stays up across many `git pull`s can keep stale compiled modules.
+If the server log shows `TypeError: ... is not a function` for something that is
+exported in the source (for example every home page check failing with
+`isPostureSignal is not a function`), stop the process and start `pnpm dev` again.
+A production build and the tests do not have this problem.
+
 Create a **dedicated Entra web app registration** and client credential using
 the [permissions and registration guide](power-platform-api-permissions.md).
 Register `http://localhost:3100/api/auth/callback/azure-ad` as a Web redirect URI
@@ -581,7 +587,14 @@ separate request (`GET /api/power-platform/posture/[signal]` with `environments`
 instead of waiting for the slowest. `GET /api/power-platform/posture` still returns all five in
 one response. A check that cannot run is never shown as zero: **At a glance** collapses all of
 them into one line, "N checks unavailable: why?", and the reasons (with who can fix each one;
-see [Why you cannot see something](#why-you-cannot-see-something)) are one click away. When the
+see [Why you cannot see something](#why-you-cannot-see-something)) are one click away.
+Checks that failed for the same reason share one explanation, such as "All 5 checks
+failed because the portal hit an error.", and it says which kind of failure it was: the
+portal answered with an error (HTTP 5xx; check the server log), the portal could not be
+reached (a network failure), or the server named an access cause. **Try again** sits beside
+that line and asks again for only the checks a second request can fix, meaning a portal error, a
+dropped connection, or a Microsoft service that did not respond. Checks that already loaded, and
+checks blocked by consent, a role, or a new sign-in, are left as they are. When the
 cause is missing admin consent, the strip also offers one **Fix access** action that opens
 Tenants & roles (`/multi-tenant/admin`, where portal administrators manage tenants and see the
 consent link); when the cause is an expired session or an extra sign-in step, **Fix access** runs
