@@ -24,3 +24,11 @@ condition = "AND"
 paths = ['''^src/lib/ppToken\.ts$''']
 regexTarget = "line"
 regexes = ['''(?:_APP_ID = '|API GUID: )[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}''']
+
+[[allowlists]]
+description = "A fictional marker string in the solution analysis tests. The test plants it as a secret environment variable default and asserts that it never appears in any output. It is not a credential."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/unit/solution-analysis-package\.test\.ts$''']
+regexTarget = "line"
+regexes = ['''^\s*const SECRET_DEFAULT = 'FabrikamSecretDefault-[0-9a-f]{20}'\s*$''']
