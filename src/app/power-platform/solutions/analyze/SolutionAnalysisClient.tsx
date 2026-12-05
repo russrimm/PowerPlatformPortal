@@ -4,36 +4,30 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowDownTrayIcon, ArrowPathIcon, ArrowUpTrayIcon, DocumentMagnifyingGlassIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 import type { SolutionAnalysisResponse } from '@/lib/power-platform/solution-analysis/types'
 import PageHeader from '@/app/components/PageHeader'
+import EnvironmentAnalysis from './EnvironmentAnalysis'
 import SolutionAnalysisReport from './SolutionAnalysisReport'
 
 const MAX_UPLOAD_MB = 100
 
 function csvCell(value: unknown): string {
-  return `"${String(value ?? '').replace(/"/g, '""')}"`
+  let text = String(value ?? '')
+  // A cell that starts with =, +, - or @ would run as a formula in a spreadsheet.
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`
+  return `"${text.replace(/"/g, '""')}"`
 }
 
 function exportCsv(result: SolutionAnalysisResponse) {
   const { metadata } = result
-  const header = ['Area', 'Severity', 'Subject', 'Detail', 'Location']
-  const rows: string[][] = []
-  for (const finding of metadata.security) {
-    rows.push(['Security', finding.severity, finding.subject, finding.detail, finding.file])
-  }
-  for (const flow of metadata.flowLint) {
-    for (const finding of flow.findings) {
-      rows.push(['Flow', finding.severity, flow.flowName, finding.message, finding.path ?? flow.fileName])
-    }
-  }
-  for (const app of metadata.canvasApps) {
-    for (const finding of app.findings) {
-      rows.push(['Canvas app', finding.severity, app.name, finding.message, finding.context])
-    }
-  }
+  const header = ['Rule', 'Category', 'Severity', 'Confidence', 'Finding', 'Location', 'Evidence', 'Occurrences', 'Recommendation', 'Documentation']
+  const rows = metadata.findings.map((finding) => [
+    finding.ruleId, finding.category, finding.severity, finding.confidence, finding.title, finding.locationText,
+    finding.evidence ?? '', String(finding.occurrences), finding.recommendation, finding.docUrl,
+  ])
   const csv = [header, ...rows].map(row => row.map(csvCell).join(',')).join('\n')
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
   const link = document.createElement('a')
   link.href = url
-  link.download = `${metadata.manifest.uniqueName ?? 'solution'}-analysis.csv`
+  link.download = `${(metadata.manifest.uniqueName ?? 'solution').replace(/[^a-z0-9_-]/gi, '-')}-analysis.csv`
   link.click()
   URL.revokeObjectURL(url)
 }
@@ -50,6 +44,7 @@ export default function SolutionAnalysisClient({ embedded = false, onResult }: {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
+  const [mode, setMode] = useState<'environment' | 'upload'>(embedded ? 'upload' : 'environment')
   useEffect(() => () => {
     requestRef.current += 1
     controllerRef.current?.abort()
@@ -108,7 +103,7 @@ export default function SolutionAnalysisClient({ embedded = false, onResult }: {
       <ArrowDownTrayIcon aria-hidden="true" className="h-4 w-4" />Export CSV
     </button>}
   </>
-  const description = 'Upload an exported Power Platform solution to inventory its components and check flows, canvas apps, and connections for security, performance, and ALM problems. Findings are produced deterministically on the server, then summarized with AI.'
+  const description = 'Select a solution in an environment, or upload an export, to see its engine and publish details, environment variables, formulas, theme, performance and ALM findings. The analysis is read-only and deterministic; an AI summary is optional and only runs when you ask for it.'
 
   return (
     <div className="space-y-6">
@@ -131,8 +126,16 @@ export default function SolutionAnalysisClient({ embedded = false, onResult }: {
           actions={actions}
         />
       )}
+      {!embedded && (
+        <div role="group" aria-label="Analysis source" className="portal-strip flex flex-wrap gap-1 rounded-lg p-1">
+          <button type="button" aria-pressed={mode === 'environment'} onClick={() => setMode('environment')}
+            className={`portal-btn portal-btn-sm ${mode === 'environment' ? 'portal-btn-primary' : 'portal-btn-ghost'}`}>From an environment</button>
+          <button type="button" aria-pressed={mode === 'upload'} onClick={() => setMode('upload')}
+            className={`portal-btn portal-btn-sm ${mode === 'upload' ? 'portal-btn-primary' : 'portal-btn-ghost'}`}>Upload a ZIP</button>
+        </div>
+      )}
+      {mode === 'environment' && !embedded ? <EnvironmentAnalysis /> : <>
       <div
-        onDragOver={event => { event.preventDefault(); setDragging(true) }}
         onDragLeave={() => setDragging(false)}
         onDrop={event => { event.preventDefault(); setDragging(false); selectFile(event.dataTransfer.files?.[0]) }}
         className={`portal-card border-2 border-dashed p-6 ${dragging ? 'outline-2 outline-offset-2' : ''}`}
@@ -161,6 +164,7 @@ export default function SolutionAnalysisClient({ embedded = false, onResult }: {
         <ExclamationTriangleIcon aria-hidden="true" className="h-5 w-5 shrink-0" /><span>{error}</span>
       </div>}
       {result && <SolutionAnalysisReport result={result} headingLevel={embedded ? 4 : 2} />}
+      </>}
     </div>
   )
 }

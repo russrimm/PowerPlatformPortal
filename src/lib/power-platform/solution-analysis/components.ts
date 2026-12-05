@@ -1,7 +1,11 @@
 import 'server-only'
-import { XMLParser } from 'fast-xml-parser'
+import { isSecretLiteral, SECRET_MARKER } from './redact'
+import { collectNodes, findNode, safeParseXml, textOf, type XmlNode } from './xml'
 import type {
+  CanvasEngineInfo,
   ComponentInventory,
+  ConnectionReferenceSummary,
+  DependencyEntry,
   EnvironmentVariableSummary,
   SolutionExtraction,
   SolutionManifest,
@@ -10,83 +14,10 @@ import type {
 /**
  * Builds the component census for a solution.
  *
- * The previous inline implementation matched `customizations.xml` with regexes
- * such as `/<Entity[^>]*>\s*<Name>([^<]+)<\/Name>/gi`, which only matched when
- * the child element happened to be first and broke on attribute ordering. This
- * parses the document instead, using the `fast-xml-parser` dependency the
- * project already ships.
+ * `customizations.xml` is parsed as a document rather than matched with
+ * regular expressions, using the `fast-xml-parser` dependency the project
+ * already ships (see `xml.ts` for the hostile-XML rules).
  */
-
-const parser = new XMLParser({
-  ignoreAttributes: false,
-  attributeNamePrefix: '@_',
-  textNodeName: '#text',
-  parseAttributeValue: false,
-  parseTagValue: false,
-  // Dataverse mixes casing across export versions (`Entity` vs `entity`).
-  transformTagName: (tag) => tag.toLowerCase(),
-  transformAttributeName: (attr) => attr.toLowerCase(),
-})
-
-type XmlNode = Record<string, unknown>
-
-function safeParseXml(xml: string): XmlNode | null {
-  try {
-    return parser.parse(xml) as XmlNode
-  } catch {
-    return null
-  }
-}
-
-/** Normalizes fast-xml-parser output, which collapses single children. */
-function toArray(value: unknown): unknown[] {
-  if (value === undefined || value === null) return []
-  return Array.isArray(value) ? value : [value]
-}
-
-/** Reads a scalar, whether it arrived as a string or a `{ '#text': … }` node. */
-function textOf(value: unknown): string | undefined {
-  if (typeof value === 'string') return value.trim() || undefined
-  if (typeof value === 'number') return String(value)
-  if (value && typeof value === 'object') {
-    const text = (value as XmlNode)['#text']
-    if (typeof text === 'string') return text.trim() || undefined
-    const attr = (value as XmlNode)['@_default']
-    if (typeof attr === 'string') return attr.trim() || undefined
-  }
-  return undefined
-}
-
-/** Depth-first search for the first node under `root` with the given tag. */
-function findNode(root: unknown, tag: string, depth = 0): XmlNode | null {
-  if (!root || typeof root !== 'object' || depth > 12) return null
-  const node = root as XmlNode
-  if (node[tag] && typeof node[tag] === 'object') return node[tag] as XmlNode
-  for (const value of Object.values(node)) {
-    for (const child of toArray(value)) {
-      const found = findNode(child, tag, depth + 1)
-      if (found) return found
-    }
-  }
-  return null
-}
-
-/** Collects every node with the given tag, at any depth. */
-function collectNodes(root: unknown, tag: string, depth = 0, out: XmlNode[] = []): XmlNode[] {
-  if (!root || typeof root !== 'object' || depth > 12) return out
-  const node = root as XmlNode
-  for (const [key, value] of Object.entries(node)) {
-    if (key === tag) {
-      for (const item of toArray(value)) {
-        if (item && typeof item === 'object') out.push(item as XmlNode)
-      }
-    }
-    for (const item of toArray(value)) {
-      collectNodes(item, tag, depth + 1, out)
-    }
-  }
-  return out
-}
 
 /** Reads solution identity from `solution.xml`. */
 export function parseManifest(extraction: SolutionExtraction): SolutionManifest {
@@ -119,36 +50,74 @@ export function parseManifest(extraction: SolutionExtraction): SolutionManifest 
   }
 }
 
-/** Environment variable `type` value for the Secret data type. */
+/** Dependencies that `solution.xml` records as missing (`MissingDependencies`). */
+export function parseMissingDependencies(extraction: SolutionExtraction): DependencyEntry[] {
+  const entry = Object.entries(extraction.xml.contents).find(([path]) =>
+    path.toLowerCase().endsWith('solution.xml'),
+  )
+  const parsed = entry ? safeParseXml(entry[1]) : null
+  if (!parsed) return []
+
+  const entries: DependencyEntry[] = []
+  for (const dependency of collectNodes(parsed, 'missingdependency')) {
+    const required = findNode(dependency, 'required')
+    const dependent = findNode(dependency, 'dependent')
+    const requiredName = textOf(required?.['@_displayname']) ?? textOf(required?.['@_key'])
+    if (!requiredName) continue
+    const solution = textOf(required?.['@_solution'])
+    entries.push({
+      requiredComponent: solution ? `${requiredName} (solution ${solution})` : requiredName,
+      requiredType: textOf(required?.['@_type']),
+      dependentComponent: textOf(dependent?.['@_displayname']) ?? textOf(dependent?.['@_key']),
+      dependentType: textOf(dependent?.['@_type']),
+    })
+  }
+  return entries.slice(0, 500)
+}
+
+/** Environment variable `type` values documented for `environmentvariabledefinition`. */
+export const ENVIRONMENT_VARIABLE_TYPES: Readonly<Record<string, string>> = {
+  '100000000': 'Text',
+  '100000001': 'Number',
+  '100000002': 'Yes/No',
+  '100000003': 'JSON',
+  '100000004': 'Data source',
+  '100000005': 'Secret',
+}
+
 const SECRET_VARIABLE_TYPE = '100000005'
 
-/** Reads one `environmentvariabledefinition` node. */
+/** Reads one `environmentvariabledefinition` node. Secret defaults are never copied. */
 function readEnvironmentVariable(definition: XmlNode, fallbackName: string): EnvironmentVariableSummary {
-  const secretStore = textOf(definition.secretstore)
   const type = textOf(definition.type) ?? textOf(definition['@_type'])
-  const defaultValue = textOf(definition.defaultvalue)
-
-  return {
-    schemaName:
-      textOf(definition['@_schemaname']) ?? textOf(definition.schemaname) ?? fallbackName,
-    // `displayname` is a child element in some exports and a `default`
-    // attribute in others; `textOf` handles both shapes.
+  const isSecret = type === SECRET_VARIABLE_TYPE
+  const rawDefault = textOf(definition.defaultvalue)
+  const summary: EnvironmentVariableSummary = {
+    schemaName: textOf(definition['@_schemaname']) ?? textOf(definition.schemaname) ?? fallbackName,
+    // `displayname` is a child element in some exports and a `default` attribute in others.
     displayName: textOf(definition.displayname) ?? '',
     description: textOf(definition.description) ?? '',
-    isSecret: secretStore === '1' || type === SECRET_VARIABLE_TYPE,
+    isSecret,
     isRequired: textOf(definition.isrequired) === '1',
-    hasDefaultValue: Boolean(defaultValue),
+    hasDefaultValue: Boolean(rawDefault),
+    type: type ? (ENVIRONMENT_VARIABLE_TYPES[type] ?? `Type ${type}`) : undefined,
+    typeCode: type && /^\d+$/.test(type) ? Number(type) : undefined,
+    sources: ['package'],
   }
+  if (!isSecret && rawDefault) {
+    summary.defaultValue = isSecretLiteral(rawDefault, summary.schemaName) ? SECRET_MARKER : rawDefault.slice(0, 500)
+  }
+  return summary
 }
 
 /**
- * Reads environment variable definitions and their secret-store configuration.
+ * Reads environment variable definitions.
  *
- * Definitions live in per-variable files under
- * `environmentvariabledefinitions/` in some exports and inline in
- * `customizations.xml` in others, so both are collected.
+ * Definitions live in per-variable files under `environmentvariabledefinitions/`
+ * in some exports and inline in `customizations.xml` in others, so both are
+ * collected. Values files are never read.
  */
-function parseEnvironmentVariables(extraction: SolutionExtraction): EnvironmentVariableSummary[] {
+export function parseEnvironmentVariables(extraction: SolutionExtraction): EnvironmentVariableSummary[] {
   const bySchemaName = new Map<string, EnvironmentVariableSummary>()
 
   for (const [path, xml] of Object.entries(extraction.xml.contents)) {
@@ -159,7 +128,7 @@ function parseEnvironmentVariables(extraction: SolutionExtraction): EnvironmentV
     const parsed = safeParseXml(xml)
     if (!parsed) continue
 
-    // Path shape is `environmentvariabledefinitions/<schemaname>/…xml`.
+    // Path shape is `environmentvariabledefinitions/<schemaname>/...xml`.
     const fallbackName = path.split('/').slice(-2)[0] ?? path
 
     for (const definition of collectNodes(parsed, 'environmentvariabledefinition')) {
@@ -172,6 +141,101 @@ function parseEnvironmentVariables(extraction: SolutionExtraction): EnvironmentV
   }
 
   return [...bySchemaName.values()].sort((a, b) => a.schemaName.localeCompare(b.schemaName))
+}
+
+/** Connection references declared in `customizations.xml`. */
+export function parseConnectionReferences(extraction: SolutionExtraction): ConnectionReferenceSummary[] {
+  const customizations = Object.entries(extraction.xml.contents).find(([path]) =>
+    path.toLowerCase().endsWith('customizations.xml'),
+  )
+  const parsed = customizations ? safeParseXml(customizations[1]) : null
+  if (!parsed) return []
+
+  const references = new Map<string, ConnectionReferenceSummary>()
+  for (const reference of collectNodes(parsed, 'connectionreference')) {
+    const logicalName =
+      textOf(reference['@_connectionreferencelogicalname']) ?? textOf(reference.connectionreferencelogicalname)
+    if (!logicalName) continue
+    const connectorId = textOf(reference.connectorid)
+    const segment = connectorId?.split('/').filter(Boolean).pop()
+    const state = textOf(reference.statecode)
+    references.set(logicalName, {
+      logicalName,
+      displayName: textOf(reference.connectionreferencedisplayname),
+      connector: segment ? segment.replace(/^shared_/i, '') : undefined,
+      connectorKind: 'unknown',
+      active: state === undefined ? undefined : state === '0',
+      usedBy: [],
+      sources: ['package'],
+    })
+  }
+  return [...references.values()].sort((a, b) => a.logicalName.localeCompare(b.logicalName))
+}
+
+export interface CanvasAppMeta {
+  /** Base name used to match the `.msapp` file. */
+  key: string
+  name: string
+  displayName?: string
+  status?: string
+  engine: CanvasEngineInfo
+}
+
+function appKey(path: string): string {
+  const file = (path.split('/').pop() ?? path).replace(/\.(meta\.)?xml$/i, '').replace(/\.msapp$/i, '')
+  return file.replace(/_DocumentUri$/i, '').toLowerCase()
+}
+
+/** Canvas App metadata XML shipped next to each `.msapp` in the solution package. */
+export function parseCanvasAppMetadata(extraction: SolutionExtraction): Map<string, CanvasAppMeta> {
+  const result = new Map<string, CanvasAppMeta>()
+  for (const [path, xml] of Object.entries(extraction.xml.contents)) {
+    if (!path.toLowerCase().includes('canvasapps/')) continue
+    const parsed = safeParseXml(xml)
+    const app = parsed ? findNode(parsed, 'canvasapp') : null
+    if (!app) continue
+    const name = textOf(app.name) ?? appKey(path)
+    const engine: CanvasEngineInfo = {
+      createdByClientVersion: textOf(app.createdbyclientversion),
+      minClientVersion: textOf(app.minclientversion),
+      appVersion: textOf(app.appversion),
+      sources: ['solution package canvas app metadata'],
+    }
+    result.set(appKey(path), { key: appKey(path), name, displayName: textOf(app.displayname), status: textOf(app.status), engine })
+  }
+  return result
+}
+
+export function canvasAppKey(msappPath: string): string {
+  return appKey(msappPath)
+}
+
+export interface WorkflowMeta {
+  name: string
+  jsonFileName?: string
+  category?: string
+  stateCode?: string
+}
+
+/** Workflow rows from `customizations.xml` (cloud flows have a JSON definition file). */
+export function parseWorkflowMetadata(extraction: SolutionExtraction): WorkflowMeta[] {
+  const customizations = Object.entries(extraction.xml.contents).find(([path]) =>
+    path.toLowerCase().endsWith('customizations.xml'),
+  )
+  const parsed = customizations ? safeParseXml(customizations[1]) : null
+  if (!parsed) return []
+  const result: WorkflowMeta[] = []
+  for (const workflow of collectNodes(parsed, 'workflow')) {
+    const name = textOf(workflow['@_name']) ?? textOf(workflow.name)
+    if (!name) continue
+    result.push({
+      name,
+      jsonFileName: textOf(workflow.jsonfilename) ?? textOf(workflow['@_jsonfilename']),
+      category: textOf(workflow['@_category']) ?? textOf(workflow.category),
+      stateCode: textOf(workflow.statecode) ?? textOf(workflow['@_statecode']),
+    })
+  }
+  return result
 }
 
 function displayNameFromJson(value: unknown): string | undefined {
@@ -246,13 +310,12 @@ export function buildInventory(extraction: SolutionExtraction): ComponentInvento
         if (!name) continue
         // Category 5 is a modern cloud flow; anything else is a classic
         // process. Exports vary on whether Category is an attribute or a child
-        // element, and older ones omit it entirely — in which case the presence
+        // element, and older ones omit it entirely, in which case the presence
         // of a JSON definition (vs. XAML) is the reliable signal.
         const category = textOf(workflow['@_category']) ?? textOf(workflow.category)
         const isCloudFlow =
           category === '5' ||
-          (category === undefined &&
-            Boolean(workflow.jsonfilename ?? workflow['@_jsonfilename']))
+          (category === undefined && Boolean(workflow.jsonfilename ?? workflow['@_jsonfilename']))
         if (isCloudFlow) inventory.flows.push(name)
         else inventory.classicWorkflows.push(name)
       }
@@ -264,16 +327,10 @@ export function buildInventory(extraction: SolutionExtraction): ComponentInvento
           textOf(app.name)
         if (name) inventory.modelDrivenApps.push(name)
       }
-
-      for (const reference of collectNodes(parsed, 'connectionreference')) {
-        const name =
-          textOf(reference['@_connectionreferencelogicalname']) ??
-          textOf(reference.connectionreferencedisplayname) ??
-          textOf(reference.connectionreferencelogicalname)
-        if (name) inventory.connectionReferences.push(name)
-      }
     }
   }
+
+  inventory.connectionReferences = parseConnectionReferences(extraction).map((reference) => reference.logicalName)
 
   for (const [path, content] of Object.entries(extraction.json.contents)) {
     const lower = path.toLowerCase()
@@ -285,7 +342,7 @@ export function buildInventory(extraction: SolutionExtraction): ComponentInvento
       if (name) inventory.flows.push(name)
     }
 
-    if (lower.includes('canvasapps') && (lower.endsWith('.json') || lower.endsWith('meta.xml'))) {
+    if (lower.includes('canvasapps') && lower.endsWith('.json')) {
       const name = displayNameFromJson(parsed)
       if (name) inventory.canvasApps.push(name)
     }

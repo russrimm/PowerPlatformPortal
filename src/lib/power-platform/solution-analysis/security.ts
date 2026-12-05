@@ -1,9 +1,5 @@
 import 'server-only'
-import type {
-  EnvironmentVariableSummary,
-  SecurityFinding,
-  SolutionExtraction,
-} from './types'
+import type { SecurityFinding, SolutionExtraction } from './types'
 
 /**
  * Deterministic security scan of a solution export.
@@ -25,11 +21,8 @@ const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 /** Azure client secrets: long, high-entropy, and drawn from a known alphabet. */
 const CLIENT_SECRET_PATTERN = /^[A-Za-z0-9~._-]{32,}$/
 
-/** Redacts a value so evidence never leaks the credential itself. */
-function redact(value: string): string {
-  if (value.length <= 8) return '[value present]'
-  return `${value.slice(0, 4)}…${value.slice(-2)} (${value.length} chars)`
-}
+/** Evidence never carries any part of a credential, not even a prefix or its length. */
+const REDACTED = '[value present, not shown]'
 
 function fileLabel(path: string): string {
   const parts = path.split('/')
@@ -91,10 +84,10 @@ function collectInsecureUrls(value: unknown, out: Set<string>, depth = 0): void 
 }
 
 /** A JSON Web Token embedded as a literal. */
-const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g
+const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{8,512}\.[A-Za-z0-9_-]{4,512}\.[A-Za-z0-9_-]{0,512}/g
 
 /** An `Authorization: Bearer …` value with a literal credential. */
-const BEARER_PATTERN = /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/gi
+const BEARER_PATTERN = /\bBearer\s{1,4}[A-Za-z0-9._~+/=-]{16,512}/gi
 
 /** Assignments such as `const clientSecret = "…"` in web resource scripts. */
 const ASSIGNMENT_PATTERN =
@@ -163,12 +156,11 @@ function collectInlineSecrets(
  * Scans the solution for exposed secrets and weak configuration.
  *
  * @param extraction Result of {@link import('./extract').extractSolution}.
- * @param environmentVariables Parsed environment variable definitions.
+ *
+ * Environment variable findings (secret defaults, secret-named plain-text
+ * variables) are produced by `envvars.ts`, which also knows the live values.
  */
-export function scanSecurity(
-  extraction: SolutionExtraction,
-  environmentVariables: EnvironmentVariableSummary[],
-): SecurityFinding[] {
+export function scanSecurity(extraction: SolutionExtraction): SecurityFinding[] {
   const findings: SecurityFinding[] = []
 
   for (const [path, content] of Object.entries(extraction.json.contents)) {
@@ -193,7 +185,7 @@ export function scanSecurity(
           subject: name,
           detail:
             'Secret-named workflow parameter ships with a default value, so the credential travels inside the solution export. Rotate it, clear the default, and source it from an environment variable backed by Key Vault.',
-          preview: redact(defaultValue),
+          preview: REDACTED,
         })
         continue
       }
@@ -206,7 +198,7 @@ export function scanSecurity(
           subject: name,
           detail:
             'Workflow parameter default matches the shape of an Azure client secret. Treat it as compromised, rotate it, and move it to a secret-store environment variable.',
-          preview: redact(defaultValue),
+          preview: REDACTED,
         })
         continue
       }
@@ -219,7 +211,7 @@ export function scanSecurity(
           subject: name,
           detail:
             'Hardcoded identifier (client, tenant, app, or subscription GUID) pins this flow to one environment. Move it to an environment variable so the solution deploys cleanly across environments.',
-          preview: defaultValue,
+          preview: '[GUID not shown]',
         })
       }
     }
@@ -257,19 +249,19 @@ export function scanSecurity(
 
     const insecureUrls = new Set<string>()
     collectInsecureUrls(parsed, insecureUrls)
-    for (const url of [...insecureUrls].slice(0, 5)) {
+    for (let index = 0; index < Math.min(insecureUrls.size, 5); index += 1) {
       findings.push({
         severity: 'high',
         category: 'insecure-endpoint',
         file: fileLabel(path),
-        subject: url,
+        subject: 'cleartext http:// URL',
         detail: 'Cleartext HTTP endpoint. Traffic and any bearer token on it are interceptable; use HTTPS.',
       })
     }
 
     const inlineSecrets = new Map<string, string>()
     collectInlineSecrets(parsed, inlineSecrets)
-    for (const [location, value] of [...inlineSecrets].slice(0, 10)) {
+    for (const location of [...inlineSecrets.keys()].slice(0, 10)) {
       findings.push({
         severity: 'critical',
         category: 'exposed-secret',
@@ -277,7 +269,7 @@ export function scanSecurity(
         subject: location,
         detail:
           'Credential is hard-coded directly in the flow definition, so it ships inside the solution export and is visible to anyone who can read it. Treat it as compromised, rotate it, and reference it through a secret-store environment variable or a connection reference.',
-        preview: redact(value),
+        preview: REDACTED,
       })
     }
   }
@@ -300,7 +292,7 @@ export function scanSecurity(
         subject: name,
         detail:
           'Web resource assigns a credential to a literal value. Web resources are downloaded by the browser, so this secret is readable by every user of the app. Rotate it and move the call server-side.',
-        preview: redact(value),
+        preview: REDACTED,
       })
       if (seen.size >= 5) break
     }
@@ -314,31 +306,7 @@ export function scanSecurity(
         subject: 'embedded bearer token',
         detail:
           'Web resource contains what looks like a bearer token or JWT. Treat it as compromised and rotate it.',
-        preview: redact(token),
-      })
-    }
-  }
-
-  for (const variable of environmentVariables) {
-    if (SECRET_NAME_PATTERN.test(variable.schemaName) && !variable.isSecret) {
-      findings.push({
-        severity: 'high',
-        category: 'weak-secret-storage',
-        file: 'environmentvariabledefinitions',
-        subject: variable.schemaName,
-        detail:
-          'Environment variable name indicates a secret but secretstore is not set, so the value is stored and displayed as plain text. Recreate it as a secret-store variable bound to Key Vault.',
-      })
-    }
-
-    if (variable.isSecret && variable.hasDefaultValue) {
-      findings.push({
-        severity: 'critical',
-        category: 'exposed-secret',
-        file: 'environmentvariabledefinitions',
-        subject: variable.schemaName,
-        detail:
-          'Secret environment variable carries a default value, which is exported with the solution. Clear the default and set the value per environment.',
+        preview: REDACTED,
       })
     }
   }
