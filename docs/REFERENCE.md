@@ -12,6 +12,7 @@
 [Environment telemetry](#environment-telemetry) ·
 [Why you cannot see something](#why-you-cannot-see-something) ·
 [Copilot Credit reporting](#copilot-credit-reporting) ·
+[Solution analysis](#solution-analysis) ·
 [Consolidated inventory reports](#consolidated-inventory-reports)
 
 A standalone extraction of the Power Platform functionality from the maintainer's
@@ -916,6 +917,135 @@ by license, region, environment, and role. Icons come from Microsoft CDN URLs in
 `iconUri` (Learn's connector reference serves them from an `azurefd.net` host);
 the portal's Content Security Policy already allows any `https:` image source, so
 no policy change was needed.
+
+## Solution analysis
+
+`/power-platform/solutions/analyze` analyzes one solution in depth, read-only.
+Choose a registered tenant, an environment and a solution from a searchable list
+(name, unique name, publisher, version, managed or unmanaged, installed and
+modified dates, component count), or upload an export `.zip`. The report has
+tabs for **Overview** (metadata, health, what was and was not analyzed),
+**Apps** (Power Apps version fields, last published versus last modified, preview
+flags, layout, theme palette and color contrast), **Formulas**, **Performance**,
+**Environment variables and connections**, **Flows**, **Components** (counts and
+missing dependencies) and **Recommendations**. Findings can be filtered by
+severity, category, rule and component, and each expands to its explanation,
+location, recommendation and Microsoft Learn link. Downloads are PDF, Markdown,
+HTML and JSON, plus a findings CSV. Every rule is listed, with its source, in the
+[rule catalog](SOLUTION-ANALYSIS-RULES.md).
+
+The analysis extends the solution analyzer that was already in the portal (package
+extraction, flow linter, security scan, upload route). Before this change a user
+could upload a ZIP or analyze from the Environments page; the canvas parser read
+only unpacked `Src/` files and ran a handful of regex rules, there was no engine
+version, publish date, theme, contrast, environment variable value or
+connection-binding analysis, no unified rule catalog or confidence, and the AI
+summary ran automatically on every analysis.
+
+**Where each value comes from**
+
+| Shown | Source |
+| --- | --- |
+| Document version, minimum version to load, structure version, last saved | `Header.json` in the `.msapp`: `DocVersion`, `MinVersionToLoad`, `MSAppStructureVersion`, `LastSavedDateTimeUTC` |
+| Originating version, preview or experimental flags, layout, data row limit | `Properties.json`: `OriginatingVersion`, `AppPreviewFlagsKey`, `DocumentLayout*`, `DefaultConnectedDataSourceMaxGetRowsCount` |
+| Created-by and client version fields, app version | Dataverse `canvasapp.createdbyclientversion`, `minclientversion`, `appversion` (or the package's canvas app metadata XML) |
+| Last published, last modified | `canvasapp.lastpublishtime` and `lastmodifiedtime`; `appmodule.publishedon` and `modifiedon`; `bot.publishedon` and `modifiedon`. Cloud flows show `workflow.modifiedon` and `statecode`, and web resources `webresource.modifiedon`: Dataverse documents no published time for them |
+| Solution dates and publisher | `solution.installedon`, `modifiedon`, `createdon`, `publisherid` |
+| Environment variables | `environmentvariabledefinition` (type, schema name, display name), `environmentvariablevalue` (current value). A secret variable's value, default and content are never requested |
+| Connection bindings | `connectionreference.connectionid` (presence only) and `statecode` |
+| Missing dependencies | `RetrieveMissingDependencies`, or `solution.xml` for an upload |
+| Formulas, controls, themes, flows, hard-coded values | The package: `Controls/*.json`, `Src/*.json`, `*.fx.yaml`, `*.pa.yaml`, `Themes.json`, `References/DataSources.json`, flow definition JSON |
+
+"Modified after last publish" is shown only when both timestamps were read and
+differ by more than a minute. Microsoft Learn does not publish a "current"
+document or client version, so no app is called old by number: the fields are
+shown as stored, with a link to the released versions page for comparison.
+
+**Calls made (all read-only, with the signed-in user's delegated token, redirects
+refused, on the organization URL found by fresh environment discovery for the
+selected tenant, never a URL from the browser)**
+
+| Call | Purpose |
+| --- | --- |
+| `GET solutions`, `solutions(<id>)`, `solutioncomponents` (with a FetchXML aggregate for counts) | List and describe solutions, patches, staged upgrade, component types |
+| `GET RetrieveMissingDependencies(SolutionUniqueName='<name>')` | Missing dependencies |
+| `GET canvasapps`, `appmodules`, `workflows`, `bots`, `webresourceset` (by component ID, no web resource content) | Version and timestamp columns |
+| `GET environmentvariabledefinitions`, `environmentvariablevalues`, `connectionreferences` (by ID) | Variables and connection bindings |
+| `POST ExportSolutionAsync` (`Managed: false`), `GET asyncoperations(<id>)`, `POST DownloadSolutionExportData` | Optional package export for an unmanaged solution. Creates an export job; changes nothing in the solution |
+
+Nothing is created, updated, published, imported or deleted. An installed managed
+solution cannot be exported, so for it only Dataverse metadata is analyzed and
+the coverage table says why. A failed or refused export, or a package that cannot
+be read, also degrades to a labeled metadata-only report instead of failing.
+
+**Routes**
+
+- `GET /api/power-platform/solutions/analyze/catalog?tenantId=&environmentId=`
+  lists solutions.
+- `POST /api/power-platform/solutions/analyze/run` streams progress and the
+  result as newline-delimited JSON. Aborting the request cancels the run.
+- `POST /api/power-platform/solutions/analyze/ai` is the optional AI summary.
+- `POST /api/power-platform/solutions/analyze/upload` analyzes an uploaded ZIP,
+  and `POST /api/power-platform/solutions/analyze` still analyzes from the
+  Environments page. Both are now deterministic only.
+
+Order of checks: session, CSRF, portal permission `portal.read`, request
+validation, tenant authorization (`authorizeTenant`), then one run at a time per
+user and tenant (in memory on each instance, so best effort across instances).
+The proxy rate limit applies to all of them. An unreadable solution and a missing
+one return the same response. A selected tenant that cannot use delegated
+Dataverse access fails with an explicit message and is never replaced by the home
+tenant. Errors use the shared access states and never carry upstream text.
+
+**Limits on untrusted packages**
+
+| Limit | Value |
+| --- | --- |
+| Archive size | 100 MB (upload and export); a nested `.msapp` 64 MB |
+| Entries | 25,000 per solution, 10,000 per `.msapp`; extra entries are skipped and the report is labeled partial |
+| Decompressed size | 16 MB per entry and 256 MB in total (8 MB and 64 MB for a `.msapp`); enforced on the bytes actually read |
+| Compression ratio | An entry of 512 KB or more above 200:1 is skipped as a likely zip bomb |
+| Paths | Absolute, drive-letter, `..`, NUL and symlink entries are skipped, never followed. Nothing is written to disk |
+| Text and XML | 2 MB per parsed file. XML with a `DOCTYPE` or `ENTITY` is not parsed (no external entities, no expansion). JSON is parsed with a size cap |
+| Formulas | Scanned in linear time and capped at 50,000 characters; no formula is evaluated. Regular expressions over untrusted text have bounded quantifiers |
+| Output | At most 1,500 findings and 25 per rule per app; the omitted count is reported |
+| Time | Export wait up to 4 minutes; the whole run 9.5 minutes; every Dataverse read has a deadline |
+
+Solution content is rendered as text everywhere (no raw HTML), HTML exports are
+escaped and carry a restrictive Content Security Policy, Markdown is escaped, the
+CSV prefixes cells that would run as spreadsheet formulas, and the PDF draws text
+only. Secret values are never read, logged, stored or exported: a secret-like
+literal in a formula or flow is reported as "secret-like literal found" with its
+location only, and URLs, GUIDs and email addresses found in formulas and flows are
+reported by kind, not value.
+
+**Optional AI summary.** The deterministic report is complete without it. The
+AI step runs only when you select **Generate AI summary** on the Recommendations
+tab. The panel shows exactly what will be sent: rule IDs, severities,
+confidence, counts and category scores. Component names and short redacted
+evidence are opt-in, and raw formulas, flow definitions and the package are never
+sent. The server builds the prompt from its own rule catalog, redacts emails,
+URLs, IDs, tokens and secret-like text, and caps the size. It goes only to the
+Azure AI endpoint validated by `src/lib/aiEndpoint.ts` (`AZURE_ENDPOINT`), with
+the user's delegated token. With no endpoint it reports "AI is not configured"
+and sends nothing; an Entra token is never sent to GitHub Models.
+
+**Retention.** Nothing is stored. The package is held in memory for the request
+and dropped, and a run cannot resume after a refresh. The page keeps the report
+only in the open tab. Downloads are created in the browser.
+
+**Possible follow-up, not included.** The documented
+[Power Apps checker web API](https://learn.microsoft.com/power-platform/alm/checker-api/overview)
+could add a solution check, but it uploads the package to a Microsoft service and
+is not part of this analysis.
+
+**Not verified.** Everything above ran against fixtures (synthetic packages and a
+Dataverse stand-in at the HTTP boundary). The package field names follow the
+public Power Apps language tooling schema and could not be checked against a real
+tenant's `.msapp` here. The FetchXML component-count aggregate can be refused by
+Dataverse on very large environments (counts then show "Not available"). See
+[Live acceptance](LIVE-ACCEPTANCE.md#apps-flows-and-dataverse) for the steps to
+accept it with a representative solution.
 
 ## Consolidated inventory reports
 
