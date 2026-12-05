@@ -141,6 +141,11 @@ export default function AdminClient() {
         eyebrow="Multi-tenant"
         title="Tenants & roles administration"
         description="Register tenants and override per-tenant portal roles. Requires admin permission."
+        actions={
+          <a href="/multi-tenant/admin/setup-verification" className="portal-btn portal-btn-sm portal-btn-secondary">
+            Setup verification
+          </a>
+        }
       />
 
       <StorageHealthPanel />

@@ -377,6 +377,25 @@ session chunks), never cookie values or other applications' cookies. A legitimat
 active-tenant `__Host-` cookie is not mistaken for broken auth configuration;
 recovery guidance never recommends clearing all browser cookies.
 
+**Setup verification** (`/multi-tenant/admin/setup-verification`, administrators
+only, linked from **Tenants & roles**) turns "configured" into "verified" with
+read-only evidence. On request it checks, with the signed-in administrator's own
+delegated tokens, sign-in and tenant binding, token acquisition and one minimal
+read per Microsoft service (Graph, PowerApps Service, Power Platform API, Flow
+Service, Azure Resource Manager, Dataverse), Copilot credit report readiness
+(token and administrator role only: it never submits a report), setting presence
+and storage health. Each result says whether it passed, needs consent, needs MFA,
+needs a role, is unavailable, is not configured or was not run, with who can fix
+it and what to do next, and there is a copyable summary with no tokens, IDs, names
+or hosts. `POST /api/admin/setup-verification` is rate limited (one run at a time,
+one per administrator and tenant every 15 seconds), needs the CSRF token, and
+refuses signed-out callers (401) and any role without `rbac.manage` (403) before a
+token is requested. A selected secondary tenant is never checked with the signed-in
+organization's tokens. The automated checks are tested against fixtures only; the
+manual steps, risk classes and a results table for each feature area are in
+[LIVE-ACCEPTANCE.md](LIVE-ACCEPTANCE.md), which also states plainly that nothing in
+it has been executed against a live tenant by the automation.
+
 The shared Microsoft API retry helper respects numeric and HTTP-date
 `Retry-After` windows. If the provider's wait exceeds the helper's configured
 retry budget (60 seconds by default), it returns the throttling/error response

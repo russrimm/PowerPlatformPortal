@@ -70,6 +70,7 @@ You need Node 24 (see `.nvmrc`), pnpm 10, and a dedicated Entra web app registra
 
 - [Full reference](docs/REFERENCE.md): setup, prerequisites, reporting details, and validation status
 - [Storage, durability and health](docs/STORAGE.md): what each store holds, Redis and Cosmos DB setup, the readiness check, and a restart verification procedure
+- [Live acceptance checklist](docs/LIVE-ACCEPTANCE.md): the operator steps, and the read-only Setup verification page, that turn configured integrations into verified ones
 - [Dependency updates and secret scanning](docs/SUPPLY-CHAIN.md): Dependabot, pinned actions, the secret scan, and the settings the owner must enable
 - [Environment variables](docs/ENVIRONMENT-VARIABLES.md)
 - [API permissions and app registration](docs/power-platform-api-permissions.md), including [what to do when something is unavailable to you](docs/power-platform-api-permissions.md#when-something-is-unavailable-to-you)
