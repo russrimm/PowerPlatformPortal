@@ -35,7 +35,7 @@ A task-first web portal for people who administer Power Platform and Copilot Stu
 | Task | Highlights |
 | --- | --- |
 | **Agents** | Monitor all agents, step through a conversation in the debugger, review an agent against ten design anti-patterns, and create classic or modern agents. |
-| **Environments & releases** | Manage environments and groups, request new ones, check solutions for deployment readiness, and plan for upcoming releases. |
+| **Environments & releases** | Manage environments and groups, request new ones, check solutions for deployment readiness, analyze a solution in depth (Power Apps version, publish dates, environment variables, formulas, theme, performance), and plan for upcoming releases. |
 | **Apps & flows** | Inventory of apps, cloud, desktop, and agent flows, and code apps; run logs and environment telemetry; and a managed app builder with a review-and-approve step. |
 | **Dataverse & security** | Dataverse admin and analytics, security roles, user access, relationship diagrams, and service principal access. |
 | **Governance & audit** | Data policies and impact analysis, connectors and human review, tenant settings and roles, an Audit & alerts workspace (admin activity, tenant drift, alerts), and a read-only view of Microsoft Purview (Data Map, lineage, Unified Catalog). |

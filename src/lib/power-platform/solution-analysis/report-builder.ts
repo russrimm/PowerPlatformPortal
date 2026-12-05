@@ -351,7 +351,12 @@ const MARKDOWN_SPECIAL = /[\\`*_{}[\]<>#+!|~]/g
 
 /** Escapes text so solution content cannot become Markdown structure or inline HTML. */
 export function escapeMarkdown(text: string): string {
-  return text.replace(/\r?\n/g, ' ').replace(MARKDOWN_SPECIAL, (character) => `\\${character}`).replace(/^(\d+)\./, '$1\\.').replace(/^-/, '\\-')
+  return text
+    .replace(/\r?\n/g, ' ')
+    .replace(MARKDOWN_SPECIAL, (character) => `\\${character}`)
+    // A leading "1." or "-" would start a list. Version numbers such as 2.0.0 stay readable.
+    .replace(/^(\d+)\.(?=\s|$)/, '$1\\.')
+    .replace(/^-/, '\\-')
 }
 
 function markdownBlocks(blocks: ReportBlock[], formatted: boolean, depth = 0): string[] {

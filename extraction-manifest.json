@@ -114,7 +114,10 @@
     "src/app/power-platform/erd-generator/ERDGeneratorClient.tsx": "7a8c675eb522c8557ebe6071d4421333013e8a786af083c98d901d744afdce92",
     "src/app/power-platform/inventory-reports/components/InventoryRelationshipsReport.tsx": "f5b3bf43a11dfb93a89fe95e10e6d29559cdcd82d51c2eec7d4f2b7fb49ad5a4",
     "src/app/power-platform/licensing/payg-guardrails/components/EnvironmentLimitsPanel.tsx": "e5d2467cdec174bf7fd43003edf8b2a5f465e4a9b5c0ca1397afa9a059ca8cad",
-    "src/app/power-platform/apps/page.tsx": "197e512701020c0c943aa9cae9ef7cd3b336397d800fe5324510dae00625da18"
+    "src/app/power-platform/apps/page.tsx": "197e512701020c0c943aa9cae9ef7cd3b336397d800fe5324510dae00625da18",
+    "src/app/api/power-platform/solutions/analyze/route.ts": "ebcf84fc89b2a8cc536d0651b3928e23ad99dcdafaea9d06340cc02487993256",
+    "src/app/power-platform/solutions/analyze/SolutionAnalysisClient.tsx": "86d6cabe95dd4e2867fe5d4257965abe5403c18d25ab1feffe2f65e8ec28f618",
+    "src/app/power-platform/solutions/analyze/SolutionAnalysisReport.tsx": "bf6f94ee1de162639f9cddc4a4373f096d1b2bb4338c3c48e0cc106a109430dc"
   },
   "pages": [
     "/power-platform/apps",
@@ -462,7 +465,10 @@
       "/api/power-platform/purview/accounts",
       "/api/power-platform/purview/lineage",
       "/api/power-platform/purview/search",
-      "/api/power-platform/purview/section"
+      "/api/power-platform/purview/section",
+      "/api/power-platform/solutions/analyze/ai",
+      "/api/power-platform/solutions/analyze/catalog",
+      "/api/power-platform/solutions/analyze/run"
     ]
   },
   "preservedHashes": {

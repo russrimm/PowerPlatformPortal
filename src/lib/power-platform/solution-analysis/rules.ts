@@ -50,11 +50,11 @@ const FLOW_PARALLEL = `${LEARN}/power-automate/guidance/coding-guidelines/implem
 const FLOW_TRIGGERS = `${LEARN}/power-automate/guidance/coding-guidelines/optimize-power-automate-triggers`
 const FLOW_ERRORS = `${LEARN}/power-automate/guidance/coding-guidelines/error-handling`
 const SOLUTION_CONCEPTS = `${LEARN}/power-platform/alm/solution-concepts-alm`
-const PATCHES = `${LEARN}/power-platform/alm/patches-solution-upgrade`
+const PATCHES = `${LEARN}/power-platform/alm/create-patches-simplify-solution-updates`
 /** Where Microsoft documents Power Apps Studio versions. No "current" version number is published there. */
 export const STUDIO_VERSIONS = `${LEARN}/power-apps/maker/canvas-apps/studio-versions`
 const SAVE_PUBLISH = `${LEARN}/power-apps/maker/canvas-apps/save-publish-app`
-const PUBLISH_CUSTOMIZATIONS = `${LEARN}/power-apps/maker/model-driven-apps/create-manage-model-driven-apps`
+const PUBLISH_CUSTOMIZATIONS = `${LEARN}/power-apps/maker/model-driven-apps/validate-app`
 const PUBLISH_AGENT = `${LEARN}/microsoft-copilot-studio/publication-fundamentals-publish-channels`
 
 export interface RuleDefinition {

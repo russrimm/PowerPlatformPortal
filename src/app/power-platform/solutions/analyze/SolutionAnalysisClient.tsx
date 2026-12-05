@@ -127,11 +127,11 @@ export default function SolutionAnalysisClient({ embedded = false, onResult }: {
         />
       )}
       {!embedded && (
-        <div role="group" aria-label="Analysis source" className="portal-strip flex flex-wrap gap-1 rounded-lg p-1">
+        <div role="group" aria-label="Analysis source" className="flex flex-wrap gap-2">
           <button type="button" aria-pressed={mode === 'environment'} onClick={() => setMode('environment')}
-            className={`portal-btn portal-btn-sm ${mode === 'environment' ? 'portal-btn-primary' : 'portal-btn-ghost'}`}>From an environment</button>
+            className={`portal-btn portal-btn-sm ${mode === 'environment' ? 'portal-btn-primary' : 'portal-btn-secondary'}`}>From an environment</button>
           <button type="button" aria-pressed={mode === 'upload'} onClick={() => setMode('upload')}
-            className={`portal-btn portal-btn-sm ${mode === 'upload' ? 'portal-btn-primary' : 'portal-btn-ghost'}`}>Upload a ZIP</button>
+            className={`portal-btn portal-btn-sm ${mode === 'upload' ? 'portal-btn-primary' : 'portal-btn-secondary'}`}>Upload a ZIP</button>
         </div>
       )}
       {mode === 'environment' && !embedded ? <EnvironmentAnalysis /> : <>

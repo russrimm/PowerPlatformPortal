@@ -209,7 +209,6 @@ function AiPanel({ result, onResult }: { result: SolutionAnalysisResponse; onRes
   const [includeEvidence, setIncludeEvidence] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [notConfigured, setNotConfigured] = useState(false)
   const [hasResult, setHasResult] = useState(false)
   const controller = useRef<AbortController | null>(null)
 
@@ -235,7 +234,6 @@ function AiPanel({ result, onResult }: { result: SolutionAnalysisResponse; onRes
       const data: unknown = await response.json().catch(() => null)
       const body = data && typeof data === 'object' ? (data as Record<string, unknown>) : {}
       if (!response.ok) {
-        setNotConfigured(body.notConfigured === true)
         throw new Error(typeof body.error === 'string' ? body.error : 'The AI summary could not be generated.')
       }
       if (typeof body.analysis !== 'string' || !body.analysis.trim()) throw new Error('The AI service returned an empty summary.')
@@ -265,7 +263,7 @@ function AiPanel({ result, onResult }: { result: SolutionAnalysisResponse; onRes
           <span>Short evidence strings (already redacted)</span>
         </label>
       </fieldset>
-      <details className="portal-strip rounded-lg p-3">
+      <details className="portal-card rounded-lg border p-3">
         <summary className="cursor-pointer text-sm font-medium">What will be sent</summary>
         <ul className="mt-2 list-disc space-y-1 pl-6 text-sm">
           {disclosure.map((line) => <li key={line}>{line}</li>)}
@@ -284,7 +282,7 @@ function AiPanel({ result, onResult }: { result: SolutionAnalysisResponse; onRes
       {error && (
         <p role="alert" className="portal-standard-status portal-standard-status-danger">
           <ExclamationTriangleIcon aria-hidden="true" className="h-5 w-5 shrink-0" />
-          <span>{notConfigured ? `${error}` : error}</span>
+          <span>{error}</span>
         </p>
       )}
     </section>
@@ -415,13 +413,13 @@ export default function AnalysisReportView({ result, headingLevel = 2, environme
         ))}
       </dl>
 
-      <div role="tablist" aria-label="Report sections" className="portal-strip flex flex-wrap gap-1 rounded-lg p-1">
+      <div role="tablist" aria-label="Report sections"       className="flex flex-wrap gap-2">
         {TABS.map((tab, index) => (
           <button
             key={tab.id} ref={(element) => { tabRefs.current[tab.id] = element }} type="button" role="tab"
             id={`${id}-tab-${tab.id}`} aria-selected={active === tab.id} aria-controls={`${id}-panel-${tab.id}`}
             tabIndex={active === tab.id ? 0 : -1} onClick={() => setActive(tab.id)} onKeyDown={(event) => onTabKeyDown(event, index)}
-            className={`portal-btn portal-btn-sm portal-btn-wrap ${active === tab.id ? 'portal-btn-primary' : 'portal-btn-ghost'}`}
+            className={`portal-btn portal-btn-sm portal-btn-wrap ${active === tab.id ? 'portal-btn-primary' : 'portal-btn-secondary'}`}
           >{tab.label}</button>
         ))}
       </div>
