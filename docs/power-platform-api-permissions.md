@@ -416,6 +416,72 @@ Do not create ad hoc `oauth2PermissionGrant` objects, borrow a first-party
 client's credentials, or bypass consent to make the feature appear functional.
 This standalone application includes no script that grants that permission.
 
+### Read-only service principal with Power Platform RBAC (preview)
+
+The portal's pages call the Power Platform API with the signed-in user's
+delegated token. Its only app-only Power Platform API caller is the scheduled
+pay-as-you-go guardrail sweep, which uses the application's own client
+credentials against the licensing billing-policy endpoints and can unlink
+environments. Microsoft directs service principals to RBAC role assignments
+rather than application permissions. The Reader role is read-only and RBAC
+does not cover the licensing endpoints yet, so it does not enable that sweep.
+Use Reader when you want the application identity to read supported Power
+Platform API resources as itself (for example, your own reporting automation)
+with the least privilege available.
+
+- **Role:** Power Platform Reader, role ID `c886ad2e-27f7-4874-8381-5849b8d8a090`.
+  Its only permission is `*.Read`, and it can be assigned only at the tenant
+  scope (`/tenants/<tenant-id>`). A narrower scope for the Reader role is not
+  available yet.
+- **Principal:** the **enterprise application** (service principal) in the tenant,
+  identified by its object ID, not the app registration or the application ID.
+  If it does not exist yet, an administrator creates only that service principal
+  (`az ad sp create --id <application-id>`); the app registration, its
+  credentials, API permissions, and consent are not changed.
+- **Who can assign:** Microsoft's tutorial names a Power Platform Administrator or
+  a Power Platform role-based access control administrator; a Global
+  Administrator also succeeded when this procedure was verified. Do not give the
+  service principal any Entra or Dataverse administrator role for this.
+- **Coverage:** RBAC applies only to the Power Pages, environment management,
+  and governance endpoint groups listed under Known limitations in the
+  [programmability overview](https://learn.microsoft.com/power-platform/admin/programmability-extensibility-overview#known-limitations).
+  Other endpoints, such as licensing and capacity, are not covered yet. The role
+  grants nothing inside Dataverse, which keeps its own security roles.
+
+```powershell
+# NOT EXECUTED. Placeholders only. Run as an administrator signed in to the target tenant.
+$tenantId = "00000000-0000-0000-0000-000000000000"
+$spObjectId = "00000000-0000-0000-0000-000000000000"   # enterprise application object ID
+$token = az account get-access-token --resource https://api.powerplatform.com/ --tenant $tenantId --query accessToken -o tsv
+$headers = @{ Authorization = "Bearer $token"; "Content-Type" = "application/json" }
+$base = "https://api.powerplatform.com/authorization/roleAssignments"
+$api = "api-version=2024-10-01"
+
+# 1. Check for an existing assignment first, so you never create a duplicate.
+(Invoke-RestMethod -Uri "${base}?$api" -Headers $headers).value |
+  Where-Object { $_.principalObjectId -eq $spObjectId }
+
+# 2. Create the single Reader assignment at tenant scope.
+$body = @{
+  roleDefinitionId  = "c886ad2e-27f7-4874-8381-5849b8d8a090"
+  principalObjectId = $spObjectId
+  principalType     = "ApplicationUser"
+  scope             = "/tenants/$tenantId"
+} | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "${base}?$api" -Headers $headers -Body $body
+
+# Roll back: delete only that assignment, using the roleAssignmentId returned above.
+Invoke-RestMethod -Method Delete -Uri "${base}/<role-assignment-id>?$api" -Headers $headers
+```
+
+To confirm app-only read access, request a client-credentials token for
+`https://api.powerplatform.com/.default` from the tenant's token endpoint with
+the application's own credential, then call
+`GET https://api.powerplatform.com/environmentmanagement/environments?api-version=2024-10-01`.
+Expect `200`. A write call should be refused, and an endpoint outside the covered
+groups can be refused even with the role. Never paste the credential or the token
+into a ticket, a log, or this repository.
+
 ## Feature prerequisites
 
 - **Readiness and ALM:** environment discovery and solution/pipeline-host reads
@@ -578,6 +644,7 @@ not trigger automatic sign-out/retry loops for a still-valid portal session.
 
 - [Power Platform API authentication](https://learn.microsoft.com/power-platform/admin/programmability-authentication-v2) (use this portal's Web callback above, not the SDK guide's native-client redirect)
 - [Power Platform delegated permission reference](https://learn.microsoft.com/power-platform/admin/programmability-permission-reference)
+- [Power Platform role-based access control (preview)](https://learn.microsoft.com/power-platform/admin/security/role-based-access-control) and [Tutorial: Assign roles to service principals](https://learn.microsoft.com/power-platform/admin/programmability-tutorial-rbac-role-assignment)
 - [Use OAuth authentication with Microsoft Dataverse](https://learn.microsoft.com/power-apps/developer/data-platform/authenticate-oauth)
 - [Create an oAuth2PermissionGrant](https://learn.microsoft.com/graph/api/oauth2permissiongrant-post)
 - [Power Platform REST reference](https://learn.microsoft.com/rest/api/power-platform/)
