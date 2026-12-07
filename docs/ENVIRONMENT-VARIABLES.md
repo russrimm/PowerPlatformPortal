@@ -1,7 +1,7 @@
 # Standalone environment configuration
 
 Start with `.env.example`; every secret and identity must be freshly configured.
-Do not copy the source portal's private environment, browser authentication,
+Do not copy another portal's private environment, browser authentication,
 tenant data, or runtime directories.
 
 | Area | Settings | Requirement |

@@ -7,7 +7,6 @@ import PageHeader from '@/app/components/PageHeader'
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
 import { useConfirm } from '@/components/ui/use-confirm'
 
-const DEFAULT_SPN_APP_ID = '32c72b33-a331-4545-ad5a-6d2fdf961c4c'
 const GUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CONCURRENCY = 3
 
@@ -50,7 +49,7 @@ function extractEnvironmentId(env: Environment): string {
 
 export default function GrantSpnBulkPage() {
   const confirm = useConfirm()
-  const [spnAppId, setSpnAppId] = useState<string>(DEFAULT_SPN_APP_ID)
+  const [spnAppId, setSpnAppId] = useState<string>('')
   const [selected, setSelected] = useState<Record<string, boolean>>({})
   const [rows, setRows] = useState<Record<string, EnvRow>>({})
   const [running, setRunning] = useState<boolean>(false)
@@ -340,9 +339,7 @@ export default function GrantSpnBulkPage() {
             aria-label="Service principal Application ID"
           />
           <p className="mt-1 text-xs text-(--portal-standard-muted)">
-            GUID of the Entra app registration. Pre-filled with{' '}
-            <code className="font-mono">{DEFAULT_SPN_APP_ID}</code>; change it to grant a different
-            service principal.
+            GUID of the Entra app registration to add as an application user. Required; there is no default.
           </p>
         </div>
 

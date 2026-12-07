@@ -16,7 +16,7 @@ const log = createLogger('[Bot Delete API]')
  *
  * @route POST /api/power-platform/bots/delete
  * @body {string} botId - The bot GUID
- * @body {string} instanceUrl - The Dataverse environment instance URL (e.g. https://org5e15fdde.crm.dynamics.com)
+ * @body {string} instanceUrl - The Dataverse environment instance URL (e.g. https://contoso.crm.dynamics.com)
  */
 export async function POST(req: NextRequest) {
   const session = await verifyAuth()

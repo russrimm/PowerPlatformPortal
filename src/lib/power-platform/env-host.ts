@@ -2,7 +2,7 @@
  * Build the environment-scoped Power Platform API hostname.
  *
  * Format: first 30 hex chars of GUID + "." + last 2 hex chars + ".environment.api.powerplatform.com"
- * Example: "18571ae9-2db1-e2fc-97ef-2398a6944c06" → "18571ae92db1e2fc97ef2398a6944c.06.environment.api.powerplatform.com"
+ * Example: "00000000-0000-0000-0000-0000000000ab" → "000000000000000000000000000000.ab.environment.api.powerplatform.com"
  *
  * Reference: https://dev.to/wyattdave/the-4-apis-of-the-power-platform-1mm8
  */
@@ -26,8 +26,8 @@ export function buildEnvApiHost(environmentId: string): string {
  * surfaces such as `/usage/PowerAppsUsage(...)`, which are not served by the
  * public `api.powerplatform.com` alias.
  *
- * Example: "f33d7d7f-d7a8-49c9-9dfe-af8c9ca30123"
- *        → "f33d7d7fd7a849c99dfeaf8c9ca301.23.tenant.api.powerplatform.com"
+ * Example: "00000000-0000-0000-0000-0000000000cd"
+ *        → "000000000000000000000000000000.cd.tenant.api.powerplatform.com"
  */
 export function buildTenantApiHost(tenantId: string): string {
   const clean = tenantId.replace(/-/g, '').toLowerCase()

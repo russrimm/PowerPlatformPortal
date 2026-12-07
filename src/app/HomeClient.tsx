@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useState, type ComponentType } from 'reac
 import { useSearchParams } from 'next/navigation';
 import { startEntraSignIn } from './actions/signInActions';
 import SignInSubmitButton from './components/SignInSubmitButton';
+import { DisclaimerNotice } from './components/AboutDisclaimer';
 import { DashboardSkeleton } from './components/Skeleton';
 import SectionError from './components/SectionError';
 import { LoadingSpinner } from '@/components/LoadingSpinner';
@@ -108,6 +109,7 @@ function LoginScreen({ sessionError, oauthError, setupError }: { sessionError?: 
             <p>Supports multi-tenant authentication</p>
           </div>
         </div>
+        <DisclaimerNotice className="mt-6 pt-4 border-t border-gray-200 dark:border-neutral-800 text-xs text-gray-500 dark:text-gray-400 text-center" />
       </div>
     </div>
   );
