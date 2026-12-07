@@ -172,6 +172,10 @@ function MermaidDiagram({
           startOnLoad: false,
           theme: 'default',
           securityLevel: 'strict',
+          // Mermaid 12 changed the defaults to the ELK layout and the "neo" look.
+          // Naming the previous defaults keeps the ERD output the same on 11 and 12.
+          layout: 'dagre',
+          look: 'classic',
           logLevel: 'error', // Reduce noise
           maxTextSize: 2000000,
           flowchart: {

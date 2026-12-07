@@ -18,6 +18,7 @@ import {
 import EntraUserPicker, { type EntraUser } from '@/app/microsoft365/activity/EntraUserPicker'
 import PageHeader from '@/app/components/PageHeader'
 import { PAYG_ENVIRONMENT_TYPES } from '@/lib/schemas/environment-request'
+import { classifyAuthFailure } from '@/lib/clientAuthRecovery'
 import {
   billingPolicyIneligibility,
   parseBillingPolicy,
@@ -504,8 +505,11 @@ export default function RequestEnvironmentPage() {
         const isUpstream =
           data?.error === 'UpstreamError' || data?.error === 'UpstreamUnavailable'
         const capacityRejected = isUpstream && Boolean(detailsText?.includes('InsufficientCapacity'))
-        const friendlyMessage = data?.error === 'reauth_required'
-          ? 'Your sign-in or Power Platform consent needs to be refreshed before this request can be verified. Sign in again, then resubmit.'
+        const authFailure = classifyAuthFailure(res.status, data, 'this request')
+        const friendlyMessage = authFailure
+          ? authFailure.kind === 'session'
+            ? 'Your sign-in or Power Platform consent needs to be refreshed before this request can be verified. Sign in again, then resubmit.'
+            : authFailure.message
           : capacityRejected
           ? 'Power Platform rejected the environment because your tenant doesn\u2019t have enough free Dataverse database capacity. Select a pay-as-you-go billing policy that bills Dataverse storage, or ask an administrator to free up capacity, then resubmit.'
           : isUpstream

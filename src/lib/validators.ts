@@ -175,14 +175,16 @@ export const dataverseUrlSchema = z
 
 /**
  * True when `candidate` is an absolute HTTPS URL addressing exactly the
- * collection at `expectedCollectionUrl` — same origin, same path.
+ * collection at `expectedCollectionUrl` — same origin (scheme, host and port),
+ * same path, and no embedded credentials or fragment.
  *
  * Use this before following a continuation URL that was round-tripped through
  * the browser, such as an OData `@odata.nextLink`. The query string is
  * deliberately ignored, because that is where the opaque continuation token
  * lives; the origin and path are what must not move. Without this check, a
  * caller could hand the server an arbitrary URL to fetch with its own
- * credentials attached.
+ * credentials attached. Pair it with `redirect: 'error'` on the fetch so the
+ * credential cannot follow a redirect off the collection.
  */
 export function isSameCollectionUrl(expectedCollectionUrl: string, candidate: string): boolean {
   if (typeof candidate !== 'string') return false
@@ -192,7 +194,10 @@ export function isSameCollectionUrl(expectedCollectionUrl: string, candidate: st
     return (
       actual.protocol === 'https:' &&
       actual.origin === expected.origin &&
-      actual.pathname === expected.pathname
+      actual.pathname === expected.pathname &&
+      !actual.username &&
+      !actual.password &&
+      !actual.hash
     )
   } catch {
     return false

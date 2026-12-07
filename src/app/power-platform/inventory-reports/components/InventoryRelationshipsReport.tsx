@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { formatAbsoluteDateTime } from '@/lib/time'
+import { AccessStateNotice } from '@/components/ui/access-state'
+import type { AccessState } from '@/lib/accessState'
+import { failureFromCaught, throwPanelFailure } from '@/lib/panelFailure'
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
 import {
   RELATIONSHIP_PREVIEW_NOTICE,
@@ -121,6 +124,7 @@ export default function InventoryRelationshipsReport({
   const [submitted, setSubmitted] = useState(filters)
   const [report, setReport] = useState<InventoryRelationshipReport | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [access, setAccess] = useState<AccessState | null>(null)
   const [loading, setLoading] = useState(true)
   const [page, setPage] = useState(0)
 
@@ -131,6 +135,7 @@ export default function InventoryRelationshipsReport({
     setLoading(true)
     setReport(null)
     setError(null)
+    setAccess(null)
     setPage(0)
     void (async () => {
       await Promise.resolve()
@@ -141,15 +146,7 @@ export default function InventoryRelationshipsReport({
         const response = await fetch(`/api/power-platform/inventory-reports/environment-group-relationships?${params}`, {
           signal: controller.signal, cache: 'no-store',
         })
-        if (!response.ok) {
-          const payload: { error?: unknown; consentRequired?: unknown } = await response.json()
-          const message = payload.error === 'reauth_required'
-            ? payload.consentRequired === true
-              ? 'Delegated consent is required. Resolve the reported consent requirement before rerunning this report.'
-              : 'Sign in again to restore the delegated session.'
-            : typeof payload.error === 'string' ? payload.error : 'Unable to load inventory relationships.'
-          throw new Error(message)
-        }
+        if (!response.ok) await throwPanelFailure(response, 'inventory relationships')
         const payload: InventoryRelationshipReport = await response.json()
         if (requestedTenantId && payload.tenantId.toLowerCase() !== requestedTenantId.toLowerCase()) {
           throw new Error('The report tenant changed. Refresh before continuing.')
@@ -157,9 +154,11 @@ export default function InventoryRelationshipsReport({
         if (active) setReport(payload)
       } catch (failure) {
         if (active) {
+          const shown = failureFromCaught(failure, 'Unable to load inventory relationships.')
           setError(controller.signal.aborted
             ? 'The report timed out. Narrow the asset filter and try again.'
-            : failure instanceof Error ? failure.message : 'Unable to load inventory relationships.')
+            : shown.access ? null : shown.message)
+          setAccess(controller.signal.aborted ? null : shown.access)
         }
       } finally {
         window.clearTimeout(timeout)
@@ -225,6 +224,7 @@ export default function InventoryRelationshipsReport({
         {dirty && report && <p className="text-sm sm:col-span-2">Filters changed. Run the report to apply them; results below use the previous filters.</p>}
       </form>
       {loading && <p role="status">Loading inventory relationships...</p>}
+      {access && <AccessStateNotice state={access} headingLevel={3} onRetry={() => setSubmitted({ ...submitted })} />}
       {error && <p role="alert" className="portal-strip rounded-xl border p-4">{error}</p>}
       {report && (
         <>

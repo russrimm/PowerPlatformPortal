@@ -843,8 +843,25 @@ export async function logSensitiveAction(input: SensitiveActionInput): Promise<v
       throw new Error('Required audit record was not persisted')
     }
   } catch (error) {
-    console.error('[Audit] Failed to log sensitive action:', error)
+    // Class and code only: the raw error can carry endpoints and identifiers.
+    const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : 'unknown'
+    console.error(`[Audit] Failed to log sensitive action (${error instanceof Error ? error.name : 'Error'}, ${code})`)
     if (input.requirePersistence) throw error
+  }
+}
+
+/**
+ * For a change that has already been applied and cannot be undone (a call to
+ * Microsoft or a registry write): require the outcome record, but report a
+ * failure instead of throwing so the caller can finish and say the record is
+ * missing. Returns whether the record was saved.
+ */
+export async function persistAuditOutcome(input: AuditedRouteOutcomeInput): Promise<boolean> {
+  try {
+    await logSensitiveActionOutcome({ ...input, requirePersistence: true })
+    return true
+  } catch {
+    return false
   }
 }
 
