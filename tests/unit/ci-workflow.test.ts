@@ -28,10 +28,16 @@ describe('clean install and CI', () => {
     expect(lockfile).toMatch(/resolution: \{integrity: sha(1|512)-/)
   })
 
-  it('runs install, typecheck, lint, test and build on pull requests and pushes to main', () => {
+  it('keeps fast checks on PRs/main and reserves production builds for daily or manual runs', () => {
     const workflow = parse(read('.github', 'workflows', 'ci.yml'))
-    expect(Object.keys(workflow.on).sort()).toEqual(['pull_request', 'push'])
+    expect(Object.keys(workflow.on).sort()).toEqual(['pull_request', 'push', 'schedule', 'workflow_dispatch'])
     expect(workflow.on.push.branches).toEqual(['main'])
+    expect(workflow.on.schedule).toEqual([{ cron: '43 6 * * *' }])
+    expect(workflow.jobs.verify.steps.find((step: { run?: string }) => step.run === 'pnpm build').if)
+      .toBe("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'")
+    for (const command of ['pnpm typecheck', 'pnpm lint', 'pnpm test']) {
+      expect(workflow.jobs.verify.steps.find((step: { run?: string }) => step.run === command).if).toBeUndefined()
+    }
     expect(workflow.permissions).toEqual({ contents: 'read' })
 
     const steps = Object.values<{ steps: Array<{ run?: string; uses?: string; with?: Record<string, string> }> }>(
@@ -68,7 +74,8 @@ describe('Redis integration workflow', () => {
 
   it('has least-privilege permissions, uses no secrets and does not run with elevated triggers', () => {
     expect(workflow.permissions).toEqual({ contents: 'read' })
-    expect(Object.keys(workflow.on).sort()).toEqual(['pull_request', 'push'])
+    expect(Object.keys(workflow.on).sort()).toEqual(['schedule', 'workflow_dispatch'])
+    expect(workflow.on.schedule).toEqual([{ cron: '53 6 * * *' }])
     expect(JSON.stringify(workflow)).not.toContain('secrets.')
   })
 
