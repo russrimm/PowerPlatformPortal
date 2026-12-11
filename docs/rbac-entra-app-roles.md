@@ -88,7 +88,8 @@ binding works like this:
 - **Bound on first use.** An assignment without a binding is honored only for an
   identity from the **target tenant** or the **operator tenant** whose verified
   email matches. The first such identity that uses it is recorded
-  (`"action":"bind"` in `tenant-rbac-audit.jsonl`); from then on a different
+  (`"action":"bind"` in `tenant-rbac-audit.jsonl`, written before the binding is
+  stored, like every role change); from then on a different
   object ID with the same email is refused. Grant the role to a person right
   before they first sign in, or grant with `objectId`, so the first use is theirs.
 - **Re-granting** replaces the assignment and its binding. Revoking removes both.

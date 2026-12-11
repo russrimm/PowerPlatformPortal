@@ -16,7 +16,7 @@ and why.
 | **Audit trail** | Records of privileged actions | Cosmos DB only | Yes | Shared | Privileged actions still succeed but leave no durable record |
 | **Drift, guardrail and alert data** | Drift baselines and snapshots, pay-as-you-go guardrails, alert settings | Cosmos DB, else JSON files in `App_Data` | Yes, if the files are on persistent storage | Cosmos: shared. Files: single writer only | Pages read as "no baseline", "no guardrails", alerts off; guardrail enforcement reports an error |
 | **Change-freeze windows** | Windows declared in the portal | Cosmos DB (audit container), else process memory | Cosmos: yes. Memory: no | Cosmos: shared | Declared windows are lost. Windows in `CHANGE_FREEZE_WINDOWS_JSON` come from configuration |
-| **Tenants and roles** | Registered tenants, per-tenant role overrides, role-change log | JSON files in `App_Data` only | Yes, if the files are on persistent storage | Single writer only | A damaged or unreadable file makes tenant and role lookups fail with an error (it is never treated as empty); restore it from backup |
+| **Tenants and roles** | Registered tenants, per-tenant role overrides, role-change log | JSON files in `App_Data` only | Yes, if the files are on persistent storage | Single writer only | A damaged or unreadable file makes tenant and role lookups fail with an error (it is never treated as empty); restore it from backup. A role change is refused (`503`, `audit_unavailable`) if its log entry cannot be written |
 | **Environment storage history** | Daily storage trend snapshots per tenant | JSON files in `PORTAL_STORAGE_HISTORY_DIR` (default: the OS temporary directory) | Only if the directory is persistent | Single writer only | History restarts from empty |
 | **Response and token caches** | Short-lived copies of upstream responses and delegated tokens | Process memory (the response cache also uses Redis when available) | No, by design | Per process | Nothing to recover; they refill |
 
@@ -65,9 +65,13 @@ memory and log a warning.
   from the operator tenant (`HOME_TENANT_ID`), so existing settings stay readable,
   and `<tenant-guid>:<object-id>` for identities from any other tenant, because
   the same email asserted by another tenant is not the same person.
-- Audit writes are best effort: a failed write is logged and the originating
-  action still succeeds. This is why the health panel reports audit storage
-  separately and the portal records write failures (see
+- Audit writes are best effort by default: a failed write is logged and the
+  originating action still succeeds. Routes that call Microsoft or change
+  security-relevant state mark their record as required: the response then
+  reports `auditRecorded: false` (the change already happened), or the change is
+  refused when it has not happened yet (role changes, see
+  [Tenants and roles](#tenants-and-roles-files)). This is why the health panel
+  reports audit storage separately and the portal records write failures (see
   [Fallbacks and logs](#fallbacks-and-logs)).
 
 ### Drift, guardrail and alert data (Cosmos DB or files)
@@ -109,6 +113,24 @@ are bound on first use. These files are atomic (written to a temporary
 file and renamed) but single-writer. A file that cannot be read or parsed makes
 the registry and role lookups fail with an error; the portal never treats it as
 empty and never overwrites it. The change log has no rotation.
+
+**A role change is never made without a record.** A grant, a revoke or a
+first-use identity binding writes its change-log entry first and only then
+changes `tenant-rbac.json`. If the entry
+cannot be written (full or read-only disk, permissions), the change is refused:
+nothing changes and the API answers `503` with code `audit_unavailable`
+(`changeApplied: false`). A first-use binding that cannot be recorded is simply
+not stored; the assignment keeps working unbound for the identities already
+allowed to use it, and binds at the next use once the log is writable again. If
+the change itself then fails, a follow-up
+`grant_failed`, `revoke_failed` or `bind_failed` entry says so. The portal logs one line per
+outage (the error class only, never a user, tenant, path or upstream message) and
+logs again after a write succeeds. A role change also adds a record to the
+portal-wide audit trail (Cosmos DB) after it is made. If that record cannot be
+saved the change stands and the response carries `auditRecorded: false`, which
+the Tenants & roles page shows. Registering or removing a tenant behaves the
+same way. This differs from most other portal actions, whose audit write is best
+effort, because the role store owns both writes and can refuse the change.
 
 ### Environment storage history (files)
 

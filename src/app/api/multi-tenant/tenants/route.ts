@@ -15,7 +15,7 @@ import { listTenants, addTenant } from '@/lib/tenants/registry'
 import { hasPermission } from '@/lib/rbac'
 import { requireOperatorTenant, resolveTenantAccess } from '@/lib/rbac/tenant-rbac'
 import { AddTenantSchema } from '@/lib/schemas/multi-tenant'
-import { logSensitiveActionSuccess, logSensitiveActionFailure } from '@/lib/securityAudit'
+import { logSensitiveActionFailure, persistAuditOutcome } from '@/lib/securityAudit'
 
 export async function GET() {
   const session = await verifyAuth()
@@ -89,15 +89,17 @@ export async function POST(request: NextRequest) {
     hasDomain: Boolean(parsed.data.domain),
   }
 
+  let tenant: Awaited<ReturnType<typeof addTenant>>
   try {
-    const tenant = await addTenant({
+    tenant = await addTenant({
       ...parsed.data,
       addedBy: getUserEmail(session) ?? undefined,
     })
-    await logSensitiveActionSuccess({ ...auditBase, details: auditDetails })
-    return NextResponse.json({ tenant }, { status: 201 })
   } catch (err) {
     await logSensitiveActionFailure({ ...auditBase, error: err, details: auditDetails })
     return toClientError(err, { fallback: "Failed to register tenant" })
   }
+  // The registration is already saved; if its audit record cannot be, say so.
+  const auditRecorded = await persistAuditOutcome({ ...auditBase, resultStatus: 'success', details: auditDetails })
+  return NextResponse.json({ tenant, auditRecorded }, { status: 201 })
 }

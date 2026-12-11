@@ -21,7 +21,9 @@
  *     identity from the target tenant or the operator tenant, and bound to that
  *     identity on first use (trust on first use)
  *
- * Mutations append to App_Data/tenant-rbac-audit.jsonl (append-only).
+ * Mutations append to App_Data/tenant-rbac-audit.jsonl (append-only). The entry
+ * is written before the change and a failed write refuses the change (see
+ * `TenantRoleAuditError`).
  */
 
 import 'server-only'
@@ -118,13 +120,57 @@ async function withLock<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * Raised, before any role is changed, when the role-change log cannot be
+ * written. Role overrides decide who may do what, so a change with no record is
+ * refused rather than applied. Safe to show to the caller: it carries no path,
+ * tenant, user or upstream detail.
+ */
+export class TenantRoleAuditError extends Error {
+  readonly code = 'audit_unavailable'
+  readonly changeApplied = false
+
+  constructor() {
+    super('The role change was not applied because its audit record could not be saved. Check storage health, then try again.')
+    this.name = 'TenantRoleAuditError'
+  }
+}
+
+let auditFailureLogged = false
+
 async function appendAudit(entry: Record<string, unknown>): Promise<void> {
   try {
     await fs.mkdir(STORE_DIR, { recursive: true })
     const line = JSON.stringify({ ts: new Date().toISOString(), ...entry }) + '\n'
     await fs.appendFile(AUDIT_PATH, line, 'utf-8')
+    auditFailureLogged = false
   } catch (err) {
-    console.error('[tenant-rbac] Failed to append audit entry:', err)
+    // Log the failure class once until a write succeeds again. Never the error
+    // object, path, user or tenant: they can carry identifiers.
+    if (!auditFailureLogged) {
+      auditFailureLogged = true
+      const code = err && typeof err === 'object' && 'code' in err && typeof err.code === 'string' ? err.code : 'unknown'
+      console.error(`[tenant-rbac] Role changes are refused: the role-change log cannot be written (${code}).`)
+    }
+    throw new TenantRoleAuditError()
+  }
+}
+
+/**
+ * The audit entry is written first so that any change that takes effect has a
+ * record. If the change itself then fails, a follow-up entry says so; that entry
+ * is best effort because the change did not happen.
+ */
+async function auditThenApply(
+  entry: { action: 'grant' | 'revoke' | 'bind' } & Record<string, unknown>,
+  apply: () => Promise<void>,
+): Promise<void> {
+  await appendAudit(entry)
+  try {
+    await apply()
+  } catch (error) {
+    await appendAudit({ ...entry, action: `${entry.action}_failed` }).catch(() => undefined)
+    throw error
   }
 }
 
@@ -168,7 +214,12 @@ function identityFromSession(session: Session | null | undefined): SessionIdenti
   }
 }
 
-/** Bind an unbound assignment to the first valid identity that uses it. False when another identity won the race. */
+/**
+ * Bind an unbound assignment to the first valid identity that uses it. False when
+ * another identity won the race. Like every role change, the binding is audited
+ * first; if the log cannot be written the binding is not stored, and the
+ * assignment keeps working unbound for the identities already allowed to use it.
+ */
 async function bindOnFirstUse(email: string, tenantId: string, identity: SessionIdentity): Promise<boolean> {
   try {
     return await withLock(async () => {
@@ -177,13 +228,19 @@ async function bindOnFirstUse(email: string, tenantId: string, identity: Session
       if (existing) return existing.tenantId === identity.tenantId && existing.objectId === identity.objectId
       if (!ciGet(file.assignments[email], tenantId)) return false
       file.bindings[email] = { ...file.bindings[email], [tenantId]: { tenantId: identity.tenantId, objectId: identity.objectId } }
-      await writeToDisk(file)
-      invalidateCache()
-      await appendAudit({ action: 'bind', actor: null, target: email, tenantId, from: null, to: null })
+      await auditThenApply(
+        { action: 'bind', actor: null, target: email, tenantId, from: null, to: null },
+        async () => {
+          await writeToDisk(file)
+          invalidateCache()
+        },
+      )
       return true
     })
   } catch (error) {
-    console.error('[tenant-rbac] Could not record the identity binding for a role assignment:', error instanceof Error ? error.message : 'unknown error')
+    if (!(error instanceof TenantRoleAuditError)) {
+      console.error('[tenant-rbac] Could not record the identity binding for a role assignment.')
+    }
     // The tenant check above already limited who reaches this point; keep the owner working.
     return true
   }
@@ -329,17 +386,21 @@ export async function grantRole(input: {
     if (identityTenantId && objectId) {
       file.bindings[email] = { ...file.bindings[email], [tenantId]: { tenantId: identityTenantId, objectId } }
     }
-    await writeToDisk(file)
-    invalidateCache()
-    await appendAudit({
-      action: 'grant',
-      actor: input.actorEmail ?? null,
-      target: email,
-      tenantId,
-      from: prev ?? null,
-      to: input.role,
-      bound: !!(identityTenantId && objectId),
-    })
+    await auditThenApply(
+      {
+        action: 'grant',
+        actor: input.actorEmail ?? null,
+        target: email,
+        tenantId,
+        from: prev ?? null,
+        to: input.role,
+        bound: !!(identityTenantId && objectId),
+      },
+      async () => {
+        await writeToDisk(file)
+        invalidateCache()
+      },
+    )
   })
 }
 
@@ -363,16 +424,20 @@ export async function revokeRole(input: {
       ciDelete(file.bindings[email], input.tenantId)
       if (Object.keys(file.bindings[email]).length === 0) delete file.bindings[email]
     }
-    await writeToDisk(file)
-    invalidateCache()
-    await appendAudit({
-      action: 'revoke',
-      actor: input.actorEmail ?? null,
-      target: email,
-      tenantId: input.tenantId.toLowerCase(),
-      from: prev,
-      to: null,
-    })
+    await auditThenApply(
+      {
+        action: 'revoke',
+        actor: input.actorEmail ?? null,
+        target: email,
+        tenantId: input.tenantId.toLowerCase(),
+        from: prev,
+        to: null,
+      },
+      async () => {
+        await writeToDisk(file)
+        invalidateCache()
+      },
+    )
   })
 }
 

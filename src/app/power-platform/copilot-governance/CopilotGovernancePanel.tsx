@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowPathIcon, CheckCircleIcon, ExclamationTriangleIcon, SparklesIcon } from '@heroicons/react/24/outline'
-import { signIn } from 'next-auth/react'
 
 import PageHeader from '@/app/components/PageHeader'
+import { AccessStateNotice } from '@/components/ui/access-state'
+import type { AccessState } from '@/lib/accessState'
+import { failureFromCaught, throwPanelFailure } from '@/lib/panelFailure'
 
 type Category = 'copilot' | 'modelData' | 'powerAutomate' | 'powerApps' | 'governance'
 
@@ -28,12 +30,6 @@ interface Payload {
   unconfirmedPaths?: string[]
 }
 
-interface ReauthPayload {
-  error?: string
-  reason?: string
-  requiredScopes?: string[]
-}
-
 const CATEGORY_LABELS: Record<Category, string> = {
   copilot: 'Power Apps Copilot',
   powerAutomate: 'Power Automate Copilot',
@@ -46,69 +42,35 @@ const CATEGORY_ORDER: Category[] = ['copilot', 'powerAutomate', 'powerApps', 'mo
 
 type Notice = { tone: 'success' | 'warning'; message: string }
 
-/** Prefer the API's safe `error` text; fall back to the HTTP status. */
-async function readApiError(res: Response, fallback: string): Promise<string> {
-  try {
-    const body = (await res.json()) as { error?: unknown }
-    if (typeof body.error === 'string' && body.error) return body.error
-  } catch {
-    /* non-JSON error body */
-  }
-  return `${fallback} (HTTP ${res.status})`
-}
-
 export default function CopilotGovernancePanel() {
   const [data, setData] = useState<ProjectedSetting[]>([])
   const [pending, setPending] = useState<Record<string, boolean>>({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [access, setAccess] = useState<AccessState | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [retrievedAt, setRetrievedAt] = useState<string | null>(null)
-
-  const redirectToConsent = useCallback(async (requiredScopes: string[]) => {
-    const scope = requiredScopes.length > 0 ? requiredScopes.join(' ') : 'https://service.powerapps.com/.default'
-    await signIn('azure-ad', { callbackUrl: window.location.href }, { scope })
-  }, [])
-
-  const handleReauth = useCallback(
-    async (res: Response) => {
-      let payload: ReauthPayload | null = null
-      try {
-        payload = (await res.json()) as ReauthPayload
-      } catch {
-        payload = null
-      }
-
-      if (payload?.error === 'reauth_required') {
-        await redirectToConsent(payload.requiredScopes ?? [])
-        return true
-      }
-
-      return false
-    },
-    [redirectToConsent]
-  )
 
   const load = useCallback(async () => {
     setLoading(true)
     setError(null)
+    setAccess(null)
     try {
       const res = await fetch('/api/power-platform/governance/copilot-settings', { cache: 'no-store' })
-      if (!res.ok) {
-        if (res.status === 401 && (await handleReauth(res.clone()))) return
-        throw new Error(await readApiError(res, 'Unable to read tenant settings'))
-      }
+      if (!res.ok) await throwPanelFailure(res, 'tenant Copilot governance settings')
       const payload = (await res.json()) as Payload
       setData(payload.settings ?? [])
       setRetrievedAt(payload.retrievedAt ?? null)
       setPending({})
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load Copilot governance settings')
+      const failure = failureFromCaught(err, 'Failed to load Copilot governance settings')
+      setError(failure.access ? null : failure.message)
+      setAccess(failure.access)
     } finally {
       setLoading(false)
     }
-  }, [handleReauth])
+  }, [])
 
   useEffect(() => {
     void load()
@@ -146,6 +108,7 @@ export default function CopilotGovernancePanel() {
   const save = async () => {
     setSaving(true)
     setError(null)
+    setAccess(null)
     setNotice(null)
     try {
       const updates = Object.entries(pending).map(([path, value]) => ({ path, value }))
@@ -154,10 +117,7 @@ export default function CopilotGovernancePanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ updates }),
       })
-      if (!res.ok) {
-        if (res.status === 401 && (await handleReauth(res.clone()))) return
-        throw new Error(await readApiError(res, 'Update failed'))
-      }
+      if (!res.ok) await throwPanelFailure(res, 'tenant Copilot governance settings')
       const payload = (await res.json()) as Payload
       const updatePaths = new Set(updates.map((update) => update.path))
       const unconfirmedPaths = (payload.unconfirmedPaths ?? (payload.confirmationFailed || !payload.settings ? updates.map((update) => update.path) : []))
@@ -189,7 +149,9 @@ export default function CopilotGovernancePanel() {
       }
       setNotice({ tone: 'success', message: `Applied ${updates.length} change${updates.length === 1 ? '' : 's'}.` })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save changes')
+      const failure = failureFromCaught(err, 'Failed to save changes')
+      setError(failure.access ? null : failure.message)
+      setAccess(failure.access)
     } finally {
       setSaving(false)
     }
@@ -220,10 +182,12 @@ export default function CopilotGovernancePanel() {
         className="mb-0"
         scope="Tenant (read from the Business Application Platform API)"
         updatedAt={retrievedAt}
-        stale={Boolean(error && data.length > 0)}
+        stale={Boolean((error || access) && data.length > 0)}
         onRefresh={() => load()}
         refreshing={loading}
       />
+
+      {access && <AccessStateNotice state={access} headingLevel={3} onRetry={() => void load()} />}
 
       {error && (
         <div className="rounded-md border border-(--portal-standard-danger-text)/30 bg-(--portal-standard-danger-bg) text-(--portal-standard-danger-text) px-4 py-3 text-sm flex items-start gap-2">

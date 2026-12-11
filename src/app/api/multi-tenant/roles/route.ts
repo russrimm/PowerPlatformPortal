@@ -20,16 +20,19 @@ import {
   isOperatorTenantSession,
   listAllOverrides,
   revokeRole,
+  TenantRoleAuditError,
 } from '@/lib/rbac/tenant-rbac'
 import { GrantRoleSchema, RevokeRoleSchema } from '@/lib/schemas/multi-tenant'
-import { logSensitiveActionSuccess, logSensitiveActionFailure } from '@/lib/securityAudit'
+import { logSensitiveActionFailure, persistAuditOutcome } from '@/lib/securityAudit'
 import { getRoleFromSession } from '@/lib/rbac'
 import { getTenant } from '@/lib/tenants/registry'
 import type { Session } from 'next-auth'
 
-// tenant-rbac maintains its own append-only JSONL sink, but privileged-role
-// changes also belong in the portal-wide audit trail so they surface alongside
-// every other sensitive action.
+// tenant-rbac keeps its own append-only JSONL log and refuses a change it
+// cannot record (the entry is written first). The portal-wide audit trail also
+// gets a record so role changes surface alongside every other sensitive action;
+// that record is written after the change, so if it cannot be saved the change
+// stands and the response says so (`auditRecorded: false`).
 const TENANT_RBAC_UPSTREAM = 'portal/rbac/tenant-overrides'
 
 /**
@@ -44,6 +47,13 @@ async function requireTenantManagement(session: Session, tenantId: string): Prom
     return NextResponse.json({ error: 'Forbidden', message: 'Insufficient permissions for this tenant.' }, { status: 403 })
   }
   return null
+}
+
+function roleAuditUnavailable(error: TenantRoleAuditError) {
+  return NextResponse.json(
+    { error: error.message, code: error.code, changeApplied: false },
+    { status: 503 }
+  )
 }
 
 export async function GET() {
@@ -111,14 +121,16 @@ export async function POST(request: NextRequest) {
         actorRole: getRoleFromSession(session),
       },
     })
+    if (err instanceof TenantRoleAuditError) return roleAuditUnavailable(err)
     throw err
   }
 
-  await logSensitiveActionSuccess({
+  const auditRecorded = await persistAuditOutcome({
     request,
     session,
     operation: 'TenantRoleGrant',
     service: 'Portal',
+    resultStatus: 'success',
     targetType: 'tenantRoleOverride',
     targetId: parsed.data.tenantId,
     details: {
@@ -129,7 +141,7 @@ export async function POST(request: NextRequest) {
       action: parsed.data.role,
     },
   })
-  return NextResponse.json({ ok: true })
+  return NextResponse.json({ ok: true, auditRecorded })
 }
 
 export async function DELETE(request: NextRequest) {
@@ -177,14 +189,16 @@ export async function DELETE(request: NextRequest) {
         actorRole: getRoleFromSession(session),
       },
     })
+    if (err instanceof TenantRoleAuditError) return roleAuditUnavailable(err)
     throw err
   }
 
-  await logSensitiveActionSuccess({
+  const auditRecorded = await persistAuditOutcome({
     request,
     session,
     operation: 'TenantRoleRevoke',
     service: 'Portal',
+    resultStatus: 'success',
     targetType: 'tenantRoleOverride',
     targetId: parsed.data.tenantId,
     details: {
@@ -192,5 +206,5 @@ export async function DELETE(request: NextRequest) {
       actorRole: getRoleFromSession(session),
     },
   })
-  return NextResponse.json({ ok: true })
+  return NextResponse.json({ ok: true, auditRecorded })
 }
