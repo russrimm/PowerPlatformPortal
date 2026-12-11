@@ -6,7 +6,7 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/dal/session', () => ({ verifySession: mocks.session }))
 vi.mock('@/lib/dal/tenant-context', () => ({ getRequestedTenantId: mocks.selected }))
 vi.mock('@/lib/tenants/registry', () => ({ getTenant: mocks.tenant }))
-vi.mock('@/lib/rbac/tenant-rbac', () => ({ resolveRoleForUserInTenant: mocks.role }))
+vi.mock('@/lib/rbac/tenant-rbac', () => ({ resolveRoleForSession: mocks.role }))
 vi.mock('@/lib/accountTenant', () => ({ requireAccountTenantId: mocks.account }))
 vi.mock('@/lib/redis/client', () => ({
   createRedisClient: () => null, isRedisEnabledForRuntime: () => false,
@@ -25,11 +25,14 @@ describe('verified organization versus explicitly authorized resource scope', ()
       vi.stubEnv(`RBAC_${role}_EMAILS`, '')
       vi.stubEnv(`RBAC_${role}_DOMAINS`, '')
     }
-    mocks.session.mockResolvedValue({ user: { tenantId: NEW, email: 'admin@example.test', role: 'admin' } })
+    mocks.session.mockResolvedValue({
+      user: { tenantId: NEW, objectId: NEW, email: 'admin@example.test', role: 'admin' },
+    })
     mocks.account.mockResolvedValue(NEW)
     mocks.selected.mockImplementation(async requested => requested ?? NEW)
     mocks.tenant.mockImplementation(async id => [OLD, NEW].includes(id) ? { tenantId: id } : null)
-    mocks.role.mockReset().mockImplementation(async (_email, _tenant, fallback) => fallback)
+    mocks.role.mockReset().mockImplementation(async (session, tenant) =>
+      session.user.tenantId === tenant ? session.user.role : null)
   })
 
   it('uses the verified directory role only in its issuing organization', async () => {

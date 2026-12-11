@@ -24,16 +24,26 @@ const sample = {
   limits: [],
 }
 
+const HOME = '11111111-1111-4111-8111-111111111111'
+const OTHER = '33333333-3333-4333-8333-333333333333'
 const request = (query = '') => new NextRequest(`https://portal.example.test/api/admin/storage-health${query}`)
-const signedInAs = (role: 'admin' | 'operator' | 'viewer') =>
-  mocks.auth.mockResolvedValue({ user: { email: `${role}@example.test`, role } })
+const signedInAs = (role: 'admin' | 'operator' | 'viewer', tenantId = HOME) =>
+  mocks.auth.mockResolvedValue({ user: { email: `${role}@example.test`, role, tenantId } })
 
 beforeEach(() => {
+  vi.stubEnv('HOME_TENANT_ID', HOME)
   mocks.auth.mockReset()
   mocks.report.mockReset().mockResolvedValue(sample)
 })
 
 describe('GET /api/admin/storage-health authorization', () => {
+  it('rejects an administrator issued by another tenant: deployment health is the operator tenant\'s', async () => {
+    signedInAs('admin', OTHER)
+    const response = await GET(request())
+    expect(response.status).toBe(403)
+    expect(mocks.report).not.toHaveBeenCalled()
+  })
+
   it('rejects a signed-out caller with 401 and runs no probe', async () => {
     mocks.auth.mockResolvedValue(null)
     const response = await GET(request())

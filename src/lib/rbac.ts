@@ -1,4 +1,7 @@
 import type { Session } from 'next-auth'
+import {
+  applicableEntries, emailDomain, getOperatorTenantId, normalizeEmail, normalizeGuid, normalizeIdentifier,
+} from '@/lib/identity'
 
 export type PortalRole = 'admin' | 'operator' | 'viewer'
 
@@ -57,6 +60,19 @@ interface RoleClaims {
   appRoles?: readonly string[] | null   // `roles` claim
   directoryRoles?: readonly string[] | null // `wids` claim
   groups?: readonly string[] | null     // `groups` claim (object IDs)
+  /** Verified `tid`. Bootstrap lists apply only to the operator tenant unless an entry is scoped to this tenant. */
+  tenantId?: string | null
+  /** Verified `oid`, matched by the RBAC_*_OBJECT_IDS lists. */
+  objectId?: string | null
+  /** False when the token says the email is unverified; see isEmailTrusted(). */
+  emailTrusted?: boolean
+}
+
+interface EnvIdentity {
+  email?: string | null
+  tenantId?: string | null
+  objectId?: string | null
+  emailTrusted?: boolean
 }
 
 const ROLE_RANK: Record<PortalRole, number> = { admin: 3, operator: 2, viewer: 1 }
@@ -73,14 +89,6 @@ const ROLE_PERMISSIONS: Record<PortalRole, Array<Permission | '*'> > = {
 }
 
 const ROLE_PRIORITY: PortalRole[] = ['admin', 'operator', 'viewer']
-
-function splitEnvList(value: string | undefined): string[] {
-  if (!value) return []
-  return value
-    .split(',')
-    .map(item => item.trim().toLowerCase())
-    .filter(Boolean)
-}
 
 function getDefaultRole(): PortalRole {
   const envRole = (process.env.RBAC_DEFAULT_ROLE || '').toLowerCase()
@@ -139,40 +147,53 @@ export function getRoleFromSession(session: Session | null): PortalRole {
   return getDefaultRole()
 }
 
-export function resolveRoleForEmail(email?: string | null): PortalRole {
-  if (!email) return getDefaultRole()
-  const normalizedEmail = email.toLowerCase()
-  const domain = normalizedEmail.split('@')[1] || ''
-
-  const adminEmails = splitEnvList(process.env.RBAC_ADMIN_EMAILS)
-  const operatorEmails = splitEnvList(process.env.RBAC_OPERATOR_EMAILS)
-  const viewerEmails = splitEnvList(process.env.RBAC_VIEWER_EMAILS)
-  const adminDomains = splitEnvList(process.env.RBAC_ADMIN_DOMAINS)
-  const operatorDomains = splitEnvList(process.env.RBAC_OPERATOR_DOMAINS)
-  const viewerDomains = splitEnvList(process.env.RBAC_VIEWER_DOMAINS)
-
-  const roleMatches: Record<PortalRole, boolean> = {
-    admin: adminEmails.includes(normalizedEmail) || (!!domain && adminDomains.includes(domain)),
-    operator: operatorEmails.includes(normalizedEmail) || (!!domain && operatorDomains.includes(domain)),
-    viewer: viewerEmails.includes(normalizedEmail) || (!!domain && viewerDomains.includes(domain))
-  }
+/**
+ * Role from the RBAC_*_EMAILS, _DOMAINS and _OBJECT_IDS bootstrap lists, else
+ * the default role. The lists apply only to identities whose verified tenant is
+ * the operator tenant (HOME_TENANT_ID), or to entries explicitly scoped as
+ * `<tenant-guid>:<value>`. A missing or malformed tenant fails closed.
+ */
+export function resolveEnvRoleForIdentity(identity: EnvIdentity): PortalRole {
+  const tenantId = normalizeGuid(identity.tenantId)
+  if (!tenantId) return getDefaultRole()
+  const operator = getOperatorTenantId()
+  const email = identity.emailTrusted === false ? null : normalizeEmail(identity.email)
+  const domain = email ? emailDomain(email) : ''
+  const objectId = normalizeGuid(identity.objectId)
 
   for (const role of ROLE_PRIORITY) {
-    if (roleMatches[role]) return role
+    const key = role.toUpperCase()
+    const entries = (list: string, normalize: (value: string) => string | null) =>
+      applicableEntries(process.env[`RBAC_${key}_${list}`], tenantId, operator, normalize, `RBAC_${key}_${list}`)
+    if (
+      (email && entries('EMAILS', normalizeEmail).includes(email))
+      || (domain && entries('DOMAINS', normalizeIdentifier).includes(domain))
+      || (objectId && entries('OBJECT_IDS', normalizeGuid).includes(objectId))
+    ) return role
   }
 
   return getDefaultRole()
 }
 
+/** Email bootstrap lookup bound to the verified tenant. Without a tenant it fails closed to the default role. */
+export function resolveRoleForEmail(email?: string | null, tenantId?: string | null): PortalRole {
+  return resolveEnvRoleForIdentity({ email, tenantId })
+}
+
 /**
  * Resolve a signed-in user's portal role by combining every available signal
- * from their Entra token. Highest-privilege source wins.
+ * from their verified Entra token. Highest-privilege source wins.
+ *
+ * App-role and directory-role claims are issued by the user's own tenant, so
+ * the resulting role is valid for that tenant's context only (see
+ * resolveTenantAccess in rbac/tenant-rbac.ts). The group, email, domain and
+ * object-ID bootstrap lists are additionally bound to the verified tenant.
  *
  * Order (highest wins):
  *   1. Entra `roles` app-role claim mapped via ENTRA_APP_ROLE_TO_PORTAL_ROLE
  *   2. Entra `wids` directory-role claim mapped via ENTRA_DIRECTORY_ROLE_TO_PORTAL_ROLE
  *   3. Entra `groups` claim mapped via RBAC_ADMIN_GROUPS / RBAC_OPERATOR_GROUPS / RBAC_VIEWER_GROUPS env vars
- *   4. Email-based env-var mapping (resolveRoleForEmail)
+ *   4. Email, domain and object-ID env-var mapping (resolveEnvRoleForIdentity)
  *   5. RBAC_DEFAULT_ROLE (or 'viewer')
  */
 export function resolveRoleFromClaims(claims: RoleClaims): PortalRole {
@@ -188,22 +209,21 @@ export function resolveRoleFromClaims(claims: RoleClaims): PortalRole {
     winner = pickHigher(winner, ENTRA_DIRECTORY_ROLE_TO_PORTAL_ROLE[w])
   }
 
-  // 3) Group membership via env vars (group object IDs)
-  if (claims.groups && claims.groups.length > 0) {
-    const adminGroups = splitEnvList(process.env.RBAC_ADMIN_GROUPS)
-    const operatorGroups = splitEnvList(process.env.RBAC_OPERATOR_GROUPS)
-    const viewerGroups = splitEnvList(process.env.RBAC_VIEWER_GROUPS)
-    const groupSet = new Set(claims.groups.map(g => g.toLowerCase()))
-    if (adminGroups.some(g => groupSet.has(g))) winner = pickHigher(winner, 'admin')
-    else if (operatorGroups.some(g => groupSet.has(g))) winner = pickHigher(winner, 'operator')
-    else if (viewerGroups.some(g => groupSet.has(g))) winner = pickHigher(winner, 'viewer')
+  // 3) Group membership via env vars (group object IDs), bound to the verified tenant
+  const tenantId = normalizeGuid(claims.tenantId)
+  if (tenantId && claims.groups && claims.groups.length > 0) {
+    const operator = getOperatorTenantId()
+    const groupSet = new Set(claims.groups.map(g => normalizeGuid(g)).filter((g): g is string => !!g))
+    const inGroup = (role: 'ADMIN' | 'OPERATOR' | 'VIEWER') =>
+      applicableEntries(process.env[`RBAC_${role}_GROUPS`], tenantId, operator, normalizeGuid, `RBAC_${role}_GROUPS`)
+        .some(g => groupSet.has(g))
+    if (inGroup('ADMIN')) winner = pickHigher(winner, 'admin')
+    else if (inGroup('OPERATOR')) winner = pickHigher(winner, 'operator')
+    else if (inGroup('VIEWER')) winner = pickHigher(winner, 'viewer')
   }
 
   if (winner) return winner
 
-  // 4) Email allowlist fallback
-  const emailRole = claims.email ? resolveRoleForEmail(claims.email) : getDefaultRole()
-
-  // resolveRoleForEmail returns default when no match, so this already covers step 5.
-  return emailRole
+  // 4) Email, domain and object-ID bootstrap lists; step 5 (the default role) is their fallback.
+  return resolveEnvRoleForIdentity(claims)
 }

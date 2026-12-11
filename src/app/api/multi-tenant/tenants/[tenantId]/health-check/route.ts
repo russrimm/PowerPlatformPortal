@@ -5,11 +5,12 @@
  * tenant-scoped token. Latency + status are persisted to the registry so the
  * sidebar switcher can render a fresh health badge.
  *
- * Open to any authenticated user (reading health is a low-sensitivity op);
- * the actual probe uses the operator's stored credentials for the tenant.
+ * The probe uses the operator's stored credentials for the tenant, so the caller
+ * must be admitted to that tenant (its own identity or the operator tenant).
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyAuth, UNAUTHORIZED_RESPONSE, requireCsrf, requirePermission } from '@/lib/api-auth'
+import { requireTenantPermission } from '@/lib/rbac/tenant-rbac'
 import { getTenant, updateTenantHealth } from '@/lib/tenants/registry'
 import { tenantGraphFetch } from '@/lib/tenants/tenantFetch'
 import type { TenantHealth } from '@/lib/tenants/types'
@@ -33,6 +34,8 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
   if (!tenantId || !GUID_RE.test(tenantId)) {
     return NextResponse.json({ error: 'Invalid tenantId (must be a GUID)' }, { status: 400 })
   }
+  const tenantDenied = await requireTenantPermission(session, tenantId, 'portal.read')
+  if (tenantDenied) return tenantDenied
   const tenant = await getTenant(tenantId)
   if (!tenant) {
     return NextResponse.json({ error: 'Tenant not found' }, { status: 404 })

@@ -61,6 +61,10 @@ memory and log a warning.
   be changed with `COSMOS_DB_AUDIT_CONTAINER_ID` and
   `COSMOS_DB_USER_SETTINGS_CONTAINER_ID`.
 - Neither container has a time-to-live, so records stay until you remove them.
+- The `user-settings` key (`id` and `/userId`) is the user's email for identities
+  from the operator tenant (`HOME_TENANT_ID`), so existing settings stay readable,
+  and `<tenant-guid>:<object-id>` for identities from any other tenant, because
+  the same email asserted by another tenant is not the same person.
 - Audit writes are best effort by default: a failed write is logged and the
   originating action still succeeds. Routes that call Microsoft or change
   security-relevant state mark their record as required: the response then
@@ -101,17 +105,25 @@ memory and log a warning.
 
 `App_Data/tenant-registry.json` and `App_Data/tenant-rbac.json`, plus the
 append-only change log `App_Data/tenant-rbac-audit.jsonl`. `App_Data` is under
-the portal's working directory. These files are atomic (written to a temporary
+the portal's working directory. `tenant-rbac.json` holds each assignment's email
+lookup key and, once bound, the tenant and object ID of the identity it belongs
+to (see [the identity model](rbac-entra-app-roles.md#identity-model)); treat it as
+containing user identifiers. Files written before binding existed stay valid and
+are bound on first use. These files are atomic (written to a temporary
 file and renamed) but single-writer. A file that cannot be read or parsed makes
 the registry and role lookups fail with an error; the portal never treats it as
 empty and never overwrites it. The change log has no rotation.
 
-**A role change is never made without a record.** A grant or revoke writes its
-change-log entry first and only then changes `tenant-rbac.json`. If the entry
+**A role change is never made without a record.** A grant, a revoke or a
+first-use identity binding writes its change-log entry first and only then
+changes `tenant-rbac.json`. If the entry
 cannot be written (full or read-only disk, permissions), the change is refused:
 nothing changes and the API answers `503` with code `audit_unavailable`
-(`changeApplied: false`). If the change itself then fails, a follow-up
-`grant_failed` or `revoke_failed` entry says so. The portal logs one line per
+(`changeApplied: false`). A first-use binding that cannot be recorded is simply
+not stored; the assignment keeps working unbound for the identities already
+allowed to use it, and binds at the next use once the log is writable again. If
+the change itself then fails, a follow-up
+`grant_failed`, `revoke_failed` or `bind_failed` entry says so. The portal logs one line per
 outage (the error class only, never a user, tenant, path or upstream message) and
 logs again after a write succeeds. A role change also adds a record to the
 portal-wide audit trail (Cosmos DB) after it is made. If that record cannot be
@@ -182,7 +194,7 @@ For a production deployment that should keep its data:
 
 - **Liveness (public, minimal):** `GET /api/auth/check` returns
   `{ ok: true, timestamp }` to anyone and reveals nothing about storage.
-- **Storage readiness (administrators only):** `GET /api/admin/storage-health`.
+- **Storage readiness (administrators from the operator tenant only):** `GET /api/admin/storage-health`.
   Signed-out callers get 401; any role other than administrator gets 403 before
   any backend is contacted. The same data appears as **Storage and durability**
   at the top of **Tenants & roles** (`/multi-tenant/admin`) with a **Check again**

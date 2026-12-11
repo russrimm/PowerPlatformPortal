@@ -45,6 +45,17 @@ export const GrantRoleSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   tenantId: TenantIdSchema,
   role: PortalRoleSchema,
+  // Optional identity binding: the verified tenant and object ID the assignment belongs to.
+  identityTenantId: TenantIdSchema.optional(),
+  objectId: TenantIdSchema.optional(),
+}).superRefine((input, ctx) => {
+  if (!!input.identityTenantId !== !!input.objectId) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [input.identityTenantId ? 'objectId' : 'identityTenantId'],
+      message: 'identityTenantId and objectId must be provided together',
+    })
+  }
 })
 
 export const RevokeRoleSchema = z.object({

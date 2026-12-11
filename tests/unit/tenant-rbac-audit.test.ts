@@ -14,6 +14,7 @@ import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const TENANT = '33333333-3333-4333-8333-333333333333'
+const OID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const SECRET_PATH_FRAGMENT = 'tenant-rbac-audit'
 
 const mocks = vi.hoisted(() => ({
@@ -23,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/api-auth', () => ({
-  verifyAuth: async () => ({ user: { email: 'admin@example.test', role: 'admin' } }),
+  verifyAuth: async () => ({ user: { email: 'admin@example.test', role: 'admin', tenantId: TENANT, objectId: OID } }),
   requirePermission: () => null,
   requireCsrf: () => null,
   getUserEmail: () => 'admin@example.test',
@@ -33,6 +34,9 @@ vi.mock('@/lib/securityAudit', () => ({
   persistAuditOutcome: mocks.persistAuditOutcome,
   logSensitiveActionFailure: mocks.logSensitiveActionFailure,
 }))
+vi.mock('@/lib/tenants/registry', () => ({
+  getTenant: async (id: string) => (id.toLowerCase() === TENANT ? { tenantId: TENANT } : null),
+}))
 
 let root: string
 const appData = () => path.join(root, 'App_Data')
@@ -40,6 +44,10 @@ const auditFile = () => path.join(appData(), 'tenant-rbac-audit.jsonl')
 const roleFile = () => path.join(appData(), 'tenant-rbac.json')
 const auditEntries = () =>
   readFileSync(auditFile(), 'utf8').trim().split('\n').map(line => JSON.parse(line) as Record<string, unknown>)
+
+/** The person's own verified identity in the target tenant; its session role is the fallback when no assignment exists. */
+const personSession = { user: { email: 'person@example.test', tenantId: TENANT, objectId: OID, role: 'viewer' } } as never
+const roleOfPerson = (rbac: typeof import('@/lib/rbac/tenant-rbac')) => rbac.resolveRoleForSession(personSession, TENANT)
 
 /** A directory where the log file belongs makes every append fail, the way a read-only or full disk would. */
 function breakAuditLog() {
@@ -67,7 +75,7 @@ describe('tenant role store', () => {
     await rbac.grantRole({ email: 'Person@Example.test', tenantId: TENANT, role: 'operator', actorEmail: 'admin@example.test' })
 
     expect(auditEntries()).toMatchObject([{ action: 'grant', target: 'person@example.test', tenantId: TENANT, from: null, to: 'operator' }])
-    expect(await rbac.resolveRoleForUserInTenant('person@example.test', TENANT, 'viewer')).toBe('operator')
+    expect(await roleOfPerson(rbac)).toBe('operator')
   })
 
   it('refuses a grant when the log cannot be written, and changes nothing', async () => {
@@ -79,7 +87,7 @@ describe('tenant role store', () => {
 
     expect(existsSync(roleFile())).toBe(false)
     rbac._clearCache()
-    expect(await rbac.resolveRoleForUserInTenant('person@example.test', TENANT, 'viewer')).toBe('viewer')
+    expect(await roleOfPerson(rbac)).toBe('viewer')
   })
 
   it('refuses a revoke when the log cannot be written, and keeps the override', async () => {
@@ -92,7 +100,7 @@ describe('tenant role store', () => {
       .rejects.toBeInstanceOf(rbac.TenantRoleAuditError)
 
     rbac._clearCache()
-    expect(await rbac.resolveRoleForUserInTenant('person@example.test', TENANT, 'viewer')).toBe('operator')
+    expect(await roleOfPerson(rbac)).toBe('operator')
   })
 
   it('logs the failure once, without the user, tenant, path or raw error', async () => {
@@ -121,7 +129,24 @@ describe('tenant role store', () => {
 
     expect(auditEntries().map(entry => entry.action)).toEqual(['grant', 'grant_failed'])
     rbac._clearCache()
-    expect(await rbac.resolveRoleForUserInTenant('person@example.test', TENANT, 'viewer')).toBe('viewer')
+    expect(await roleOfPerson(rbac)).toBe('viewer')
+  })
+
+  it('records the first-use identity binding before storing it, and stores none when the log cannot be written', async () => {
+    const rbac = await import('@/lib/rbac/tenant-rbac')
+    await rbac.grantRole({ email: 'person@example.test', tenantId: TENANT, role: 'operator', actorEmail: 'admin@example.test' })
+    rmSync(auditFile(), { force: true })
+    breakAuditLog()
+
+    // The assignment keeps working unbound, but no binding is stored without a record.
+    expect(await roleOfPerson(rbac)).toBe('operator')
+    expect(JSON.parse(readFileSync(roleFile(), 'utf8')).bindings ?? {}).toEqual({})
+
+    rmSync(auditFile(), { recursive: true, force: true })
+    rbac._clearCache()
+    expect(await roleOfPerson(rbac)).toBe('operator')
+    expect(auditEntries()).toMatchObject([{ action: 'bind', target: 'person@example.test', tenantId: TENANT }])
+    expect(JSON.parse(readFileSync(roleFile(), 'utf8')).bindings['person@example.test'][TENANT]).toEqual({ tenantId: TENANT, objectId: OID })
   })
 })
 

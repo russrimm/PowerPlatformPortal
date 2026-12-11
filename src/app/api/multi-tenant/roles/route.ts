@@ -1,9 +1,10 @@
 /**
- * GET    /api/multi-tenant/roles               — list all per-tenant role overrides
+ * GET    /api/multi-tenant/roles               — list per-tenant role overrides for tenants the caller may view
  * POST   /api/multi-tenant/roles               — grant a per-tenant role
  * DELETE /api/multi-tenant/roles?email&tenantId — revoke a per-tenant role
  *
- * All operations require `rbac.manage` (admin) and write to the audit log.
+ * Changes require `rbac.manage` and an identity admitted to the target tenant
+ * (its own tenant or the operator tenant), and write to the audit log.
  */
 import { NextRequest, NextResponse } from 'next/server'
 import {
@@ -15,6 +16,8 @@ import {
 } from '@/lib/api-auth'
 import {
   grantRole,
+  hasTenantPermission,
+  isOperatorTenantSession,
   listAllOverrides,
   revokeRole,
   TenantRoleAuditError,
@@ -22,6 +25,8 @@ import {
 import { GrantRoleSchema, RevokeRoleSchema } from '@/lib/schemas/multi-tenant'
 import { logSensitiveActionFailure, persistAuditOutcome } from '@/lib/securityAudit'
 import { getRoleFromSession } from '@/lib/rbac'
+import { getTenant } from '@/lib/tenants/registry'
+import type { Session } from 'next-auth'
 
 // tenant-rbac keeps its own append-only JSONL log and refuses a change it
 // cannot record (the entry is written first). The portal-wide audit trail also
@@ -29,6 +34,20 @@ import { getRoleFromSession } from '@/lib/rbac'
 // that record is written after the change, so if it cannot be saved the change
 // stands and the response says so (`auditRecorded: false`).
 const TENANT_RBAC_UPSTREAM = 'portal/rbac/tenant-overrides'
+
+/**
+ * A role earned from one tenant's claims governs that tenant only. Managing
+ * roles in a tenant therefore needs the tenant to be registered and the caller
+ * to be issued by it or by the operator tenant.
+ */
+async function requireTenantManagement(session: Session, tenantId: string): Promise<NextResponse | null> {
+  const tenant = await getTenant(tenantId)
+  const own = tenant && session.user?.tenantId?.toLowerCase() === tenant.tenantId.toLowerCase()
+  if (!tenant || !(own || isOperatorTenantSession(session))) {
+    return NextResponse.json({ error: 'Forbidden', message: 'Insufficient permissions for this tenant.' }, { status: 403 })
+  }
+  return null
+}
 
 function roleAuditUnavailable(error: TenantRoleAuditError) {
   return NextResponse.json(
@@ -44,8 +63,12 @@ export async function GET() {
   const permDenied = requirePermission(session, 'rbac.view')
   if (permDenied) return permDenied
 
-  const overrides = await listAllOverrides()
-  return NextResponse.json({ overrides })
+  const all = await listAllOverrides()
+  const visible = new Map<string, boolean>()
+  for (const tenantId of new Set(all.map((o) => o.tenantId.toLowerCase()))) {
+    visible.set(tenantId, await hasTenantPermission(session, tenantId, 'rbac.view'))
+  }
+  return NextResponse.json({ overrides: all.filter((o) => visible.get(o.tenantId.toLowerCase())) })
 }
 
 export async function POST(request: NextRequest) {
@@ -72,12 +95,17 @@ export async function POST(request: NextRequest) {
     )
   }
 
+  const tenantDenied = await requireTenantManagement(session, parsed.data.tenantId)
+  if (tenantDenied) return tenantDenied
+
   try {
     await grantRole({
       email: parsed.data.email,
       tenantId: parsed.data.tenantId,
       role: parsed.data.role,
       actorEmail: getUserEmail(session),
+      identityTenantId: parsed.data.identityTenantId,
+      objectId: parsed.data.objectId,
     })
   } catch (err) {
     await logSensitiveActionFailure({
@@ -137,6 +165,9 @@ export async function DELETE(request: NextRequest) {
       { status: 400 }
     )
   }
+
+  const tenantDenied = await requireTenantManagement(session, parsed.data.tenantId)
+  if (tenantDenied) return tenantDenied
 
   try {
     await revokeRole({
