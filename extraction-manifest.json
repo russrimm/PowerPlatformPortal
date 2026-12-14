@@ -2,6 +2,8 @@
   "source": "russrimm/PortalofPortals",
   "sourceCommit": "9c9c8e8a3d0c5794630358877c548536fd9913e3",
   "standaloneHashes": {
+    "src/app/api/power-platform/environment-variables/route.ts": "c289e7c3fe2f3c801e2070fe2160e27dc0abf9065f3267607ca7f627acc70dff",
+    "src/app/power-platform/environment-variables/page.tsx": "a72665e6d56da6978549e8c3f13f9b4640b41fffb64967e87005d3724b046378",
     "src/app/api/power-platform/environments/route.ts": "f30213c711e93e73a06e591e91e42c14444b71ac1f98aa0259da20ea6c51f3f9",
     "src/app/api/power-platform/apps/route.ts": "4b14b421dc1367d812511ba7537f2f1622323a1543a4e2ac449ee7b2501fc718",
     "src/lib/graphFetch.ts": "3ee3bf20074c62c3dab9f60ef36586a4e1208b64aea28ec3a0ee4bb742d99b20",
