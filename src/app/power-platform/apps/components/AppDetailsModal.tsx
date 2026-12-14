@@ -89,7 +89,10 @@ export interface App {
   type?: string
   tags?: unknown
   appUris?: unknown
-  _appKind?: 'Canvas' | 'ModelDriven'
+  _appKind?: 'Canvas' | 'ModelDriven' | 'Code' | 'Managed' | 'AppBuilder' | 'Other'
+  _kind?: string
+  _kindLabel?: string
+  _kindDetail?: string
   properties: AppProperties
 }
 
@@ -189,7 +192,7 @@ export default function AppDetailsModal({ app, isOpen, onClose, connectorIconMap
               {app.properties.displayName}
             </DialogTitle>
             <DialogDescription className="text-sm text-(--portal-standard-muted) mt-1">
-              {app.properties.appType || (app._appKind === 'ModelDriven' ? 'Model-driven app' : 'Canvas App')}
+              {app.properties.appType || app._kindLabel || (app._appKind === 'ModelDriven' ? 'Model-driven app' : 'Canvas App')}
             </DialogDescription>
           </div>
           <button

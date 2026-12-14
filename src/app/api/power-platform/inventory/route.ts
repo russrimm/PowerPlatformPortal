@@ -7,6 +7,18 @@ import { toClientError } from '@/lib/api-errors'
 import { createScopedMemoryCache, scopeCacheKey } from '@/lib/cache'
 import { invalidBodyResponse } from '@/lib/invalidBodyResponse'
 import { InventoryEnvironmentBodySchema } from '@/lib/schemas/power-platform-writes'
+import { countPowerApps } from '@/lib/power-platform/powerAppsInventory.server'
+import { summarizeInventoryCounts } from '@/lib/power-platform/inventoryCounts'
+
+// Non-app types in the summary. Power Apps of every type are counted separately (see countPowerApps).
+// Power Pages sites are `microsoft.powerpages/sites`; the older `microsoft.powerapps/powerpages`
+// is not an inventory resource type and always counted zero.
+const NON_APP_SUMMARY_TYPES = [
+  "'microsoft.powerautomate/cloudflows'",
+  "'microsoft.copilotstudio/agents'",
+  "'microsoft.powerplatform/chatbots'",
+  "'microsoft.powerpages/sites'",
+]
 
 /**
  * Power Platform Inventory API endpoint
@@ -177,15 +189,7 @@ export async function GET(_request: NextRequest) {
           $type: 'where',
           FieldName: 'type',
           Operator: 'in~',
-          Values: [
-            "'microsoft.powerapps/canvasapps'",
-            "'microsoft.powerapps/modeldrivenapps'",
-            "'microsoft.powerautomate/cloudflows'",
-            "'microsoft.copilotstudio/agents'",
-            "'microsoft.powerapps/powerpages'",
-            "'microsoft.powerapps/connectors'",
-            "'microsoft.powerplatform/chatbots'",
-          ],
+          Values: NON_APP_SUMMARY_TYPES,
         },
         {
           $type: 'summarize',
@@ -247,6 +251,11 @@ export async function GET(_request: NextRequest) {
               'Tenant resource inventory is partially available: Resource Query access is denied, using environment list fallback.',
             totalEnvironments: fallback.totalEnvironments,
             accessDenied,
+            appTypeStatus: {
+              id: 'counts', resourceType: 'microsoft.powerapps/*', label: 'Power Apps (all types)',
+              kinds: ['canvas', 'model-driven', 'code', 'managed', 'app-builder', 'other'],
+              status: 'unavailable', count: 0, truncated: false, reason: 'access_denied',
+            },
           }
 
           inventoryCache.set(cacheKey, fallbackPayload)
@@ -278,11 +287,26 @@ export async function GET(_request: NextRequest) {
     }
 
     const data = await response.json()
-    
-    // Cache successful response
-    inventoryCache.set(cacheKey, data)
-    
-    return NextResponse.json(data)
+    const apps = await countPowerApps({ token })
+    const rows = [...(Array.isArray(data?.data) ? data.data : []), ...apps.rows]
+    const payload = {
+      ...data,
+      data: rows,
+      counts: summarizeInventoryCounts(rows),
+      appTypeStatus: apps.status,
+      // A failed or capped app query is reported, never shown as zero apps.
+      ...(apps.status.status === 'ok' && !apps.status.truncated ? {} : {
+        partial: true,
+        warning: apps.status.status === 'ok'
+          ? 'Power Apps counts reached the page cap, so totals may be understated.'
+          : 'Power Apps counts are unavailable (the app inventory query failed), so app totals are not shown as zero.',
+      }),
+    }
+
+    // Cache only a complete result so a failed app query is retried on the next request.
+    if (!payload.partial) inventoryCache.set(cacheKey, payload)
+
+    return NextResponse.json(payload)
   } catch (error) {
     return toClientError(error, {
       fallback: 'Failed to query Power Platform inventory',
@@ -345,15 +369,7 @@ export async function POST(request: NextRequest) {
           $type: 'where',
           FieldName: 'type',
           Operator: 'in~',
-          Values: [
-            "'microsoft.powerapps/canvasapps'",
-            "'microsoft.powerapps/modeldrivenapps'",
-            "'microsoft.powerautomate/cloudflows'",
-            "'microsoft.copilotstudio/agents'",
-            "'microsoft.powerapps/powerpages'",
-            "'microsoft.powerapps/connectors'",
-            "'microsoft.powerplatform/chatbots'",
-          ],
+          Values: NON_APP_SUMMARY_TYPES,
         },
         {
           $type: 'summarize',
@@ -417,41 +433,21 @@ export async function POST(request: NextRequest) {
 
     const data = await response.json()
     const results = data.value || []
+    const apps = await countPowerApps({ token, environmentId: normalizedEnvId })
 
-    // Transform results into counts object
-    const counts = {
-      canvasApps: 0,
-      modelDrivenApps: 0,
-      agents: 0,
-      flows: 0,
-      powerPages: 0,
-    }
-
-    results.forEach((item: any) => {
-      const type = String(item.type || '').toLowerCase()
-      const count = Number(item.resourceCount) || 0
-
-      if (type.includes('canvasapp')) {
-        counts.canvasApps = count
-      } else if (type.includes('modeldriven')) {
-        counts.modelDrivenApps = count
-      } else if (type.includes('agent')) {
-        counts.agents = count
-      } else if (type.includes('powerpages')) {
-        counts.powerPages = count
-      } else if (type.includes('cloudflow') || type.includes('flow')) {
-        counts.flows = count
-      }
-    })
+    // Transform results into counts object. Apps of every type come from the dedicated app query.
+    const counts = summarizeInventoryCounts([...results, ...apps.rows])
 
     const result = {
       success: true,
       environmentId: normalizedEnvId,
       counts,
+      appTypeStatus: apps.status,
+      ...(apps.status.status === 'ok' && !apps.status.truncated ? {} : { partial: true }),
     }
 
-    // Cache the result
-    inventoryCache.set(cacheKey, result)
+    // Cache only a complete result so a failed app query is retried on the next request.
+    if (!result.partial) inventoryCache.set(cacheKey, result)
 
     return NextResponse.json(result)
   } catch (error) {

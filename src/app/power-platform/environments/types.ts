@@ -59,6 +59,14 @@ export interface EnvironmentsData {
 export interface ResourceCounts {
   canvasApps?: number
   modelDrivenApps?: number
+  codeApps?: number
+  managedApps?: number
+  appBuilderApps?: number
+  otherApps?: number
+  /** Every Power Apps type. Undefined when the app query failed (see appCountsUnavailable). */
+  totalApps?: number
+  /** The Power Apps count query failed, so app counts are unknown, not zero. */
+  appCountsUnavailable?: boolean
   agents?: number
   flows?: number
   desktopFlows?: number
@@ -186,6 +194,8 @@ export interface TenantInventoryData {
   loading: boolean
   data: InventoryResourceItem[] | null
   error: string | null
+  /** The Power Apps count query failed, so app counts are unknown, not zero. */
+  appsUnavailable?: boolean
 }
 
 export interface ApiCollectionResponse<T> {

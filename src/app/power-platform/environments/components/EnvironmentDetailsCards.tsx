@@ -178,7 +178,7 @@ export default function EnvironmentDetailsCards({
           storageHistory={storageHistory?.[baseEnvId] || storageHistory?.[envId] || []}
           flowCount={counts.flows}
           desktopFlowCount={counts.desktopFlows}
-          appsCount={(counts.canvasApps || 0) + (counts.modelDrivenApps || 0)}
+          appsCount={counts.totalApps ?? ((counts.canvasApps || 0) + (counts.modelDrivenApps || 0))}
           canvasAppsCount={counts.canvasApps}
           modelDrivenAppsCount={counts.modelDrivenApps}
           agentsCount={counts.agents}

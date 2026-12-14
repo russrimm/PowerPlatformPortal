@@ -2,10 +2,14 @@
   "source": "russrimm/PortalofPortals",
   "sourceCommit": "9c9c8e8a3d0c5794630358877c548536fd9913e3",
   "standaloneHashes": {
+    "src/app/api/power-platform/inventory/route.ts": "f734c7e122cc39a7a6ef44fcd67ea7bd459534b75774b6c9275b315685d15888",
+    "src/app/power-platform/apps/components/AppDetailsModal.tsx": "9def454e14b1b53f00d151573273bb500bbc049003097bf847ede2f9ed3d4745",
+    "src/app/power-platform/environments/services/resourceCountUtils.ts": "4d43d96deea25ecada6ee7dacf1dcc91624ed0fde9f3b29c65a4420360e77bbe",
+    "src/app/power-platform/environments/types.ts": "edaef522fe7e6368b712b454621797c8955bf2965571623749d2b9960d8cf99f",
     "src/app/api/power-platform/environment-variables/route.ts": "c289e7c3fe2f3c801e2070fe2160e27dc0abf9065f3267607ca7f627acc70dff",
     "src/app/power-platform/environment-variables/page.tsx": "a72665e6d56da6978549e8c3f13f9b4640b41fffb64967e87005d3724b046378",
     "src/app/api/power-platform/environments/route.ts": "f30213c711e93e73a06e591e91e42c14444b71ac1f98aa0259da20ea6c51f3f9",
-    "src/app/api/power-platform/apps/route.ts": "4b14b421dc1367d812511ba7537f2f1622323a1543a4e2ac449ee7b2501fc718",
+    "src/app/api/power-platform/apps/route.ts": "65888c436403273de5ad137e178126d8a51c786132ba0fbd7acacc7fd6da0782",
     "src/lib/graphFetch.ts": "3ee3bf20074c62c3dab9f60ef36586a4e1208b64aea28ec3a0ee4bb742d99b20",
     "src/app/api/auth/check/route.ts": "bf6f32733153a4f2fc9ee19213f030c62c92fc8bad20d4dcc8664e259a3befb7",
     "src/app/power-platform/inventory-reports/inventoryTableView.ts": "f2a8d5caab536cfe6f7ca3cb6b615f099efd989d82ef6bed13eab66b83c2dec8",
@@ -61,7 +65,7 @@
     "src/app/power-platform/copilot-studio/CopilotStudioDashboard.tsx": "86e142aeaa09dfc85fa167781f09281efd02b4b5a08413a15350c16806b17390",
     "src/app/api/power-platform/storage-history/route.ts": "1f34d12f892821b034829c855b4191cc13f14f82b77f623bbf683325be6aad8b",
     "src/app/power-platform/copilot-studio/threat-protection/ThreatProtectionClient.tsx": "db353587d4ba723cf5f2fb9e25fee78b65024b9ca88d7e28d3be70abd8642ae8",
-    "src/app/power-platform/environments/EnvironmentsClient.tsx": "36d54ba8c8ce90b8c87fec04080fd1ea7f680aa5302d87b2c3ace3b27324b333",
+    "src/app/power-platform/environments/EnvironmentsClient.tsx": "80981cdb8c9d4b5702ed53414c05d236f3d5c8d208de0aad4a46963661279e57",
     "src/app/power-platform/environments/page.tsx": "35c398165f242ca6c4e66a4a3e0c88960b16616162ec7180321c9ca72e8579b3",
     "src/app/api/power-platform/dataverse/conversationtranscripts/route.ts": "0dd412a1e9084b9a147e1a173dfb53b9782a610cd8f86bccae43f11b6e0de3a5",
     "src/app/power-platform/environments/components/ConversationModal.tsx": "b592324b93ad41d0ebcd1d19a929fa4d4a1f8784db6a51b6c94994756579df34",
@@ -69,9 +73,9 @@
     "src/app/power-platform/environments/hooks/useModalStates.ts": "31685aae3977ed9846ea587745deae391232377f5edbb1c56aab8f549231a2e5",
     "src/app/power-platform/environments/components/AppsModal.tsx": "5fc29eea0c879ddeb590efae15ebf9da6ee42a06e8d299fb1564b1e6ff2e408c",
     "src/app/power-platform/environments/components/CodeAppsCspSection.tsx": "6e10f10378391f043e7160a3353be6713e1c11dd66cf4a8f8f65588c52a9bbe4",
-    "src/app/power-platform/environments/components/EnvironmentDetailsCards.tsx": "5f6959eca960f0b8e1d3e13ff775df198487cb281b6ac9af94210371a771246c",
+    "src/app/power-platform/environments/components/EnvironmentDetailsCards.tsx": "bd6e47a42faaddc9bbaec85efbb049d0190d8c9d3b09a1b3309858f3e62250ce",
     "src/app/power-platform/environments/components/FlowsModal.tsx": "3d90f9ce84c7cb790406b3aa20889d7d9bcaa6fdcdd0580374475a7a9b66a291",
-    "src/app/power-platform/environments/components/ResourceCountBadges.tsx": "38e6cc8bf6aeaaa5452423ac8c4a3154a27ef4116da550b26c772bbf557c6d77",
+    "src/app/power-platform/environments/components/ResourceCountBadges.tsx": "3b99606af50b7888800ce767fd1e2ee9b15ba121088221efb48a62786b448dca",
     "src/app/power-platform/environments/components/ThreatDetectionSection.tsx": "bf83570b49880fd60f5f847021eca9e38aafd80b503abc6eeec8552569669696",
     "src/app/power-platform/environments/hooks/useDataverseModalActions.ts": "f73a45e1c0830b9b705ec692c7b69dbddafe5902f3a13da644c52e694617e79d",
     "src/app/power-platform/environments/modals/components/AdaptiveCardRenderer.tsx": "d666e8b580f1f034db69fc00d2dbf30a07d47a1ffb89ae8b5418ab516ec55eca",
@@ -116,7 +120,7 @@
     "src/app/power-platform/erd-generator/ERDGeneratorClient.tsx": "7a8c675eb522c8557ebe6071d4421333013e8a786af083c98d901d744afdce92",
     "src/app/power-platform/inventory-reports/components/InventoryRelationshipsReport.tsx": "f5b3bf43a11dfb93a89fe95e10e6d29559cdcd82d51c2eec7d4f2b7fb49ad5a4",
     "src/app/power-platform/licensing/payg-guardrails/components/EnvironmentLimitsPanel.tsx": "e5d2467cdec174bf7fd43003edf8b2a5f465e4a9b5c0ca1397afa9a059ca8cad",
-    "src/app/power-platform/apps/page.tsx": "197e512701020c0c943aa9cae9ef7cd3b336397d800fe5324510dae00625da18",
+    "src/app/power-platform/apps/page.tsx": "d166f0137873f7dbef71628613f159cdd63b4daa97da463dcccda7d3aaea17ca",
     "src/app/api/power-platform/solutions/analyze/route.ts": "ebcf84fc89b2a8cc536d0651b3928e23ad99dcdafaea9d06340cc02487993256",
     "src/app/power-platform/solutions/analyze/SolutionAnalysisClient.tsx": "86d6cabe95dd4e2867fe5d4257965abe5403c18d25ab1feffe2f65e8ec28f618",
     "src/app/power-platform/solutions/analyze/SolutionAnalysisReport.tsx": "bf6f94ee1de162639f9cddc4a4373f096d1b2bb4338c3c48e0cc106a109430dc"
@@ -1073,7 +1077,7 @@
     "src/app/power-platform/user-access/page.tsx": "8d982eb709f3b4ba65d3baf5313675177ff632647db7865d2c2aaf95eb044100"
   },
   "themeHashes": {
-    "src/app/globals.css": "4c9ec1fa120a52a28a14c80def31a4195077729e2a2ea272974d13c63656012c",
+    "src/app/globals.css": "1306931d60ce575f45bf9c18d4610b0e6a2e03730de78f0907385e0785aed641",
     "src/app/components/ThemeProvider.tsx": "95a689b9864e1bfb367c2db5990267737518e02a59886c9ccf12f7c635b7ced4",
     "src/app/components/ThemeSelector.tsx": "ac101feddc7714cfa8e8c6bce14389b3a60dc0a567f94842bb99267874606fe2"
   }

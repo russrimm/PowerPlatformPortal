@@ -384,7 +384,9 @@ function PowerPlatformEnvironmentsContent({ initialEnvironments, initialUpdatedA
           ? toInventoryItems(Array.isArray(json.value) ? json.value : json.data)
           : []
         console.log('[Environments] Inventory data loaded:', inventoryData.length, 'items')
-        setTenantInventoryData({ loading: false, data: inventoryData, error: null })
+        const appsUnavailable = isObjectRecord(json) && isObjectRecord(json.appTypeStatus)
+          && json.appTypeStatus.status === 'unavailable'
+        setTenantInventoryData({ loading: false, data: inventoryData, error: null, appsUnavailable })
       })
       .catch(e => {
         console.warn('[Environments] Inventory unavailable:', getErrorMessage(e))
@@ -402,7 +404,7 @@ function PowerPlatformEnvironmentsContent({ initialEnvironments, initialUpdatedA
     environmentsData.value.forEach(env => {
       const envId = env.name || env.id
       if (!envId) return
-      const counts = getCountsFromInventoryData(tenantInventoryData?.data, envId)
+      const counts = getCountsFromInventoryData(tenantInventoryData?.data, envId, { appsUnavailable: tenantInventoryData.appsUnavailable })
       if (counts) {
         newCounts[envId] = counts
       }
@@ -414,7 +416,7 @@ function PowerPlatformEnvironmentsContent({ initialEnvironments, initialUpdatedA
         ...newCounts
       }))
     }
-  }, [tenantInventoryData?.data, environmentsData?.value])
+  }, [tenantInventoryData?.data, tenantInventoryData.appsUnavailable, environmentsData?.value])
   
   // Memoized calculations for summary tab using custom hook
   const summaryData = useEnvironmentSummary(environmentsData?.value, envTransient, isDevelopment)
@@ -932,7 +934,7 @@ function PowerPlatformEnvironmentsContent({ initialEnvironments, initialUpdatedA
                   fetchConnectionReferences={(instanceUrl) => fetchConnectionReferences(instanceUrl ?? null)}
                   setOrgSettingsModal={setOrgSettingsModal}
                   ensureEnvDetails={ensureEnvDetails}
-                  getCountsFromInventoryData={(envId) => getCountsFromInventoryData(tenantInventoryData?.data, envId)}
+                  getCountsFromInventoryData={(envId) => getCountsFromInventoryData(tenantInventoryData?.data, envId, { appsUnavailable: tenantInventoryData.appsUnavailable })}
                   setEnvResourceCounts={setEnvResourceCounts}
                   toggleExpanded={toggleExpanded}
                   handleGrantSpnAccess={handleGrantSpnAccess}
