@@ -8,7 +8,12 @@
  *   ?workload=powerApps|powerAutomate|copilotStudio
  *   &view=summary|timeseries
  *   &from=YYYY-MM-DD&to=YYYY-MM-DD
- *   [&top=50][&orderby=ActiveUsers desc][&timeGrain=Day|Week|Month]
+ *   [&top=50][&orderby=ActiveUsers desc][&timeGrain=Day|Week|Month][&refresh=true]
+ *
+ * For `workload=powerAutomate&view=summary` the response adds `owners` when the caller has
+ * `portal.read`: the owner of each flow in the rows, resolved from Power Platform inventory and
+ * Microsoft Graph (see `@/lib/power-platform/usageFlowOwners.server`). `refresh=true` drops the
+ * caller's cached lookup.
  *
  * Upstream shapes (captured from PPAC):
  *   GET https://{tenantHost}/usage/PowerAppsUsage(from=2026-07-08,to=2026-08-05)
@@ -26,9 +31,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 
-import { verifyAuth, UNAUTHORIZED_RESPONSE } from '@/lib/api-auth'
+import { verifyAuth, UNAUTHORIZED_RESPONSE, hasPermissionForSession } from '@/lib/api-auth'
 import { toClientError } from '@/lib/api-errors'
 import { logger } from '@/lib/logger'
+import { loadUsageFlowOwners } from '@/lib/power-platform/usageFlowOwners.server'
 import {
   buildUsageUrl,
   fetchUsage,
@@ -99,6 +105,7 @@ const QuerySchema = z
     top: z.coerce.number().int().min(1).max(500).default(50),
     orderby: OrderBy.optional(),
     timeGrain: z.enum(['Day', 'Week', 'Month']).default('Day'),
+    refresh: z.enum(['true', 'false']).optional(),
   })
   .refine((v) => v.from <= v.to, {
     message: '`from` must be on or before `to`',
@@ -119,6 +126,7 @@ export async function GET(request: NextRequest) {
     top: searchParams.get('top') ?? undefined,
     orderby: searchParams.get('orderby') ?? undefined,
     timeGrain: searchParams.get('timeGrain') ?? undefined,
+    refresh: searchParams.get('refresh') ?? undefined,
   })
 
   if (!parsed.success) {
@@ -128,7 +136,7 @@ export async function GET(request: NextRequest) {
     )
   }
 
-  const { workload, view, from, to, top, orderby, timeGrain } = parsed.data
+  const { workload, view, from, to, top, orderby, timeGrain, refresh } = parsed.data
 
   try {
     const token = await getPowerPlatformTokenForUser()
@@ -165,6 +173,18 @@ export async function GET(request: NextRequest) {
     }
     const value = record.value as unknown[]
 
+    // The usage dataset names a flow by ID only. A lookup problem is reported in `owners`, never as
+    // a failure of the usage rows themselves, so a degraded owner column cannot hide the usage data.
+    const owners =
+      workload === 'powerAutomate' && view === 'summary' && hasPermissionForSession(session, 'portal.read')
+        ? await loadUsageFlowOwners({
+            rows: value.filter(isRecord),
+            powerPlatformToken: token,
+            session,
+            forceRefresh: refresh === 'true',
+          })
+        : null
+
     return NextResponse.json({
       workload,
       view,
@@ -175,6 +195,7 @@ export async function GET(request: NextRequest) {
       // Null when the service omits `@odata.count`; the row count of one page is not a total.
       count: typeof record['@odata.count'] === 'number' ? record['@odata.count'] : null,
       value,
+      ...(owners ? { owners } : {}),
     })
   } catch (error) {
     return toClientError(error, {

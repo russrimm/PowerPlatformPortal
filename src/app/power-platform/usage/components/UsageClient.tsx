@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import {
   CartesianGrid,
   Legend,
@@ -15,9 +15,19 @@ import { ChartBarIcon } from '@heroicons/react/24/outline'
 
 import PageHeader from '@/app/components/PageHeader'
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
-import { useApiData } from '@/lib/apiClient'
+import { fetcher, useApiData } from '@/lib/apiClient'
 import type { EnvironmentsData } from '@/app/power-platform/environments/types'
 import { buildCsv } from '@/lib/dataverse/auditExport'
+import {
+  describeFlowOwner,
+  describeFlowOwnerLookupProblem,
+  findUsageResourceIdColumn,
+  flowOwnerExportValues,
+  flowOwnerSortValue,
+  ownerForFlow,
+  type FlowOwner,
+  type FlowOwnerLookup,
+} from '@/lib/power-platform/usageFlowOwners'
 
 type Workload = 'powerApps' | 'powerAutomate' | 'copilotStudio'
 type TimeGrain = 'Day' | 'Week' | 'Month'
@@ -32,6 +42,8 @@ interface UsageResponse {
   /** Total rows the service reports; null when it does not report one. */
   count: number | null
   value: Array<Record<string, unknown>>
+  /** Owner of each flow in `value`; only Power Automate summary responses carry it. */
+  owners?: FlowOwnerLookup
 }
 
 /** The API's maximum page size; the trend always asks for it so a range is not cut short. */
@@ -74,6 +86,9 @@ function normalizeColumnKey(key: string): string {
 
 /** Columns dropped entirely from the usage detail table and CSV export. */
 const HIDDEN_COLUMN_KEYS = new Set(['tenantid'])
+
+/** Key of the synthetic owner column; no upstream usage column uses it. */
+const FLOW_OWNER_COLUMN_KEY = '__flowOwner'
 
 /** Friendly header overrides for columns whose raw name doesn't read well as-is. */
 const COLUMN_LABEL_OVERRIDES: Record<string, string> = {
@@ -236,8 +251,31 @@ function buildUrl(params: {
   return `/api/power-platform/usage?${search.toString()}`
 }
 
-function toCsv(rows: Array<Record<string, unknown>>, columns: string[]): string {
-  return buildCsv(columns, rows.map((row) => columns.map((key) => row[key])))
+interface CsvColumn {
+  header: string
+  value: (row: Record<string, unknown>) => unknown
+}
+
+function toCsv(rows: Array<Record<string, unknown>>, columns: CsvColumn[]): string {
+  return buildCsv(
+    columns.map((column) => column.header),
+    rows.map((row) => columns.map((column) => column.value(row)))
+  )
+}
+
+/** Second line of the owner cell and a tooltip carry the detail; the name or fallback is always shown. */
+function FlowOwnerCell({ owner }: { owner: FlowOwner }) {
+  const description = describeFlowOwner(owner)
+  return (
+    <span className="flex flex-col" title={description.title}>
+      <span className={description.tone === 'warning' ? 'italic text-(--portal-standard-warning-text)' : undefined}>
+        {description.primary}
+      </span>
+      {description.secondary ? (
+        <span className="text-xs text-(--portal-standard-muted)">{description.secondary}</span>
+      ) : null}
+    </span>
+  )
 }
 
 function errorMessage(error: unknown, dataset: string): string {
@@ -262,13 +300,20 @@ export default function UsageClient() {
 
   const validRange = Boolean(from && to && from <= to)
 
+  const bypassServerCache = useRef(false)
+  // Refresh asks the BFF to drop this caller's cached owner lookup; ordinary loads may use it.
+  const summaryFetcher = useCallback(
+    (url: string) => fetcher<UsageResponse>(bypassServerCache.current ? `${url}&refresh=true` : url),
+    []
+  )
+
   const timeseries = useApiData<UsageResponse>(
     validRange ? buildUrl({ workload, view: 'timeseries', from, to, top: TREND_MAX_ROWS, timeGrain }) : null,
     { revalidateOnFocus: false, shouldRetryOnError: false }
   )
   const summary = useApiData<UsageResponse>(
     validRange ? buildUrl({ workload, view: 'summary', from, to, top, timeGrain }) : null,
-    { revalidateOnFocus: false, shouldRetryOnError: false }
+    { revalidateOnFocus: false, shouldRetryOnError: false, fetcher: summaryFetcher }
   )
   const environments = useApiData<EnvironmentsData>('/api/power-platform/environments-for-user', {
     revalidateOnFocus: false,
@@ -327,33 +372,73 @@ export default function UsageClient() {
     return indexed.filter((row) => String(row[environmentColumn] ?? '') === activeEnvironmentFilter)
   }, [summaryRows, environmentColumn, activeEnvironmentFilter])
 
-  const tableColumns = useMemo<DataTableColumn<SummaryRow>[]>(
-    () =>
-      summaryColumns.map((column) => {
-        const key = normalizeColumnKey(column)
-        const numeric = summaryRows.some((row) => typeof row[column] === 'number')
-        return {
-          key: column,
-          header: columnLabel(column),
-          sortable: true,
-          numeric,
-          className: 'whitespace-nowrap',
-          cell: (row) => renderSummaryCell(column, row[column], environmentNames),
-          sortValue: (row) => summarySortValue(key, row[column], environmentNames),
-          exportValue: (row) => row[column],
-        }
-      }),
-    [summaryColumns, summaryRows, environmentNames]
+  const ownerLookup = summary.data?.owners
+  const resourceIdColumn = useMemo(() => findUsageResourceIdColumn(summaryColumns), [summaryColumns])
+  // The owner column needs a lookup result and the flow ID column it is matched on.
+  const ownerColumnAfter = ownerLookup && resourceIdColumn ? resourceIdColumn : null
+  const ownerOf = useCallback(
+    (row: Record<string, unknown>) =>
+      ownerForFlow(ownerLookup, resourceIdColumn ? row[resourceIdColumn] : undefined),
+    [ownerLookup, resourceIdColumn]
   )
+  const ownerProblem = describeFlowOwnerLookupProblem(ownerLookup)
+
+  const tableColumns = useMemo<DataTableColumn<SummaryRow>[]>(() => {
+    const columns: DataTableColumn<SummaryRow>[] = []
+    for (const column of summaryColumns) {
+      const key = normalizeColumnKey(column)
+      const numeric = summaryRows.some((row) => typeof row[column] === 'number')
+      columns.push({
+        key: column,
+        header: columnLabel(column),
+        sortable: true,
+        numeric,
+        className: 'whitespace-nowrap',
+        cell: (row) => renderSummaryCell(column, row[column], environmentNames),
+        sortValue: (row) => summarySortValue(key, row[column], environmentNames),
+        exportValue: (row) => row[column],
+      })
+      if (ownerColumnAfter === column) {
+        columns.push({
+          key: FLOW_OWNER_COLUMN_KEY,
+          header: 'Flow owner',
+          sortable: true,
+          className: 'whitespace-nowrap',
+          cell: (row) => <FlowOwnerCell owner={ownerOf(row)} />,
+          sortValue: (row) => flowOwnerSortValue(ownerOf(row)),
+          exportValue: (row) => flowOwnerExportValues(ownerOf(row)).name,
+        })
+      }
+    }
+    return columns
+  }, [summaryColumns, summaryRows, environmentNames, ownerColumnAfter, ownerOf])
+
+  const exportColumns = useMemo<CsvColumn[]>(() => {
+    const columns: CsvColumn[] = []
+    for (const key of summaryColumns) {
+      columns.push({ header: key, value: (row) => row[key] })
+      if (ownerColumnAfter === key) {
+        columns.push({ header: 'FlowOwner', value: (row) => flowOwnerExportValues(ownerOf(row)).name })
+        columns.push({
+          header: 'FlowOwnerUserPrincipalName',
+          value: (row) => flowOwnerExportValues(ownerOf(row)).userPrincipalName,
+        })
+      }
+    }
+    return columns
+  }, [summaryColumns, ownerColumnAfter, ownerOf])
 
   const refresh = () => {
     timeseries.mutate()
-    summary.mutate()
+    bypassServerCache.current = true
+    void summary.mutate().finally(() => {
+      bypassServerCache.current = false
+    })
   }
 
   const exportCsv = () => {
     if (filteredSummaryRows.length === 0) return
-    const blob = new Blob([toCsv(filteredSummaryRows, summaryColumns)], {
+    const blob = new Blob([toCsv(filteredSummaryRows, exportColumns)], {
       type: 'text/csv;charset=utf-8',
     })
     const url = URL.createObjectURL(blob)
@@ -543,7 +628,13 @@ export default function UsageClient() {
             No usage recorded for this period.
           </p>
         ) : (
-          <DataTable<SummaryRow>
+          <>
+            {ownerProblem ? (
+              <p role="status" className="mb-3 text-sm text-(--portal-standard-warning-text)">
+                {ownerProblem}
+              </p>
+            ) : null}
+            <DataTable<SummaryRow>
             caption={`${activeWorkload.label} usage detail`}
             columns={tableColumns}
             rows={filteredSummaryRows}
@@ -578,6 +669,7 @@ export default function UsageClient() {
               action: 'Sorting and the environment filter apply to the loaded rows only. Increase Rows to include more.',
             }}
           />
+          </>
         )}
       </section>
     </div>
