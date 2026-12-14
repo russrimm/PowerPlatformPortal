@@ -20,7 +20,13 @@ import BotConfigurationPanel from '@/app/power-platform/environments/modals/comp
 import AgentGenerationBadge from '@/components/AgentGenerationBadge'
 import AgentInventoryDetails from '@/components/AgentInventoryDetails'
 import { useBotAnalytics } from '@/app/power-platform/environments/modals/hooks/useBotAnalytics'
-import type { AgentAnalytics, Recommendation, CopilotStudioAgent } from '@/types/agentAnalytics'
+import type {
+  AgentAnalytics,
+  Recommendation,
+  CopilotStudioAgent,
+  TranscriptRetention,
+  TranscriptSampling,
+} from '@/types/agentAnalytics'
 import type { BotComponent } from '@/app/api/power-platform/copilot-studio/components/route'
 import { useConfirm } from '@/components/ui/use-confirm'
 import { buildNativePortalLink } from '@/lib/nativePortalLinks'
@@ -182,7 +188,10 @@ interface AnalyticsState {
   analytics: AgentAnalytics | null
   recommendations: Recommendation[]
   transcriptCount: number
+  /** Older name for "the read stopped before the end of the window"; see `sampling`. */
   cappedAt500: boolean
+  sampling?: TranscriptSampling | null
+  retention?: TranscriptRetention | null
 }
 
 export default function AgentDetailPage() {
@@ -351,14 +360,15 @@ export default function AgentDetailPage() {
 
   const analyticsRequest = useRef(0)
 
-  const loadAnalytics = async () => {
+  const loadAnalytics = async (forceRefresh = false) => {
     if (!instanceUrl || !agentId) return
     const request = analyticsRequest.current + 1
     analyticsRequest.current = request
     setAnalyticsLoading(true)
     setAnalyticsError(null)
     try {
-      const res = await fetch('/api/power-platform/copilot-studio/analytics', {
+      // Refresh must read Dataverse again; without the flag a result cached for up to five minutes is returned.
+      const res = await fetch(`/api/power-platform/copilot-studio/analytics${forceRefresh ? '?refresh=true' : ''}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ instanceUrl, botId: agentId, windowDays: 30, includeTests }),
@@ -539,7 +549,7 @@ export default function AgentDetailPage() {
             ) : CpuChipIcon
           }
           accent="teal"
-          onRefresh={loadAnalytics}
+          onRefresh={() => loadAnalytics(true)}
           refreshing={analyticsLoading}
           actions={
             <>
@@ -1020,6 +1030,9 @@ export default function AgentDetailPage() {
               loading={analyticsLoading}
               error={analyticsError}
               capped={analyticsState.cappedAt500}
+              sampling={analyticsState.sampling}
+              retention={analyticsState.retention}
+              windowDays={30}
             />
             {instanceUrl && (
               <div className="portal-card border rounded-2xl p-5 sm:p-6">

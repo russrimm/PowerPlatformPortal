@@ -8,13 +8,44 @@
  * No React or browser dependencies.
  */
 
-import type { AgentAnalytics, SessionMeta, SessionOutcome, Recommendation, CitationStat } from '@/types/agentAnalytics'
+import type {
+  AgentAnalytics,
+  AgentQualitySignals,
+  SessionMeta,
+  SessionOutcome,
+  Recommendation,
+  CitationStat,
+} from '@/types/agentAnalytics'
+import {
+  activityRole,
+  activityTimeMs,
+  activityValueType,
+  extractTranscriptActivities,
+  toEpochMs,
+  transcriptBatchId,
+} from '@/lib/copilot-studio/transcripts/activities'
+import { parseActivities as parseDebugActivities } from '@/lib/copilot-studio/debugger/parse'
+import type { DebugStep, DebugStepKind } from '@/lib/copilot-studio/debugger/types'
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
 const MS_7D = 7 * 24 * 60 * 60 * 1000
 const MS_30D = 30 * 24 * 60 * 60 * 1000
 const DEFAULT_CHART_DAYS = 30
+/** Step kinds that are an agent calling something outside its own topics. */
+const TOOL_STEP_KINDS: ReadonlySet<DebugStepKind> = new Set<DebugStepKind>([
+  'tool',
+  'connector',
+  'flow',
+  'mcp',
+  'code',
+  'prompt',
+  'connectedAgent',
+])
+const MAX_TOOL_ROWS = 15
+const MAX_ERROR_CODE_ROWS = 10
+/** Free text kept for the comments list is bounded so one long message cannot bloat the response. */
+const MAX_COMMENT_TEXT = 500
 
 const DEPTH_BUCKETS: Array<{ label: string; min: number; max: number }> = [
   { label: '1-2',  min: 1,  max: 2 },
@@ -34,9 +65,17 @@ const DEPTH_BUCKETS: Array<{ label: string; min: number; max: number }> = [
 interface BotActivity {
   type?: string
   name?: string
+  /**
+   * The activity kind (`SessionInfo`, `ConversationInfo`, `IntentRecognition`, ...).
+   * Verified live: this is the discriminator, not `value.type`.
+   */
+  valueType?: string
+  /** Epoch seconds. */
   timestamp?: string | number
+  /** Same instant in epoch milliseconds; present on every activity in live transcripts. */
+  timestampMs?: number
   channelId?: string
-  from?: { role?: string | number; id?: string }
+  from?: { role?: string | number; id?: string; aadObjectId?: string }
   text?: string
   /** Activity payload — for `event` activities `value.type` discriminates the shape. */
   value?: Record<string, unknown> & {
@@ -50,8 +89,10 @@ interface BotActivity {
     startTimeUtc?: string | number
     /** SessionInfo.endTimeUtc — authoritative session end (per doc). */
     endTimeUtc?: string | number
-    /** SessionInfo.type — 'engaged' | 'unengaged' (per doc). */
+    /** SessionInfo.type — 'Engaged' | 'Unengaged' (per doc; capitalized in live transcripts). */
     sessionType?: string
+    /** SessionInfo.impliedSuccess — boolean in live transcripts. */
+    impliedSuccess?: boolean
     isDesignMode?: boolean
     /** ConversationInfo.locale (per doc). */
     locale?: string
@@ -157,6 +198,8 @@ interface MergedSession {
   modifiedon: string | null
   /** Conversation actual start time (used for write-latency calculation). */
   conversationstarttime: string | null
+  /** Conversation start in epoch ms (UTC), falling back to the write time. Drives all day/hour bucketing. */
+  startedAtMs: number | null
   schematype: string | null
   schemaversion: string | null
   /** Number of raw rows that contributed to this session (1 = no split). */
@@ -177,43 +220,15 @@ export interface DeriveAnalyticsOptions {
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 function parseActivities(content: string | null | undefined): BotActivity[] {
-  if (!content) return []
-  try {
-    const parsed: unknown = JSON.parse(content)
-
-    // Format A: direct array
-    if (Array.isArray(parsed)) return parsed as BotActivity[]
-
-    const obj = parsed as Record<string, unknown>
-
-    // Format A2: { activities: [...] }
-    if (Array.isArray(obj.activities)) return obj.activities as BotActivity[]
-
-    // Format B: double-encoded — { text: "<json string with {activities:[...]}" }
-    if (typeof obj.text === 'string') {
-      try {
-        const inner = JSON.parse(obj.text) as Record<string, unknown>
-        if (Array.isArray(inner.activities)) return inner.activities as BotActivity[]
-      } catch {
-        // not valid JSON inside text
-      }
-    }
-
-    return []
-  } catch {
-    return []
-  }
+  return extractTranscriptActivities(content) as BotActivity[]
 }
 
 function isUserRole(activity: BotActivity): boolean {
-  const r = activity.from?.role
-  // Copilot Studio numeric roles per doc: 0 = bot, 1 = user (some runtimes stringify them).
-  return r === 'user' || r === 1 || r === '1'
+  return activityRole(activity) === 'user'
 }
 
 function isBotRole(activity: BotActivity): boolean {
-  const r = activity.from?.role
-  return r === 'bot' || r === 0 || r === '0' || r === 'channel'
+  return activityRole(activity) === 'bot'
 }
 
 function depthBucket(count: number): string {
@@ -235,100 +250,66 @@ function buildDateKeys(days: number, now: number): string[] {
 }
 
 function activityTimestampMs(a: BotActivity): number | null {
-  const ts = a.timestamp
-  if (typeof ts === 'number') {
-    // Doc states timestamps are Epoch seconds, but some runtimes already emit
-    // milliseconds. Heuristic: < 1e12 ⇒ seconds, ≥ 1e12 ⇒ already ms.
-    const ms = ts >= 1e12 ? ts : ts * 1000
-    return Number.isFinite(ms) ? ms : null
-  }
-  if (typeof ts === 'string') {
-    const parsed = Date.parse(ts)
-    if (Number.isFinite(parsed)) return parsed
-    // String that looks like an epoch number
-    const asNum = Number(ts)
-    if (Number.isFinite(asNum)) return asNum >= 1e12 ? asNum : asNum * 1000
-  }
-  return null
+  return activityTimeMs(a)
 }
 
-/** Parse an ISO-or-epoch field returned from a value.type=SessionInfo activity. */
+/** Parse an ISO-or-epoch field returned from a `SessionInfo` activity value. */
 function parseFlexTimestamp(raw: string | number | undefined): number | null {
-  if (raw === undefined || raw === null) return null
-  if (typeof raw === 'number') return raw >= 1e12 ? raw : raw * 1000
-  const parsed = Date.parse(raw)
-  if (Number.isFinite(parsed)) return parsed
-  const asNum = Number(raw)
-  return Number.isFinite(asNum) ? (asNum >= 1e12 ? asNum : asNum * 1000) : null
+  return toEpochMs(raw)
 }
 
 /** Extract `BatchId` from a transcript row's metadata JSON (defaults to 1). */
 function parseBatchId(metadata: string | null | undefined): number {
-  if (!metadata) return 1
-  try {
-    const parsed = JSON.parse(metadata) as { BatchId?: unknown }
-    const raw = parsed?.BatchId
-    const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? parseInt(raw, 10) : NaN
-    return Number.isFinite(n) && n > 0 ? n : 1
-  } catch {
-    return 1
-  }
+  return transcriptBatchId(metadata)
 }
 
 /**
- * Group raw conversationtranscript rows by their true session key
- * (`name` + `conversationstarttime`) and merge their activity arrays in BatchId order.
+ * Merge the rows of one conversation (same `name` + `conversationstarttime`) into
+ * a single session, ordering activities by `Metadata.BatchId`.
  *
- * Why: Copilot Studio splits oversize transcripts across multiple rows. Treating each
- * row as one session double-counts long conversations and undercounts message totals.
+ * Why: Copilot Studio splits oversize transcripts (over 1 MB of `content`) across
+ * several rows. Treating each row as a session double-counts long conversations
+ * and splits their outcome from their messages.
  */
-function mergeBatchedTranscripts(rows: RawTranscript[]): MergedSession[] {
-  const groups = new Map<string, RawTranscript[]>()
+function mergeRowGroup(bucket: RawTranscript[]): MergedSession {
+  const sorted = [...bucket].sort((a, b) => parseBatchId(a.metadata) - parseBatchId(b.metadata))
+  const activities: BotActivity[] = []
+  for (const r of sorted) activities.push(...parseActivities(r.content))
 
-  for (const row of rows) {
-    const startKey = row.conversationstarttime ?? row.createdon ?? ''
-    const nameKey = row.name ?? row.conversationtranscriptid ?? ''
-    const key = `${nameKey}::${startKey}`
-    const bucket = groups.get(key)
-    if (bucket) bucket.push(row)
-    else groups.set(key, [row])
-  }
-
-  const merged: MergedSession[] = []
-  for (const bucket of groups.values()) {
-    const sorted = [...bucket].sort((a, b) => parseBatchId(a.metadata) - parseBatchId(b.metadata))
-    const activities: BotActivity[] = []
-    for (const r of sorted) activities.push(...parseActivities(r.content))
-
-    // Pick earliest createdon, latest modifiedon
-    let earliestCreated = sorted[0].createdon ?? ''
-    let latestModified: string | null = null
-    for (const r of sorted) {
-      if (r.createdon) {
-        if (!earliestCreated || Date.parse(r.createdon) < Date.parse(earliestCreated)) {
-          earliestCreated = r.createdon
-        }
-      }
-      if (r.modifiedon) {
-        if (!latestModified || Date.parse(r.modifiedon) > Date.parse(latestModified)) {
-          latestModified = r.modifiedon
-        }
+  // Pick earliest createdon, latest modifiedon
+  let earliestCreated = sorted[0].createdon ?? ''
+  let latestModified: string | null = null
+  for (const r of sorted) {
+    if (r.createdon) {
+      if (!earliestCreated || Date.parse(r.createdon) < Date.parse(earliestCreated)) {
+        earliestCreated = r.createdon
       }
     }
-
-    merged.push({
-      transcriptId: sorted[0].conversationtranscriptid ?? '',
-      createdon: earliestCreated,
-      modifiedon: latestModified,
-      conversationstarttime: sorted[0].conversationstarttime ?? null,
-      schematype: sorted[0].schematype ?? null,
-      schemaversion: sorted[0].schemaversion ?? null,
-      batchCount: sorted.length,
-      activities,
-    })
+    if (r.modifiedon) {
+      if (!latestModified || Date.parse(r.modifiedon) > Date.parse(latestModified)) {
+        latestModified = r.modifiedon
+      }
+    }
   }
 
-  return merged
+  // `conversationstarttime` is when the conversation began (UTC). `createdon` is when the row
+  // was written, 30 minutes after the last activity, so it shifts late-evening conversations
+  // into the next day. Prefer the start time and fall back to the write time.
+  const startMs = sorted[0].conversationstarttime ? Date.parse(sorted[0].conversationstarttime) : Number.NaN
+  const createdMs = earliestCreated ? Date.parse(earliestCreated) : Number.NaN
+  const startedAtMs = Number.isFinite(startMs) ? startMs : Number.isFinite(createdMs) ? createdMs : null
+
+  return {
+    transcriptId: sorted[0].conversationtranscriptid ?? '',
+    createdon: earliestCreated,
+    modifiedon: latestModified,
+    conversationstarttime: sorted[0].conversationstarttime ?? null,
+    startedAtMs,
+    schematype: sorted[0].schematype ?? null,
+    schemaversion: sorted[0].schemaversion ?? null,
+    batchCount: sorted.length,
+    activities,
+  }
 }
 
 /** True when any activity in the session carries `value.isDesignMode === true`. */
@@ -342,10 +323,19 @@ function isTestSession(activities: BotActivity[]): boolean {
   return false
 }
 
-/** Lowercase the `value.type` discriminator if present, or fall back to activity type. */
+/**
+ * Lowercased activity kind. `valueType` is the discriminator; `value.type` is a
+ * last-resort fallback because `SessionInfo.value.type` is the session type
+ * (`Engaged`/`Unengaged`), not the activity kind.
+ */
 function valueType(a: BotActivity): string {
-  const v = (a.value?.type as string | undefined) ?? ''
-  return v.toLowerCase()
+  return (activityValueType(a) ?? '').toLowerCase()
+}
+
+/** ISO time of a feedback activity. Empty when the activity carries no usable time, never "now". */
+function commentTimestamp(a: BotActivity): string {
+  const ms = activityTimeMs(a)
+  return ms === null ? '' : new Date(ms).toISOString()
 }
 
 /** p95 of a numeric array; returns null when the array is empty. */
@@ -364,10 +354,14 @@ interface SessionAnalysis {
   outcomeAuthoritative: boolean
   /** SessionInfo.outcomeReason when present (Copilot Studio drill-down filter). */
   outcomeReason: string | null
-  /** True when an ImpliedSuccess activity was observed (Studio CSV `IsResolvedImplied`). */
+  /** True when an ImpliedSuccess activity (or `SessionInfo.impliedSuccess`) was observed (Studio CSV `IsResolvedImplied`). */
   impliedSuccess: boolean
-  /** SessionInfo.type when present — 'engaged' | 'unengaged'. */
+  /** SessionInfo.type when present — 'engaged' | 'unengaged' (lowercased). */
   sessionType: string | null
+  /** A handoff to a human agent was recorded (`handoff` activity or `handoff.initiate` event). */
+  handoffSeen: boolean
+  /** A user activity carried an Entra object ID, so the end user signed in. */
+  entraUser: boolean
   messageCount: number
   userMessageCount: number
   /** User questions answered by the bot with a non-empty text reply. */
@@ -573,6 +567,8 @@ function analyzeSession(activities: BotActivity[]): SessionAnalysis {
   let outcomeReason: string | null = null
   let impliedSuccess = false
   let sessionType: string | null = null
+  let handoffSeen = false
+  let entraUser = false
   let turnCount: number | null = null
   let sessionStartMs: number | null = null
   let sessionEndMs: number | null = null
@@ -621,6 +617,8 @@ function analyzeSession(activities: BotActivity[]): SessionAnalysis {
     if (fromId && a.type === 'message' && isUserRole(a)) {
       userIdHashes.add(String(fromId))
     }
+    if (a.from?.aadObjectId && isUserRole(a)) entraUser = true
+    if (a.type === 'handoff' || a.name === 'handoff.initiate') handoffSeen = true
 
     // messageReaction activity (drill-down "Reactions" list)
     if (a.type === 'messageReaction') {
@@ -647,6 +645,7 @@ function analyzeSession(activities: BotActivity[]): SessionAnalysis {
       }
       const tc = a.value?.turnCount
       if (typeof tc === 'number' && Number.isFinite(tc) && tc >= 0) turnCount = tc
+      if (a.value?.impliedSuccess === true) impliedSuccess = true
       const startMs = parseFlexTimestamp(a.value?.startTimeUtc)
       const endMs = parseFlexTimestamp(a.value?.endTimeUtc)
       if (startMs !== null) sessionStartMs = startMs
@@ -674,11 +673,11 @@ function analyzeSession(activities: BotActivity[]): SessionAnalysis {
       if (cmt && cmt.trim().length > 0) {
         const bot = findBotMessage(a.replyToId)
         comments.push({
-          timestamp: typeof a.timestamp === 'string' ? a.timestamp : new Date().toISOString(),
+          timestamp: commentTimestamp(a),
           reaction: null,
-          comment: cmt.trim(),
+          comment: cmt.trim().slice(0, MAX_COMMENT_TEXT),
           userQuery: null,
-          botResponse: bot?.text ?? null,
+          botResponse: bot?.text?.slice(0, MAX_COMMENT_TEXT) ?? null,
         })
       }
     } else if (vt === 'prrsurveyresponse') {
@@ -699,11 +698,11 @@ function analyzeSession(activities: BotActivity[]): SessionAnalysis {
       if (cmt && cmt.trim().length > 0) {
         const bot = findBotMessage(a.replyToId)
         comments.push({
-          timestamp: typeof a.timestamp === 'string' ? a.timestamp : new Date().toISOString(),
+          timestamp: commentTimestamp(a),
           reaction: c,
-          comment: cmt.trim(),
+          comment: cmt.trim().slice(0, MAX_COMMENT_TEXT),
           userQuery: null,
-          botResponse: bot?.text ?? null,
+          botResponse: bot?.text?.slice(0, MAX_COMMENT_TEXT) ?? null,
         })
       }
     } else if (vt === 'intentrecognition') {
@@ -741,20 +740,22 @@ function analyzeSession(activities: BotActivity[]): SessionAnalysis {
     }
   }
 
-  // Outcome classification — prefer SessionInfo when present
+  // Outcome classification — prefer SessionInfo when it names an outcome. Live transcripts report
+  // `outcome: "None"` for sessions that never engaged, so "None" falls through to the session type.
   if (sessionInfoOutcome === 'resolved') {
     outcome = 'resolved'
     outcomeAuthoritative = true
   } else if (sessionInfoOutcome === 'escalated') {
-    // Treat escalations as resolved (handed off successfully) — distinct from abandoned
-    outcome = 'resolved'
+    outcome = 'escalated'
     outcomeAuthoritative = true
   } else if (sessionInfoOutcome === 'abandon' || sessionInfoOutcome === 'abandoned') {
     outcome = 'abandoned'
     outcomeAuthoritative = true
-  } else if (sessionInfoOutcome === 'unengaged') {
+  } else if (sessionInfoOutcome === 'unengaged' || sessionType === 'unengaged') {
     outcome = 'unengaged'
     outcomeAuthoritative = true
+  } else if (handoffSeen) {
+    outcome = 'escalated'
   } else if (userMessages.length <= 1 && botMessages.length === 0) {
     outcome = 'unengaged'
   } else if (botMessages.length === 0) {
@@ -776,7 +777,7 @@ function analyzeSession(activities: BotActivity[]): SessionAnalysis {
       if (botIdx > 0) {
         for (let j = botIdx - 1; j >= 0; j--) {
           if (isUserRole(messages[j]) && typeof messages[j].text === 'string') {
-            cmt.userQuery = messages[j].text ?? null
+            cmt.userQuery = messages[j].text?.slice(0, MAX_COMMENT_TEXT) ?? null
             break
           }
         }
@@ -797,6 +798,8 @@ function analyzeSession(activities: BotActivity[]): SessionAnalysis {
     outcomeReason,
     impliedSuccess,
     sessionType,
+    handoffSeen,
+    entraUser,
     messageCount: messages.length,
     userMessageCount: userMessages.length,
     answeredUserQuestions,
@@ -824,6 +827,29 @@ function analyzeSession(activities: BotActivity[]): SessionAnalysis {
 
 // ── Main aggregation ───────────────────────────────────────────────────────
 
+interface OutcomeCounts {
+  resolved: number
+  escalated: number
+  abandoned: number
+  unengaged: number
+}
+
+function emptyQuality(): AgentQualitySignals {
+  return {
+    escalatedSessions: 0,
+    escalationRate: null,
+    fallbackSessions: 0,
+    fallbackRate: null,
+    unknownIntentTurns: 0,
+    userTurns: 0,
+    sessionsWithEntraUser: 0,
+    sessionsWithoutEntraUser: 0,
+    toolCalls: { sessions: 0, total: 0, failed: 0, byTool: [] },
+    knowledge: { sessions: 0, searches: 0, searchesWithResultCount: 0, searchesWithNoResults: 0 },
+    systemErrors: { sessions: 0, total: 0, byCode: [] },
+  }
+}
+
 function emptyAnalytics(chartDateKeys: string[], rawTranscriptRows: number, includesTestSessions: boolean): AgentAnalytics {
   return {
     totalSessions: 0,
@@ -839,8 +865,8 @@ function emptyAnalytics(chartDateKeys: string[], rawTranscriptRows: number, incl
     durationChange: 0,
     engagementRate: 0,
     avgResponseTimeSeconds: 0,
-    outcomes: { resolved: 0, abandoned: 0, unengaged: 0 },
-    outcomesByDate: chartDateKeys.map((date) => ({ date, resolved: 0, abandoned: 0, unengaged: 0 })),
+    outcomes: { resolved: 0, escalated: 0, abandoned: 0, unengaged: 0 },
+    outcomesByDate: chartDateKeys.map((date) => ({ date, resolved: 0, escalated: 0, abandoned: 0, unengaged: 0 })),
     depthDistribution: DEPTH_BUCKETS.map((b) => ({ range: b.label, count: 0 })),
     hourlyDistribution: Array.from({ length: 24 }, (_, h) => ({ hour: h, count: 0 })),
     responseTimeByDate: chartDateKeys.map((date) => ({ date, avgSeconds: 0 })),
@@ -889,7 +915,170 @@ function emptyAnalytics(chartDateKeys: string[], rawTranscriptRows: number, incl
     durationAuthoritativeRate: 0,
     localeMix: [],
     variablesCaptured: [],
+    quality: emptyQuality(),
   }
+}
+
+// ── Per-session preparation ────────────────────────────────────────────────
+
+/** Signals read with the debugger's activity parser (tool calls, knowledge search, fallback, system errors). */
+interface SessionInsights {
+  toolCalls: Array<{ name: string; kind: DebugStepKind; failed: boolean }>
+  knowledgeSearches: number
+  /** Searches whose trace reported how many results came back. */
+  knowledgeSearchesWithCount: number
+  knowledgeSearchesNoResults: number
+  fallbackTurns: number
+  userTurns: number
+  systemErrorCodes: string[]
+}
+
+/** Everything the aggregation needs from one conversation; the raw activities are not kept. */
+interface PreparedSession {
+  transcriptId: string
+  createdon: string
+  modifiedon: string | null
+  conversationstarttime: string | null
+  startedAtMs: number | null
+  batchCount: number
+  analysis: SessionAnalysis
+  citations: CitationData[]
+  insights: SessionInsights
+}
+
+function flattenSteps(steps: DebugStep[], out: DebugStep[] = []): DebugStep[] {
+  for (const step of steps) {
+    out.push(step)
+    flattenSteps(step.children, out)
+  }
+  return out
+}
+
+function collectInsights(activities: BotActivity[]): SessionInsights {
+  const parsed = parseDebugActivities(activities as unknown[], new Map())
+  const insights: SessionInsights = {
+    toolCalls: [],
+    knowledgeSearches: 0,
+    knowledgeSearchesWithCount: 0,
+    knowledgeSearchesNoResults: 0,
+    fallbackTurns: 0,
+    userTurns: 0,
+    systemErrorCodes: [],
+  }
+  for (const turn of parsed.turns) {
+    if (turn.userMessage) insights.userTurns++
+    if (turn.fallbackTriggered) insights.fallbackTurns++
+    for (const error of turn.systemErrors) insights.systemErrorCodes.push(error.code ?? 'Unspecified')
+    for (const step of flattenSteps(turn.steps)) {
+      if (TOOL_STEP_KINDS.has(step.kind)) {
+        insights.toolCalls.push({ name: step.name, kind: step.kind, failed: step.status === 'failed' })
+      } else if (step.kind === 'knowledge') {
+        insights.knowledgeSearches++
+        const resultCount = step.knowledge?.resultCount
+        if (resultCount !== undefined) {
+          insights.knowledgeSearchesWithCount++
+          if (resultCount === 0) insights.knowledgeSearchesNoResults++
+        }
+      }
+    }
+  }
+  return insights
+}
+
+function prepareSession(merged: MergedSession): PreparedSession {
+  return {
+    transcriptId: merged.transcriptId,
+    createdon: merged.createdon,
+    modifiedon: merged.modifiedon,
+    conversationstarttime: merged.conversationstarttime,
+    startedAtMs: merged.startedAtMs,
+    batchCount: merged.batchCount,
+    analysis: analyzeSession(merged.activities),
+    citations: parseCitations(merged.activities),
+    insights: collectInsights(merged.activities),
+  }
+}
+
+export interface AnalyticsAccumulatorOptions extends DeriveAnalyticsOptions {
+  /**
+   * Set when rows arrive sorted by `conversationstarttime`. A conversation's rows share that
+   * value, so a session is complete once a row with a different start time arrives and its
+   * activities can be released. Leave unset for rows in arbitrary order.
+   */
+  rowsOrderedByStart?: boolean
+}
+
+/**
+ * Folds transcript rows into analytics one conversation at a time.
+ *
+ * Rows of a conversation are grouped by `name` + `conversationstarttime`, merged in
+ * `BatchId` order, reduced to a compact `PreparedSession`, and then discarded. With
+ * `rowsOrderedByStart` the working set is a single conversation, so memory stays bounded
+ * however many pages are read.
+ */
+export class AnalyticsAccumulator {
+  private readonly options: AnalyticsAccumulatorOptions
+  private readonly prepared: PreparedSession[] = []
+  private readonly pending = new Map<string, RawTranscript[]>()
+  private pendingStart: string | null = null
+  private rawRows = 0
+  private testSessionCount = 0
+  private readonly schemaVersions = new Map<string, number>()
+  private readonly schemaTypes = new Map<string, number>()
+
+  constructor(options: AnalyticsAccumulatorOptions = {}) {
+    this.options = options
+  }
+
+  addRows(rows: RawTranscript[]): void {
+    for (const row of rows) {
+      const startKey = row.conversationstarttime ?? row.createdon ?? ''
+      if (this.options.rowsOrderedByStart && this.pendingStart !== null && startKey !== this.pendingStart) {
+        this.flush()
+      }
+      this.pendingStart = startKey
+      this.rawRows++
+      const version = row.schemaversion ?? '(unknown)'
+      const type = row.schematype ?? '(unknown)'
+      this.schemaVersions.set(version, (this.schemaVersions.get(version) ?? 0) + 1)
+      this.schemaTypes.set(type, (this.schemaTypes.get(type) ?? 0) + 1)
+      const key = `${row.name ?? row.conversationtranscriptid ?? ''}::${startKey}`
+      const bucket = this.pending.get(key)
+      if (bucket) bucket.push(row)
+      else this.pending.set(key, [row])
+    }
+  }
+
+  private flush(): void {
+    const includeTests = this.options.includeTests ?? false
+    for (const group of this.pending.values()) {
+      const merged = mergeRowGroup(group)
+      const isTest = isTestSession(merged.activities)
+      if (isTest) this.testSessionCount++
+      if (isTest && !includeTests) continue
+      this.prepared.push(prepareSession(merged))
+    }
+    this.pending.clear()
+    this.pendingStart = null
+  }
+
+  finish(): { analytics: AgentAnalytics; sessions: SessionMeta[] } {
+    this.flush()
+    return aggregatePrepared(
+      this.prepared,
+      {
+        rawRows: this.rawRows,
+        testSessionCount: this.testSessionCount,
+        schemaVersionMix: mixFromMap(this.schemaVersions),
+        schemaTypeMix: mixFromMap(this.schemaTypes),
+      },
+      this.options,
+    )
+  }
+}
+
+function mixFromMap(counts: Map<string, number>): Array<{ value: string; count: number }> {
+  return [...counts.entries()].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count)
 }
 
 export function deriveAnalytics(
@@ -898,31 +1087,39 @@ export function deriveAnalytics(
 ): { analytics: AgentAnalytics; sessions: SessionMeta[] } {
   const options: DeriveAnalyticsOptions =
     typeof optionsOrChartDays === 'number' ? { chartWindowDays: optionsOrChartDays } : optionsOrChartDays
+  const accumulator = new AnalyticsAccumulator(options)
+  accumulator.addRows(transcripts)
+  return accumulator.finish()
+}
+
+interface AggregateContext {
+  rawRows: number
+  testSessionCount: number
+  schemaVersionMix: Array<{ value: string; count: number }>
+  schemaTypeMix: Array<{ value: string; count: number }>
+}
+
+function aggregatePrepared(
+  mergedSessions: PreparedSession[],
+  context: AggregateContext,
+  options: DeriveAnalyticsOptions,
+): { analytics: AgentAnalytics; sessions: SessionMeta[] } {
   const chartWindowDays = options.chartWindowDays ?? DEFAULT_CHART_DAYS
   const includeTests = options.includeTests ?? false
   const bulkDeleteFailureCount = options.bulkDeleteFailureCount ?? null
+  const { testSessionCount } = context
 
   const now = Date.now()
   const chartDays = Math.max(1, Math.floor(chartWindowDays))
   const chartDateKeys = buildDateKeys(chartDays, now)
 
-  // 1) Merge oversize splits back into real sessions (group by name+conversationstarttime,
-  //    sort batches by metadata.BatchId, concat activities).
-  const allMergedSessions = mergeBatchedTranscripts(transcripts)
-
-  // 2) Partition test-pane sessions (isDesignMode=true) from real traffic.
-  const testSessionCount = allMergedSessions.filter((s) => isTestSession(s.activities)).length
-  const mergedSessions = includeTests
-    ? allMergedSessions
-    : allMergedSessions.filter((s) => !isTestSession(s.activities))
-
   if (mergedSessions.length === 0) {
-    const empty = emptyAnalytics(chartDateKeys, transcripts.length, includeTests)
+    const empty = emptyAnalytics(chartDateKeys, context.rawRows, includeTests)
     empty.testSessionCount = testSessionCount
     empty.bulkDeleteFailureCount = bulkDeleteFailureCount
     // Schema mix from raw rows is still useful even when 0 real sessions remain
-    empty.schemaVersionMix = countBy(transcripts, (t) => t.schemaversion)
-    empty.schemaTypeMix = countBy(transcripts, (t) => t.schematype)
+    empty.schemaVersionMix = context.schemaVersionMix
+    empty.schemaTypeMix = context.schemaTypeMix
     return { analytics: empty, sessions: [] }
   }
 
@@ -944,13 +1141,30 @@ export function deriveAnalytics(
   let durationPrev7 = 0
   let durationCountPrev7 = 0
   const dateMap = new Map<string, { count: number; successful: number; failed: number }>()
-  const outcomeMap = new Map<string, { resolved: number; abandoned: number; unengaged: number }>()
+  const outcomeMap = new Map<string, OutcomeCounts>()
   const hourCounts = new Array<number>(24).fill(0)
   const depthCounts = DEPTH_BUCKETS.map(() => 0)
   const responseTimeMap = new Map<string, { total: number; count: number }>()
-  const outcomes = { resolved: 0, abandoned: 0, unengaged: 0 }
+  const outcomes: OutcomeCounts = { resolved: 0, escalated: 0, abandoned: 0, unengaged: 0 }
   const sessions: SessionMeta[] = []
   const citationsBySession: Array<{ transcriptId: string; citations: CitationData[] }> = []
+
+  // Signals from the debugger activity parser
+  let sessionsWithEntraUser = 0
+  let sessionsWithFallback = 0
+  let fallbackTurns = 0
+  let userTurns = 0
+  let sessionsWithToolCalls = 0
+  let totalToolCalls = 0
+  let failedToolCalls = 0
+  const toolMap = new Map<string, { name: string; kind: DebugStepKind; calls: number; failures: number }>()
+  let sessionsWithKnowledge = 0
+  let knowledgeSearches = 0
+  let knowledgeSearchesWithCount = 0
+  let knowledgeSearchesNoResults = 0
+  let sessionsWithSystemErrors = 0
+  let totalSystemErrors = 0
+  const errorCodeMap = new Map<string, number>()
 
   // New aggregators
   let batchSplitSessions = 0
@@ -973,7 +1187,7 @@ export function deriveAnalytics(
   let impliedSuccessSessions = 0
   const localeMap = new Map<string, number>()
   const variableMap = new Map<string, { count: number; sessionCount: number }>()
-  const intentTopicMap = new Map<string, { count: number; confSum: number; confCount: number }>()
+  const intentTopicMap = new Map<string, { count: number; sessionCount: number; confSum: number; confCount: number }>()
   let lowConfidenceIntents = 0
   let intentEventsWithConf = 0
 
@@ -995,15 +1209,40 @@ export function deriveAnalytics(
 
   // ── Per-session loop ──────────────────────────────────────────────────────
   for (const m of mergedSessions) {
-    const ts = m.createdon ? Date.parse(m.createdon) : NaN
+    const ts = m.startedAtMs ?? Number.NaN
     if (!Number.isFinite(ts)) continue
 
     const delta = now - ts
-    const analysis = analyzeSession(m.activities)
+    const analysis = m.analysis
     citationsBySession.push({
       transcriptId: m.transcriptId,
-      citations: parseCitations(m.activities),
+      citations: m.citations,
     })
+
+    const insights = m.insights
+    if (analysis.entraUser) sessionsWithEntraUser++
+    if (insights.fallbackTurns > 0) sessionsWithFallback++
+    fallbackTurns += insights.fallbackTurns
+    userTurns += insights.userTurns
+    if (insights.toolCalls.length > 0) sessionsWithToolCalls++
+    for (const call of insights.toolCalls) {
+      totalToolCalls++
+      if (call.failed) failedToolCalls++
+      const key = `${call.kind}::${call.name}`
+      const entry = toolMap.get(key) ?? { name: call.name, kind: call.kind, calls: 0, failures: 0 }
+      entry.calls++
+      if (call.failed) entry.failures++
+      toolMap.set(key, entry)
+    }
+    if (insights.knowledgeSearches > 0) sessionsWithKnowledge++
+    knowledgeSearches += insights.knowledgeSearches
+    knowledgeSearchesWithCount += insights.knowledgeSearchesWithCount
+    knowledgeSearchesNoResults += insights.knowledgeSearchesNoResults
+    if (insights.systemErrorCodes.length > 0) sessionsWithSystemErrors++
+    for (const code of insights.systemErrorCodes) {
+      totalSystemErrors++
+      errorCodeMap.set(code, (errorCodeMap.get(code) ?? 0) + 1)
+    }
 
     const isResolved = analysis.outcome === 'resolved'
     if (isResolved) successCount++
@@ -1048,16 +1287,15 @@ export function deriveAnalytics(
       csatHist.set(analysis.csat, (csatHist.get(analysis.csat) ?? 0) + 1)
     }
 
-    // PRR
-    if (analysis.prrAnswered !== null) {
-      prrTotal++
-      if (analysis.prrAnswered) prrYes++
-    }
-
     // Intents
+    const topicsInSession = new Set<string>()
     for (const intent of analysis.intents) {
-      const entry = intentTopicMap.get(intent.topic) ?? { count: 0, confSum: 0, confCount: 0 }
+      const entry = intentTopicMap.get(intent.topic) ?? { count: 0, sessionCount: 0, confSum: 0, confCount: 0 }
       entry.count++
+      if (!topicsInSession.has(intent.topic)) {
+        topicsInSession.add(intent.topic)
+        entry.sessionCount++
+      }
       if (intent.confidence !== null) {
         entry.confSum += intent.confidence
         entry.confCount++
@@ -1151,7 +1389,7 @@ export function deriveAnalytics(
 
     const date = new Date(ts)
     const dateKey = date.toISOString().slice(0, 10)
-    const hour = date.getHours()
+    const hour = date.getUTCHours()
     const bucket = depthBucket(analysis.userMessageCount)
 
     const entry = dateMap.get(dateKey) ?? { count: 0, successful: 0, failed: 0 }
@@ -1160,7 +1398,7 @@ export function deriveAnalytics(
     else entry.failed++
     dateMap.set(dateKey, entry)
 
-    const oEntry = outcomeMap.get(dateKey) ?? { resolved: 0, abandoned: 0, unengaged: 0 }
+    const oEntry = outcomeMap.get(dateKey) ?? { resolved: 0, escalated: 0, abandoned: 0, unengaged: 0 }
     oEntry[analysis.outcome]++
     outcomes[analysis.outcome]++
     outcomeMap.set(dateKey, oEntry)
@@ -1206,6 +1444,7 @@ export function deriveAnalytics(
     return {
       date,
       resolved: value?.resolved ?? 0,
+      escalated: value?.escalated ?? 0,
       abandoned: value?.abandoned ?? 0,
       unengaged: value?.unengaged ?? 0,
     }
@@ -1230,6 +1469,7 @@ export function deriveAnalytics(
     .map(([topic, v]) => ({
       topic,
       count: v.count,
+      sessionCount: v.sessionCount,
       avgConfidence: v.confCount > 0 ? v.confSum / v.confCount : null,
     }))
     .sort((a, b) => b.count - a.count)
@@ -1294,14 +1534,14 @@ export function deriveAnalytics(
       responseTimeByDate,
       citations,
       totalCitationCount,
-      rawTranscriptRows: transcripts.length,
+      rawTranscriptRows: context.rawRows,
       testSessionCount,
       includesTestSessions: includeTests,
       batchSplitSessionCount: batchSplitSessions,
       batchSplitRate: n > 0 ? (batchSplitSessions / n) * 100 : 0,
       tamperedSessionCount: tamperedSessions,
-      schemaVersionMix: countBy(transcripts, (t) => t.schemaversion),
-      schemaTypeMix: countBy(transcripts, (t) => t.schematype),
+      schemaVersionMix: context.schemaVersionMix,
+      schemaTypeMix: context.schemaTypeMix,
       writeLatencyP95Seconds: percentile(writeLatencies, 95),
       enhancedTranscriptsDetected: enhancedDetected,
       bulkDeleteFailureCount,
@@ -1364,22 +1604,41 @@ export function deriveAnalytics(
         .map(([name, { count, sessionCount }]) => ({ name, count, sessionCount }))
         .sort((a, b) => b.count - a.count)
         .slice(0, 25),
+      quality: {
+        escalatedSessions: outcomes.escalated,
+        escalationRate: n > 0 ? (outcomes.escalated / n) * 100 : null,
+        fallbackSessions: sessionsWithFallback,
+        fallbackRate: n > 0 ? (sessionsWithFallback / n) * 100 : null,
+        unknownIntentTurns: fallbackTurns,
+        userTurns,
+        sessionsWithEntraUser,
+        sessionsWithoutEntraUser: n - sessionsWithEntraUser,
+        toolCalls: {
+          sessions: sessionsWithToolCalls,
+          total: totalToolCalls,
+          failed: failedToolCalls,
+          byTool: [...toolMap.values()]
+            .sort((a, b) => b.calls - a.calls || b.failures - a.failures || a.name.localeCompare(b.name))
+            .slice(0, MAX_TOOL_ROWS),
+        },
+        knowledge: {
+          sessions: sessionsWithKnowledge,
+          searches: knowledgeSearches,
+          searchesWithResultCount: knowledgeSearchesWithCount,
+          searchesWithNoResults: knowledgeSearchesNoResults,
+        },
+        systemErrors: {
+          sessions: sessionsWithSystemErrors,
+          total: totalSystemErrors,
+          byCode: [...errorCodeMap.entries()]
+            .map(([code, count]) => ({ code, count }))
+            .sort((a, b) => b.count - a.count || a.code.localeCompare(b.code))
+            .slice(0, MAX_ERROR_CODE_ROWS),
+        },
+      },
     },
     sessions,
   }
-}
-
-/** Count occurrences of a string-valued projection, returning `[{value,count}]` sorted desc. */
-function countBy<T>(items: T[], pick: (item: T) => string | null | undefined): Array<{ value: string; count: number }> {
-  const map = new Map<string, number>()
-  for (const item of items) {
-    const raw = pick(item)
-    const value = raw ?? '(unknown)'
-    map.set(value, (map.get(value) ?? 0) + 1)
-  }
-  return [...map.entries()]
-    .map(([value, count]) => ({ value, count }))
-    .sort((a, b) => b.count - a.count)
 }
 
 // ── Recommendations engine ─────────────────────────────────────────────────
@@ -1387,7 +1646,7 @@ function countBy<T>(items: T[], pick: (item: T) => string | null | undefined): A
 export function getRecommendations(a: AgentAnalytics): Recommendation[] {
   if (a.totalSessions === 0) return []
   const recs: Recommendation[] = []
-  const total = a.outcomes.resolved + a.outcomes.abandoned + a.outcomes.unengaged
+  const total = a.outcomes.resolved + a.outcomes.escalated + a.outcomes.abandoned + a.outcomes.unengaged
   const abandonRate = total > 0 ? (a.outcomes.abandoned / total) * 100 : 0
   const unengagedRate = total > 0 ? (a.outcomes.unengaged / total) * 100 : 0
 
@@ -1542,6 +1801,46 @@ export function getRecommendations(a: AgentAnalytics): Recommendation[] {
       icon: '🗑️',
       title: 'Retention bulk-delete failures',
       description: `${a.bulkDeleteFailureCount} bulk-delete failure${a.bulkDeleteFailureCount !== 1 ? 's' : ''} on conversation transcripts in this environment. Old transcripts may be accumulating beyond retention.`,
+    })
+  }
+
+  const quality = a.quality
+  if (quality.escalationRate !== null && quality.escalatedSessions >= 3 && quality.escalationRate > 20) {
+    recs.push({
+      severity: 'warning',
+      icon: '🧑‍💼',
+      title: 'High escalation rate',
+      description: `${quality.escalationRate.toFixed(0)}% of sessions (${quality.escalatedSessions}) were escalated to a person. Review the topics that trigger the handoff.`,
+    })
+  }
+
+  if (quality.fallbackRate !== null && quality.fallbackSessions >= 3 && quality.fallbackRate > 20) {
+    recs.push({
+      severity: 'warning',
+      icon: '❓',
+      title: 'Agent often does not understand',
+      description: `${quality.fallbackRate.toFixed(0)}% of sessions (${quality.fallbackSessions}) hit an unknown-intent or fallback response. Add topics or knowledge sources for the missed questions.`,
+    })
+  }
+
+  if (quality.toolCalls.total >= 5 && quality.toolCalls.failed / quality.toolCalls.total > 0.1) {
+    const failedPct = (quality.toolCalls.failed / quality.toolCalls.total) * 100
+    recs.push({
+      severity: 'warning',
+      icon: '🔧',
+      title: 'Tool and connector calls are failing',
+      description: `${quality.toolCalls.failed} of ${quality.toolCalls.total} tool, connector, or agent calls (${failedPct.toFixed(0)}%) reported a failure. Check connection health and permissions.`,
+    })
+  }
+
+  const knowledge = quality.knowledge
+  if (knowledge.searchesWithResultCount >= 5 && knowledge.searchesWithNoResults / knowledge.searchesWithResultCount > 0.3) {
+    const noResultPct = (knowledge.searchesWithNoResults / knowledge.searchesWithResultCount) * 100
+    recs.push({
+      severity: 'info',
+      icon: '📚',
+      title: 'Knowledge searches return nothing',
+      description: `${noResultPct.toFixed(0)}% of knowledge searches that reported a result count returned none. Check that the sources cover what users ask.`,
     })
   }
 

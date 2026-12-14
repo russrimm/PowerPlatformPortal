@@ -106,10 +106,9 @@ async function fetchEnvironments(): Promise<EnvTarget[]> {
   }
 
   if (!res.ok) {
-    const body = await res.text().catch(() => '')
-    throw Object.assign(new Error(`Environment list HTTP ${res.status}: ${body.slice(0, 200)}`), {
-      status: res.status,
-    })
+    // The body can carry tenant identifiers and request details, so only the status is kept.
+    await res.body?.cancel().catch(() => undefined)
+    throw Object.assign(new Error(`Environment list HTTP ${res.status}`), { status: res.status })
   }
 
   const data = (await res.json()) as { value?: BapEnvironment[] }
@@ -183,6 +182,7 @@ async function scanEnvironment(
     environmentName: env.displayName,
     transcriptsScanned: 0,
     promptsFound: 0,
+    promptsWithoutEntraId: 0,
     truncated: false,
   }
 
@@ -211,14 +211,19 @@ async function scanEnvironment(
     '_bot_conversationtranscriptid_value',
   ].join(',')
 
+  // `createdon` is when a row was written, after the last activity of the conversation, so it
+  // is the right lower bound for a window of activity days: it never excludes a conversation that
+  // began before the cutoff but continued after it. Prompts are then bucketed by their own
+  // activity time. Deactivated rows are skipped.
   const initialUrl =
     `${base}/api/data/v9.2/conversationtranscripts` +
     `?$select=${select}` +
-    `&$filter=${encodeURIComponent(`createdon ge ${cutoffIso}`)}` +
+    `&$filter=${encodeURIComponent(`createdon ge ${cutoffIso} and statecode eq 0`)}` +
     `&$orderby=${encodeURIComponent('createdon desc')}`
 
   let transcriptsScanned = 0
   let promptsFound = 0
+  let promptsWithoutEntraId = 0
   const accumulation = createPromptAccumulation()
   const accumulateOptions = {
     environmentId: env.environmentId,
@@ -241,25 +246,31 @@ async function scanEnvironment(
     fetchPage: (url) => fetchODataJson<ODataPage<RawPromptTranscript>>(url, { headers, timeoutMs: FETCH_TIMEOUT_MS }),
     onPage: (rows) => {
       transcriptsScanned += rows.length
-      promptsFound += accumulatePrompts(accumulation, rows, accumulateOptions).promptsFound
+      const added = accumulatePrompts(accumulation, rows, accumulateOptions)
+      promptsFound += added.promptsFound
+      promptsWithoutEntraId += added.unattributedPrompts
     },
   })
 
   // Continuation batches wait until every first batch (which says whether the
   // session was a test-pane session) has been read, then join the totals.
-  promptsFound += settlePromptBatches(accumulation, accumulateOptions).promptsFound
+  const settled = settlePromptBatches(accumulation, accumulateOptions)
+  promptsFound += settled.promptsFound
+  promptsWithoutEntraId += settled.unattributedPrompts
   for (const [key, bucket] of accumulation.buckets) buckets.set(key, bucket)
 
   const agentNames = promptsFound > 0 ? await fetchAgentNames(base, headers) : emptyAgents
-  const counts = { ...baseStatus, transcriptsScanned, promptsFound }
+  const counts = { ...baseStatus, transcriptsScanned, promptsFound, promptsWithoutEntraId }
 
   if (walk.error !== undefined) {
     const err = walk.error
     if (err instanceof ODataHttpError) {
+      const forbidden = err.status === 401 || err.status === 403
       return {
         status: {
           ...counts,
-          status: err.status === 401 || err.status === 403 ? 'forbidden' : 'error',
+          // A 404 on the collection means the table does not exist here, not that it has no rows.
+          status: forbidden ? 'forbidden' : err.status === 404 ? 'unavailable' : 'error',
           httpStatus: err.status,
         },
         agentNames,
@@ -399,6 +410,7 @@ export async function GET(request: NextRequest) {
         returnedRows: 0,
         truncated: false,
         partial: false,
+        promptsWithoutEntraId: 0,
         userDirectory: { requested: 0, unresolved: 0, lookupIncomplete: false },
         fetchedAt: new Date().toISOString(),
       }, { headers: NO_STORE })
@@ -424,6 +436,7 @@ export async function GET(request: NextRequest) {
           status: 'error',
           transcriptsScanned: 0,
           promptsFound: 0,
+          promptsWithoutEntraId: 0,
           truncated: false,
         })
       }
@@ -437,6 +450,7 @@ export async function GET(request: NextRequest) {
     const returned = includeRows === 'true' ? rows.slice(0, maxRows) : []
     const rowsCapped = includeRows === 'true' && returned.length < rows.length
     const scanTruncated = envSummary.some((e) => e.truncated)
+    const promptsWithoutEntraId = envSummary.reduce((total, e) => total + e.promptsWithoutEntraId, 0)
 
     // The report reads end-user prompt text across every environment, so no
     // result leaves the server unless the record of who ran it is persisted.
@@ -466,6 +480,8 @@ export async function GET(request: NextRequest) {
       truncated: rowsCapped || scanTruncated,
       // Any environment that was not read completely makes every total a lower bound.
       partial: scanTruncated || envSummary.some((e) => e.status !== 'ok'),
+      // User messages that carry no Entra object ID (anonymous users, or channels that do not report one).
+      promptsWithoutEntraId,
       userDirectory: {
         requested: objectIds.length,
         unresolved: objectIds.filter((id) => !users.has(id)).length,

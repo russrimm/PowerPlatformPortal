@@ -1,6 +1,6 @@
 // Types for Copilot Studio agent analytics — derived from conversation transcripts
 
-export type SessionOutcome = 'resolved' | 'abandoned' | 'unengaged'
+export type SessionOutcome = 'resolved' | 'escalated' | 'abandoned' | 'unengaged'
 
 export interface SessionMeta {
   dateKey: string          // 'YYYY-MM-DD'
@@ -28,8 +28,8 @@ export interface AgentAnalytics {
   /** % sessions where user sent ≥2 messages */
   engagementRate: number
   avgResponseTimeSeconds: number
-  outcomes: { resolved: number; abandoned: number; unengaged: number }
-  outcomesByDate: Array<{ date: string; resolved: number; abandoned: number; unengaged: number }>
+  outcomes: { resolved: number; escalated: number; abandoned: number; unengaged: number }
+  outcomesByDate: Array<{ date: string; resolved: number; escalated: number; abandoned: number; unengaged: number }>
   depthDistribution: Array<{ range: string; count: number }>
   hourlyDistribution: Array<{ hour: number; count: number }>
   responseTimeByDate: Array<{ date: string; avgSeconds: number }>
@@ -119,8 +119,11 @@ export interface AgentAnalytics {
   answeredQuestionRate: number | null
 
   // ── Topic & intent signals ───────────────────────────────────────────────
-  /** Top topics by IntentRecognition trigger count, with mean confidence. */
-  topicTriggerStats: Array<{ topic: string; count: number; avgConfidence: number | null }>
+  /**
+   * Top topics by IntentRecognition trigger count, with mean confidence.
+   * `sessionCount` is the number of distinct sessions that triggered the topic.
+   */
+  topicTriggerStats: Array<{ topic: string; count: number; avgConfidence: number | null; sessionCount?: number }>
   /** % IntentRecognition events with confidence < 0.5. Null when no confidence values present. */
   lowConfidenceIntentRate: number | null
   /** Topic-to-topic redirect counts. */
@@ -157,6 +160,94 @@ export interface AgentAnalytics {
    * Doc-recommended slicing dimension: "Use variables to slice data ... by parsing the variable and its value from the conversation transcript".
    */
   variablesCaptured: Array<{ name: string; count: number; sessionCount: number }>
+
+  /** Outcome, understanding, tool, knowledge, identity, and error signals read from the transcripts. */
+  quality: AgentQualitySignals
+}
+
+/**
+ * Signals a transcript reports about how well the agent served people. Counts cover only the
+ * conversations that were read; the route reports how many that was.
+ */
+export interface AgentQualitySignals {
+  /** Sessions Copilot Studio recorded as escalated (or that handed off to a person). */
+  escalatedSessions: number
+  /** % of sessions escalated. Null when there are no sessions. */
+  escalationRate: number | null
+  /** Sessions with at least one unknown-intent event or fallback topic. */
+  fallbackSessions: number
+  fallbackRate: number | null
+  /** Turns where the agent did not understand the user (UnknownIntent or fallback topic). */
+  unknownIntentTurns: number
+  /** Turns that started with a user message. */
+  userTurns: number
+  /** Sessions whose user activities carried an Entra object ID (signed-in users). */
+  sessionsWithEntraUser: number
+  /** Sessions with no Entra object ID: anonymous, or a channel that does not report it. */
+  sessionsWithoutEntraUser: number
+  toolCalls: {
+    /** Sessions that called at least one tool, connector, flow, MCP server, or other agent. */
+    sessions: number
+    total: number
+    /** Calls whose finish event reported a failure. */
+    failed: number
+    byTool: Array<{ name: string; kind: string; calls: number; failures: number }>
+  }
+  knowledge: {
+    sessions: number
+    searches: number
+    /** Searches whose trace reported a result count; the other searches are unknown, not empty. */
+    searchesWithResultCount: number
+    searchesWithNoResults: number
+  }
+  systemErrors: {
+    sessions: number
+    total: number
+    byCode: Array<{ code: string; count: number }>
+  }
+}
+
+export type TranscriptStopReason =
+  | 'exhausted'
+  | 'row_cap'
+  | 'page_cap'
+  | 'time_budget'
+  | 'invalid_next_link'
+  | 'error'
+
+/** How much of the window was read. `truncated` means the figures describe a sample. */
+export interface TranscriptSampling {
+  /** Dataverse rows read. One conversation can span several rows. */
+  rowsRead: number
+  pagesRead: number
+  rowCap: number
+  /** Rows matching the filter, from `@odata.count`. Dataverse stops counting at 5,000. */
+  totalRows: number | null
+  totalRowsExceedsLimit: boolean
+  truncated: boolean
+  stopReason: TranscriptStopReason
+  windowStart: string
+  windowEnd: string | null
+  /** Start of the oldest conversation read; with `truncated`, history before this is not counted. */
+  oldestConversationStart: string | null
+}
+
+/**
+ * What the environment does with old transcripts, read from the recurring "Bulk Delete
+ * Conversation Transcript Records Older Than N Month(s)" system job. Best effort: it needs an
+ * administrator role, a renamed job is not recognized, and Copilot Studio storage keeps its own
+ * 28-day copy that this cannot see.
+ */
+export interface TranscriptRetention {
+  /** `unreadable`: the caller cannot read system jobs, so nothing is known about retention. */
+  status: 'ok' | 'unreadable'
+  jobFound: boolean
+  /** Age after which the job deletes transcripts, converted at 30 days per month. */
+  retentionDays: number | null
+  retentionLabel: string | null
+  nextRunUtc: string | null
+  /** Outcomes of the most recent runs of the job (up to 30). */
+  recentRuns: { succeeded: number; failed: number; canceled: number }
 }
 
 export interface CitationStat {
