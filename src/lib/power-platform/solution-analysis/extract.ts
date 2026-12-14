@@ -1,19 +1,20 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
-import AdmZip from 'adm-zip'
+import { openSafeZip, SOLUTION_ZIP_LIMITS, ZipLimitError } from './safe-zip'
 import type { ExtractedText, SolutionExtraction, SolutionFileEntry } from './types'
 
 /**
  * Extracts a Power Platform solution ZIP into text buckets plus the nested
  * Canvas App archives, under explicit memory budgets.
  *
- * The previous inline implementation deduplicated with a
- * `first100 + length + last100` fingerprint, which collides readily across the
- * boilerplate-heavy XML that Dataverse emits and silently discarded real files.
- * This uses SHA-256 over the full content instead.
+ * Archive safety (entry count, per-entry and total decompressed size, path
+ * rules, symlinks, compression ratio) is enforced by `safe-zip.ts`. This module
+ * adds the text budget and de-duplicates byte-identical files with SHA-256 over
+ * the full content, so boilerplate-heavy XML is never silently discarded by a
+ * weak fingerprint.
  */
 
-/** Per-file cap. Files larger than this are cataloged but not read. */
+/** Per-file cap for text that is parsed. Larger files are cataloged but not read. */
 const MAX_FILE_BYTES = 2 * 1024 * 1024
 
 /** Ceiling on total text held in memory across all buckets. */
@@ -22,27 +23,20 @@ const MAX_TOTAL_TEXT_BYTES = 48 * 1024 * 1024
 /** Ceiling on total bytes of nested `.msapp` archives retained for analysis. */
 const MAX_CANVAS_ARCHIVE_BYTES = 64 * 1024 * 1024
 
-/** Guards against a zip bomb before any content is read. */
-const MAX_ENTRIES = 25_000
-
 const TEXT_EXTENSIONS = new Set([
-  'js',
-  'ts',
-  'css',
-  'html',
-  'htm',
-  'txt',
-  'md',
-  'yaml',
-  'yml',
-  'csv',
-  'resx',
-  'config',
-  'xaml',
+  'js', 'ts', 'css', 'html', 'htm', 'txt', 'md', 'yaml', 'yml', 'csv', 'resx', 'config', 'xaml',
 ])
 
 function emptyBucket(): ExtractedText {
   return { contents: {}, duplicatePaths: [] }
+}
+
+/** An extraction with nothing in it, for metadata-only analysis. */
+export function emptyExtraction(): SolutionExtraction {
+  return {
+    files: [], directories: [], filesByType: {}, totalFiles: 0, totalUncompressedBytes: 0, archiveBytes: 0,
+    xml: emptyBucket(), json: emptyBucket(), text: emptyBucket(), canvasArchives: {}, warnings: [], partial: false,
+  }
 }
 
 function extensionOf(path: string): string {
@@ -53,35 +47,10 @@ function extensionOf(path: string): string {
 }
 
 /**
- * Rejects absolute paths and `..` traversal.
- *
- * Nothing here writes to disk, but a traversal path would let a hostile archive
- * overwrite a legitimate entry's key in the content maps and hide it from the
- * analyzers.
- */
-function isSafeEntryPath(path: string): boolean {
-  if (!path) return false
-  if (path.startsWith('/') || path.startsWith('\\')) return false
-  if (/^[a-zA-Z]:[\\/]/.test(path)) return false
-  return !path.split(/[\\/]/).includes('..')
-}
-
-/** True when the buffer starts with a local file header (`PK\x03\x04`). */
-function looksLikeZip(buffer: Buffer): boolean {
-  return (
-    buffer.length >= 4 &&
-    buffer[0] === 0x50 &&
-    buffer[1] === 0x4b &&
-    buffer[2] === 0x03 &&
-    buffer[3] === 0x04
-  )
-}
-
-/**
  * Reads a solution archive.
  *
  * @param buffer Raw `.zip` bytes.
- * @throws When the buffer is not a readable ZIP archive.
+ * @throws When the buffer is not a readable ZIP archive or exceeds the size cap.
  */
 export function extractSolution(buffer: Buffer): SolutionExtraction {
   const extraction: SolutionExtraction = {
@@ -96,129 +65,102 @@ export function extractSolution(buffer: Buffer): SolutionExtraction {
     text: emptyBucket(),
     canvasArchives: {},
     warnings: [],
+    partial: false,
   }
 
-  if (!looksLikeZip(buffer)) {
-    throw new Error(
-      'That file is not a ZIP archive. Export the solution from the Power Apps maker portal and upload the .zip.',
-    )
-  }
-
-  let zip: AdmZip
-  let entries: AdmZip.IZipEntry[]
+  let zip
   try {
-    zip = new AdmZip(buffer)
-    entries = zip.getEntries()
+    zip = openSafeZip(buffer, SOLUTION_ZIP_LIMITS)
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error)
-    throw new Error(`The solution archive could not be opened: ${detail}`)
+    if (error instanceof ZipLimitError) {
+      throw new Error(
+        error.message === 'The file is not a ZIP archive.'
+          ? 'That file is not a ZIP archive. Export the solution from the Power Apps maker portal and upload the .zip.'
+          : error.message,
+      )
+    }
+    throw error
   }
+  extraction.warnings.push(...zip.warnings)
+  extraction.partial = zip.partial
 
-  if (entries.length === 0) {
-    throw new Error('The solution archive is empty.')
-  }
-
-  if (entries.length > MAX_ENTRIES) {
-    extraction.warnings.push(
-      `Archive contains ${entries.length} entries; only the first ${MAX_ENTRIES} were examined.`,
-    )
-    entries = entries.slice(0, MAX_ENTRIES)
-  }
-
-  // Content hash → first path that produced it, so duplicates are reported
-  // rather than silently dropped.
   const seenContent = new Map<string, string>()
   let textBudget = MAX_TOTAL_TEXT_BYTES
   let canvasBudget = MAX_CANVAS_ARCHIVE_BYTES
 
-  const readEntry = (entry: AdmZip.IZipEntry, containerPath?: string) => {
-    const path = entry.entryName
-
-    if (!isSafeEntryPath(path)) {
-      extraction.warnings.push(`Skipped unsafe archive path: ${path}`)
-      return
-    }
+  for (const entry of zip.entries) {
+    const path = entry.name
 
     if (entry.isDirectory) {
       extraction.directories.push(path.replace(/\/$/, ''))
-      return
+      continue
     }
 
-    const size = entry.header.size
     const extension = extensionOf(path)
-    const file: SolutionFileEntry = { path, size, extension }
-    if (containerPath) file.container = containerPath
-
+    const file: SolutionFileEntry = { path, size: entry.size, extension }
     extraction.files.push(file)
     extraction.filesByType[extension] = (extraction.filesByType[extension] ?? 0) + 1
-    extraction.totalUncompressedBytes += size
+    extraction.totalUncompressedBytes += entry.size
 
-    if (size === 0) return
+    if (entry.size === 0) continue
 
     // Nested Canvas App archives are kept as buffers for the msapp analyzer.
-    if (extension === 'msapp' && !containerPath) {
-      if (size > canvasBudget) {
+    if (extension === 'msapp') {
+      if (entry.size > canvasBudget) {
         extraction.warnings.push(
-          `Canvas App ${path} (${(size / 1024 / 1024).toFixed(1)} MB) exceeded the analysis budget and was skipped.`,
+          `Canvas App ${path} (${(entry.size / 1024 / 1024).toFixed(1)} MB) exceeded the analysis budget and was skipped.`,
         )
-        return
+        extraction.partial = true
+        continue
       }
       try {
-        const data = entry.getData()
+        const data = entry.read()
         extraction.canvasArchives[path] = data
         canvasBudget -= data.length
       } catch {
         extraction.warnings.push(`Canvas App ${path} could not be read from the solution archive.`)
+        extraction.partial = true
       }
-      return
+      continue
     }
 
-    const isTextual =
-      extension === 'xml' || extension === 'json' || TEXT_EXTENSIONS.has(extension)
-    if (!isTextual) return
+    const isTextual = extension === 'xml' || extension === 'json' || TEXT_EXTENSIONS.has(extension)
+    if (!isTextual) continue
 
-    if (size > MAX_FILE_BYTES) {
-      extraction.warnings.push(
-        `${path} is ${(size / 1024 / 1024).toFixed(1)} MB and was cataloged but not parsed.`,
-      )
-      return
+    if (entry.size > MAX_FILE_BYTES) {
+      extraction.warnings.push(`${path} is ${(entry.size / 1024 / 1024).toFixed(1)} MB and was cataloged but not parsed.`)
+      extraction.partial = true
+      continue
     }
 
-    if (size > textBudget) {
-      extraction.warnings.push(
-        `Text extraction budget reached; ${path} and later files were not parsed.`,
-      )
-      return
+    if (entry.size > textBudget) {
+      extraction.warnings.push(`Text extraction budget reached; ${path} and later files were not parsed.`)
+      extraction.partial = true
+      continue
     }
 
     let content: string
     try {
-      content = zip.readAsText(entry)
+      content = entry.read().toString('utf8')
     } catch {
       extraction.warnings.push(`Could not read ${path} as text.`)
-      return
+      extraction.partial = true
+      continue
     }
 
-    textBudget -= size
+    textBudget -= entry.size
 
     const hash = createHash('sha256').update(content).digest('hex')
     const original = seenContent.get(hash)
-    const bucket =
-      extension === 'xml' ? extraction.xml : extension === 'json' ? extraction.json : extraction.text
+    const bucket = extension === 'xml' ? extraction.xml : extension === 'json' ? extraction.json : extraction.text
 
     if (original) {
       bucket.duplicatePaths.push(path)
-      return
+      continue
     }
 
     seenContent.set(hash, path)
     bucket.contents[path] = content
-  }
-
-  // Sorted so dedupe is deterministic: the same archive always keeps the same
-  // representative path for byte-identical files, regardless of ZIP ordering.
-  for (const entry of [...entries].sort((a, b) => a.entryName.localeCompare(b.entryName))) {
-    readEntry(entry)
   }
 
   extraction.totalFiles = extraction.files.length

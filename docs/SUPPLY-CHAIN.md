@@ -100,6 +100,8 @@ and record the reasoning in the table below in the same pull request.
 | `@azure/monitor-opentelemetry` | `^1.18.2` to `^1.21.0` (resolves 1.18.2 to 1.21.0) | GHSA-45rx-2jwx-cxfr (high, `@opentelemetry/propagator-jaeger` 2.8.0 to 2.10.0), GHSA-qqmp-wf37-98f9 (`instrumentation-mysql` and `-pg` publish the database user name) |
 | `@opentelemetry/api` | `^1.9.0` to `1.9.1` (exact pin) | Keeps one copy of the API. `@azure/monitor-opentelemetry` asks for `^1.9.1`, which would otherwise resolve to 1.10.0 next to 1.9.0, and the OpenTelemetry SDK packages declare a peer range that stops below 1.10.0 |
 | `fast-xml-parser` | `^5.5.7` to `^5.12.1` (resolves 5.7.1 to 5.12.1) | GHSA-474x-hrwr-fgx4 and GHSA-7cfw-w2rf-f3jc (quadratic-time parsing) |
+| `isomorphic-dompurify` | `^3.10.0` to `^4.9.0` (resolves 3.10.0 to 4.9.0; added 2026-12-04) | GHSA-hrxw-jjj6-2g2j (high, DOMPurify `SAFE_FOR_TEMPLATES` bypass, `dompurify` below 3.5.0): 4.9.0 depends on `dompurify` `^3.5.0`. The sanitizer tests in `tests/unit/sanitize-behavior.test.ts` pass unchanged |
+| `dompurify` (through `jspdf`) | Lockfile only: 3.4.17 to 3.5.0, inside the `^3.3.1` range `jspdf` 4.2.1 allows (added 2026-12-04) | The same advisory by the other path, so `pnpm audit --prod --audit-level=high` is green again |
 | `vitest` | 4.1.11 to 4.1.12 (exact pin) | The two `@vitest/mocker` advisories (dev only) |
 | `brace-expansion`, `js-yaml` | Lockfile only, inside the ranges their parents already allow | GHSA-q2hr-2g5m-vwhr (all three lines), GHSA-qhr7-859c-m2p7, GHSA-6j4f-fj2g-mc7p, GHSA-2883-xcg3-v3hh |
 | Removed (no code referenced them) | `gsap`, `pptxgenjs`, `mssql`, `@types/mssql`, `mammoth`, `swiper`, `@radix-ui/react-progress` | `gsap` also carried the non-OSI "no charge" license; removing `pptxgenjs` removes `image-size` (two high advisories, fixed only in a major release that `pptxgenjs` 4.0.1, the latest, does not allow) |
@@ -235,12 +237,13 @@ not use the separate gitleaks GitHub Action, which asks organization accounts
 for a key. The job has `contents: read` only, uses no secrets, and does not run
 on `pull_request_target`.
 
-`.gitleaks.toml` keeps the default rules and adds only two exemptions, each tied
+`.gitleaks.toml` keeps the default rules and adds only three exemptions, each tied
 to one file and to the exact line shape that triggers it, so a real secret added
 to the same file is still reported:
 
 - `extraction-manifest.json`: lines that are a source path mapped to a SHA-256 file hash.
 - `src/lib/ppToken.ts`: the two lines that hold Microsoft's public Power Platform and Power Apps first-party application ID GUIDs.
+- `tests/unit/solution-analysis-package.test.ts`: the one line that defines a fictional marker string the test plants as a secret default and asserts never appears in any output.
 
 The current history and working tree pass. As a control, a synthetic token and a
 non-GUID value on the exempted `ppToken.ts` line shape were both still reported

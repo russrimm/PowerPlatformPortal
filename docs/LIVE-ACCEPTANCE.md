@@ -329,6 +329,9 @@ belong in [Governance and provider writes](#governance-and-provider-writes).
 - Dataverse `user_impersonation`, granted once per organization (not per
   environment), **and** a Dataverse security role in each environment you open
   ([Dataverse consent and environment access](power-platform-api-permissions.md#dataverse-consent-and-environment-access)).
+- For step 7, a role that can read the solution tables and that Dataverse allows
+  to export the solution, and the portal permission `portal.read`
+  ([Solution analysis](power-platform-api-permissions.md#solution-analysis-dataverse-tables-read)).
 
 **Steps**
 
@@ -342,6 +345,29 @@ belong in [Governance and provider writes](#governance-and-provider-writes).
    for the same environment. Expect storage and analytics, or a stated cause.
 6. Run Setup verification. Expect `flow-service` and `dataverse` to pass with
    **partial** coverage, because each samples one environment.
+7. **Solution analysis (read-only; not yet executed).** Open
+   `/power-platform/solutions/analyze`, choose a tenant, an environment and a
+   representative unmanaged solution that contains canvas apps, cloud flows,
+   environment variables (including one secret) and connection references. Keep
+   **Also analyze the solution package** on and select **Analyze solution**.
+   Expect the stages Check access, Read metadata, Export package, Analyze, then a
+   report. Compare it with the same solution in Power Apps:
+   - **Apps:** the document and client version fields, and last published versus
+     last modified, match what Power Apps shows for each app.
+   - **Environment variables and connections:** the current values and bound
+     connections match the environment. The secret variable shows "Secret: value
+     not shown" and never a value.
+   - **Formulas:** open three findings and confirm each location and formula in
+     Power Apps Studio. Heuristic findings are labeled with their confidence.
+   - Download PDF, Markdown, HTML and JSON and search each for a known secret
+     value. Expect none.
+8. Select an installed **managed** solution and analyze it. Expect a metadata-only
+   report whose coverage table says the package was not analyzed and why.
+9. Start an analysis and select **Cancel**; expect it to stop. Start another and,
+   in a second tab, start one more for the same tenant; expect a message that one
+   analysis is already running. With `AZURE_ENDPOINT` unset, **Generate AI
+   summary** must report "AI is not configured". When it is set, the panel must
+   list what is sent before you select the button.
 
 **Expected result:** data for environments where you hold roles; a stated cause for
 the others.
@@ -365,6 +391,9 @@ the others.
 | 4 Dataverse without a role | Access message, not empty | | | | |
 | 5 Storage and analytics | Data or a stated cause | | | | |
 | 6 Setup verification | Both pass, partial | | | | |
+| 7 Solution analysis, unmanaged solution | Versions, publish dates, variables and findings match Power Apps; no secret in any download | | | | |
+| 8 Solution analysis, managed solution | Metadata only, with the reason | | | | |
+| 9 Cancel, one at a time, AI disclosure | Cancel stops; second run refused; nothing sent without the click | | | | |
 
 ## Copilot credit reports
 

@@ -176,6 +176,35 @@ an error with a **Try again** button, never as "no transcripts".
   [Control transcript access and retention](https://learn.microsoft.com/microsoft-copilot-studio/admin-transcript-controls).
 - An environment where the table does not exist (HTTP 404) is not reported.
 
+### Solution analysis (Dataverse tables read)
+
+The solution analysis page (`/power-platform/solutions/analyze`) reads the
+tables below with the signed-in user's delegated Dataverse token. It needs the
+same tenant-wide `user_impersonation` grant as the rest of Dataverse and no extra
+consent. Dataverse applies the user's own security roles to each table, so a role
+that cannot read one of them shows that section as **unavailable** in the report,
+not as empty. There is no application-user fallback.
+
+| Table or action | Columns read |
+| --- | --- |
+| `solution`, `publisher` | `solutionid`, `uniquename`, `friendlyname`, `version`, `ismanaged`, `installedon`, `modifiedon`, `createdon`, publisher name and prefix, parent solution |
+| `solutioncomponent` | `objectid`, `componenttype` (component counts and IDs) |
+| `canvasapp` | `name`, `displayname`, `status`, `appversion`, `createdbyclientversion`, `minclientversion`, `lastpublishtime`, `lastmodifiedtime` |
+| `appmodule` | `name`, `uniquename`, `publishedon`, `modifiedon` |
+| `workflow` | `name`, `category`, `statecode`, `modifiedon` (no flow definition) |
+| `bot` | `name`, `schemaname`, `publishedon`, `modifiedon` |
+| `webresource` | `name`, `displayname`, `modifiedon` (never the content) |
+| `environmentvariabledefinition` | `schemaname`, `displayname`, `type`, `modifiedon`; `defaultvalue` only for variables that are not the Secret type |
+| `environmentvariablevalue` | `value` only for variables that are not the Secret type; for a Secret variable only whether a value row exists |
+| `connectionreference` | `connectionreferencelogicalname`, `connectorid`, `statecode`; whether `connectionid` is set (the ID itself is not kept) |
+| `RetrieveMissingDependencies` | Missing dependencies for the selected solution |
+| `ExportSolutionAsync`, `DownloadSolutionExportData`, `asyncoperation` | Optional package export of an unmanaged solution (`Managed: false`) and its status. Needs a role that Dataverse allows to export; which built-in roles qualify was not verified here |
+
+An installed managed solution cannot be exported, so only the metadata above is
+analyzed for it. The optional AI summary needs `AZURE_ENDPOINT` and the Azure
+role described for AI features in the environment guide; with neither it reports
+"AI is not configured".
+
 ### Environment telemetry
 
 The Environment telemetry page reads Application Insights with your own token,

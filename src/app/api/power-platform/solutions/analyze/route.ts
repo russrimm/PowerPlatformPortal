@@ -30,7 +30,6 @@ export const maxDuration = 600
 
 // Reserve at least 330 seconds for analysis and 30 seconds for the response.
 const EXPORT_BUDGET_MS = 240_000
-const ANALYSIS_DEADLINE_MS = 570_000
 
 /** Poll cadence for the async export operation. */
 const POLL_INTERVAL_MS = 5_000
@@ -273,7 +272,6 @@ export async function POST(request: NextRequest) {
     const result = await analyzeSolutionArchive(buffer, {
       source: 'dataverse-export',
       fileName,
-      deadline: startedAt + ANALYSIS_DEADLINE_MS,
     })
 
     return NextResponse.json({

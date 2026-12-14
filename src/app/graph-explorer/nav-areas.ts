@@ -202,7 +202,7 @@ export const NAV_TASKS: NavSubPage[] = [
       page('/power-platform/environments'),
       { name: 'Request an environment', href: '/power-platform/environments/request', description: 'Submit a new environment request' },
       page('/power-platform/readiness', 'Check deployment readiness', 'Check prerequisites, connection impact, Checker results, and pipelines before you deploy'),
-      { name: 'Analyze a solution', href: '/power-platform/solutions/analyze', description: 'Inspect a solution before deployment' },
+      { name: 'Analyze a solution', href: '/power-platform/solutions/analyze', description: 'Read-only deep analysis: versions, publish dates, variables, formulas, theme, performance' },
       page('/power-platform/release-planner'),
     ],
   },
