@@ -93,6 +93,7 @@ export default function PowerAutomateFlowsContent() {
         refreshing={refreshing}
       />
       {selectedEnvironment && <Link className="portal-btn portal-btn-secondary mb-4" prefetch={false} href={{ pathname: '/power-platform/inventory-reports', query: { report: 'flow-dataverse-correlation', environmentId: selectedEnvironment } }}>Open this environment&apos;s flow inventory report</Link>}
+      {selectedEnvironment && <Link className="portal-btn portal-btn-secondary mb-4 ml-2" prefetch={false} href={{ pathname: '/power-platform/flows/migration-readiness', query: { sourceEnvironmentId: selectedEnvironment } }}>Check migration readiness</Link>}
       <EnvironmentSelector environments={environments} selectedEnvironment={selectedEnvironment} loading={environmentsLoading} errorMessage={environmentsErrorMessage} onChange={environmentId => { setSelectedEnvironment(environmentId); setFlowSearch('') }} />
       <div className="mb-4 flex flex-wrap items-start gap-3">
         {selectedEnvironment && !flowsLoading && flows.length > 0 && <FlowSearch flowSearch={flowSearch} setFlowSearch={setFlowSearch} matchCount={(flowView === 'desktop' ? filteredDesktopFlows : filteredFlows).length} totalCount={flows.length} />}

@@ -37,6 +37,7 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
       '/power-platform/inventory-reports/agent-flows',
       '/power-platform/inventory-reports/m365-agent-flows',
       '/power-platform/inventory-reports/environment-groups',
+      '/power-platform/flows/migration-readiness',
     ],
     navigation: 'page', views: [],
   },

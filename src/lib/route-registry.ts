@@ -414,6 +414,11 @@ export const ROUTES: Record<string, RouteConfig> = {
     navigable: true,
     parent: '/power-platform',
   },
+'/power-platform/flows/migration-readiness': {
+    title: 'Flow Migration Readiness',
+    navigable: true,
+    parent: '/power-platform/flows',
+  },
 '/power-platform/known-issues': {
     title: 'Known Issues',
     navigable: true,
