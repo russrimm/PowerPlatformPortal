@@ -210,6 +210,10 @@ export const ROUTES: Record<string, RouteConfig> = {
     title: 'Entitlement Insight',
     navigable: true,
   },
+'/power-platform/licensing/reclamation': {
+    title: 'License Reclamation',
+    navigable: true,
+  },
 '/power-platform/tenant-drift': {
     title: 'Tenant Drift Report',
     navigable: true,

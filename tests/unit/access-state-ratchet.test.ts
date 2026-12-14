@@ -29,6 +29,7 @@ const CONVERTED = [
   'src/app/power-platform/copilot-governance/CopilotGovernancePanel.tsx',
   'src/app/power-platform/copilot-studio/user-prompt-report/UserPromptReportClient.tsx',
   'src/app/power-platform/inventory-reports/components/InventoryRelationshipsReport.tsx',
+  'src/components/ui/load-error-notice.tsx',
 ]
 
 /** Pages that only need the sign-in expiry or consent message, so they use the shared classifier. */

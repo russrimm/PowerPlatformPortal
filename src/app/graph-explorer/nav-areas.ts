@@ -1,4 +1,4 @@
-import { ArrowsRightLeftIcon,BoltIcon,BugAntIcon,ChartBarIcon,ChatBubbleLeftRightIcon,CircleStackIcon,ClipboardDocumentListIcon,CodeBracketSquareIcon,Cog6ToothIcon,ComputerDesktopIcon,CurrencyDollarIcon,DocumentChartBarIcon,DocumentTextIcon,ExclamationTriangleIcon,LightBulbIcon,LinkIcon,MagnifyingGlassIcon,RectangleStackIcon,ServerIcon,ShieldCheckIcon,ShieldExclamationIcon,SignalIcon,SparklesIcon,UserGroupIcon } from '@heroicons/react/24/outline'
+import { ArrowsRightLeftIcon,BoltIcon,BugAntIcon,ChartBarIcon,ChatBubbleLeftRightIcon,CircleStackIcon,ClipboardDocumentListIcon,CodeBracketSquareIcon,Cog6ToothIcon,ComputerDesktopIcon,CurrencyDollarIcon,DocumentChartBarIcon,DocumentTextIcon,ExclamationTriangleIcon,KeyIcon,LightBulbIcon,LinkIcon,MagnifyingGlassIcon,RectangleStackIcon,ServerIcon,ShieldCheckIcon,ShieldExclamationIcon,SignalIcon,SparklesIcon,UserGroupIcon } from '@heroicons/react/24/outline'
 import React from 'react'
 import PowerPlatformIcon from '../components/PowerPlatformIcon'
 import RobotIcon from '../components/RobotIcon'
@@ -145,6 +145,7 @@ export const NAV_CATALOG_AREAS: NavArea[] = [
           { name: 'Pay-as-you-go Guardrails', href: '/power-platform/licensing/payg-guardrails', description: 'Optional add-on: cap pay-as-you-go spend and auto-unlink environments from a billing plan when the cap is reached', icon: ShieldExclamationIcon },
           { name: 'User Per Flow Capacity', href: '/power-platform/licensing/user-per-flow-capacity', description: 'Per-user per-flow capacity license consumption', icon: UserGroupIcon },
           { name: 'Entitlement Insight', href: '/power-platform/licensing/entitlement-insight', description: 'Tenant user consumption and resource-level usage for a selected user', icon: MagnifyingGlassIcon },
+          { name: 'License reclamation', href: '/power-platform/licensing/reclamation', description: 'Read-only list of premium Power Apps and Power Automate license holders who are disabled or show no sign-in', icon: KeyIcon },
           { name: 'Dataverse Storage', href: '/power-platform/dataverse-storage', description: 'Top environments by Dataverse Database, File, and Log consumption', icon: CircleStackIcon },
         ]
       },

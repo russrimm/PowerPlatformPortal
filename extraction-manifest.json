@@ -458,6 +458,7 @@
       "/power-platform/governance/alerts",
       "/power-platform/environment-telemetry",
       "/power-platform/flows/migration-readiness",
+      "/power-platform/licensing/reclamation",
       "/power-platform/purview"
     ],
     "apiRoutes": [
@@ -473,6 +474,7 @@
       "/api/power-platform/environment-telemetry/flow-names",
       "/api/power-platform/environment-telemetry/overview",
       "/api/power-platform/flows/migration-readiness",
+      "/api/power-platform/licensing/reclamation",
       "/api/power-platform/posture",
       "/api/power-platform/posture/[signal]",
       "/api/power-platform/purview/accounts",
