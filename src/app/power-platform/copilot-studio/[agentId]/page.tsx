@@ -42,6 +42,7 @@ import {
   parseGptMetadata,
   translateYamlKey,
 } from '@/app/power-platform/environments/modals/utils/botParsers'
+import HarnessUpgradeReadiness from '../components/HarnessUpgradeReadiness'
 
 const AgentAnalyticsPanel = dynamic(() => import('./components/AgentAnalyticsPanel'), {
   ssr: false,
@@ -998,6 +999,20 @@ export default function AgentDetailPage() {
               </div>
             )}
           </div>
+        )}
+
+        {agentMeta && instanceUrl && (
+          <HarnessUpgradeReadiness
+            key={`${instanceUrl}:${agentId}`}
+            agent={{
+              botid: agentId,
+              instanceUrl,
+              harness: agentMeta.harness,
+              harnessDerived: agentMeta.harnessDerived,
+              isCLIAgent: agentMeta.isCLIAgent,
+              distinctConnectors: agentMeta.distinctConnectors,
+            }}
+          />
         )}
 
         {/* Tabs */}

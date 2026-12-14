@@ -3,7 +3,7 @@
   "sourceCommit": "9c9c8e8a3d0c5794630358877c548536fd9913e3",
   "standaloneHashes": {
     "src/app/api/power-platform/copilot-studio/user-prompt-report/route.ts": "667335fd08a9fe5104e584797f1bca5d30b116b8be2db0cd98a305e932e2cfe1",
-    "src/app/power-platform/copilot-studio/[agentId]/page.tsx": "be45fd5483f3e1c346a3ba72a0ec8ddb509ade92aeb219294494544ac47c54a3",
+    "src/app/power-platform/copilot-studio/[agentId]/page.tsx": "570d81b5c98de65d0589474f6ab24913300b915250c2e5ca92833c7bc9797637",
     "src/app/api/power-platform/inventory/route.ts": "f734c7e122cc39a7a6ef44fcd67ea7bd459534b75774b6c9275b315685d15888",
     "src/app/power-platform/apps/components/AppDetailsModal.tsx": "9def454e14b1b53f00d151573273bb500bbc049003097bf847ede2f9ed3d4745",
     "src/app/power-platform/environments/services/resourceCountUtils.ts": "4d43d96deea25ecada6ee7dacf1dcc91624ed0fde9f3b29c65a4420360e77bbe",
@@ -463,6 +463,7 @@
       "/api/power-platform/alerts",
       "/api/power-platform/alerts/run",
       "/api/power-platform/alerts/test",
+      "/api/power-platform/copilot-studio/agents/[botId]/upgrade-readiness",
       "/api/power-platform/environment-telemetry/agent-connections",
       "/api/power-platform/environment-telemetry/destinations",
       "/api/power-platform/environment-telemetry/drilldown",
