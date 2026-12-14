@@ -93,6 +93,9 @@ export default function BotDetailPanel({
   const {
     analytics: detailAnalytics,
     recommendations: detailRecommendations,
+    sampling: detailSampling,
+    retention: detailRetention,
+    capped: detailCapped,
     loading: detailLoading,
     error: detailError,
   } = useAgentAnalyticsDetail(b.botid ?? null, resolvedInstanceUrl)
@@ -107,6 +110,9 @@ export default function BotDetailPanel({
             recommendations={detailRecommendations}
             loading={detailLoading}
             error={detailError}
+            capped={detailCapped}
+            sampling={detailSampling}
+            retention={detailRetention}
           />
         </Section>
       )}

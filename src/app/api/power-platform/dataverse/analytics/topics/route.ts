@@ -1,161 +1,125 @@
+import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { verifyAuth, UNAUTHORIZED_RESPONSE, requirePermission } from '@/lib/api-auth'
+import { toClientError } from '@/lib/api-errors'
+import { isDelegatedAuthRequiredError } from '@/lib/auth/errors'
 import { getDataverseTokenForUser } from '@/lib/dataverseToken'
-import { GUID_RE, isValidDataverseUrl } from '@/lib/validators'
+import { TranscriptReadError } from '@/lib/copilot-studio/transcripts/loader.server'
+import {
+  assertCanReadTranscripts,
+  readAgentAnalyticsShared,
+  transcriptReadFailureResponse,
+} from '@/lib/copilot-studio/transcripts/readFailure.server'
+import { logger } from '@/lib/logger'
+import { withRouteTemplate } from '@/lib/routeTemplate'
+import { GuidSchema } from '@/lib/schemas/primitives'
+import { logUpstreamFailure } from '@/lib/upstreamFailure'
+import { isValidDataverseUrl } from '@/lib/validators'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
+export const maxDuration = 120
+
+const LOG_PREFIX = 'Dataverse Topic Analytics'
+const NO_STORE = { 'Cache-Control': 'private, no-store' }
+const DAY_MS = 24 * 60 * 60 * 1000
 
 const BodySchema = z.object({
-  instanceUrl: z.string().trim().refine(isValidDataverseUrl, 'Invalid Dataverse URL'),
-  botId: z.string().regex(GUID_RE, 'Invalid botId'),
-  startDate: z.string().datetime().optional(),
-  endDate: z.string().datetime().optional(),
-})
-
-type Transcript = {
-  createdon?: string
-  content?: string
-}
-
-function toDataverseDateTimeLiteral(iso: string): string {
-  return iso.replace(/\.\d{3}Z$/, 'Z')
-}
-
-function safeJsonParse(value: string | undefined): any | null {
-  if (!value) return null
-  try {
-    return JSON.parse(value)
-  } catch {
-    return null
-  }
-}
-
-function getActivities(transcript: Transcript): any[] {
-  const parsed = safeJsonParse(transcript.content)
-  return Array.isArray(parsed?.activities) ? parsed.activities : []
-}
-
-function extractTopicsFromActivities(activities: any[]): { mentions: Map<string, number>; uniqueTopics: Set<string> } {
-  const mentions = new Map<string, number>()
-  const uniqueTopics = new Set<string>()
-
-  for (const activity of activities) {
-    const topicName = activity?.channelData?.topicName
-    if (typeof topicName !== 'string') continue
-    const normalized = topicName.trim()
-    if (!normalized) continue
-    uniqueTopics.add(normalized)
-    mentions.set(normalized, (mentions.get(normalized) ?? 0) + 1)
-  }
-
-  return { mentions, uniqueTopics }
-}
-
-async function dataverseGetJson(instanceUrl: string, pathAndQuery: string) {
-  const token = await getDataverseTokenForUser(instanceUrl)
-  if (!token) {
-    return { ok: false as const, status: 401, json: { error: 'Failed to acquire Dataverse token' } }
-  }
-
-  const baseUrl = `${instanceUrl.replace(/\/$/, '')}/api/data/v9.2`
-  const url = `${baseUrl}${pathAndQuery.startsWith('/') ? '' : '/'}${pathAndQuery}`
-
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
-      'OData-Version': '4.0',
-      'OData-MaxVersion': '4.0',
-    },
+    instanceUrl: z.string().trim().refine(isValidDataverseUrl, 'Invalid Dataverse URL'),
+    botId: GuidSchema,
+    startDate: z.string().datetime().optional(),
+    endDate: z.string().datetime().optional(),
   })
+  .refine(
+    ({ startDate, endDate }) => !startDate || !endDate || Date.parse(startDate) <= Date.parse(endDate),
+    { message: 'startDate must not be after endDate', path: ['startDate'] },
+  )
 
-  const text = await response.text()
-  const json = (() => {
-    try {
-      return text ? JSON.parse(text) : null
-    } catch {
-      return { raw: text }
-    }
-  })()
+const round2 = (value: number) => Math.round(value * 100) / 100
 
-  return { ok: response.ok, status: response.status, json }
-}
-
-export async function POST(req: Request) {
-  const session = await verifyAuth()
-  if (!session) return UNAUTHORIZED_RESPONSE()
-
-  const denied = requirePermission(session, 'portal.read')
-  if (denied) return denied
-
-  let parsedBody: z.infer<typeof BodySchema>
+export const POST = withRouteTemplate(async ({ request, session }) => {
+  let body: unknown
   try {
-    const body = await req.json()
-    const result = BodySchema.safeParse(body)
-    if (!result.success) {
-      return Response.json({ error: 'Invalid request body', details: result.error.flatten() }, { status: 400 })
-    }
-    parsedBody = result.data
+    body = await request.json()
   } catch {
-    return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400, headers: NO_STORE })
   }
 
-  const nowIso = new Date().toISOString()
-  const startIso = parsedBody.startDate ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
-  const endIso = parsedBody.endDate ?? nowIso
-  const startLiteral = toDataverseDateTimeLiteral(startIso)
-  const endLiteral = toDataverseDateTimeLiteral(endIso)
-
-  const transcriptFilter = `(_bot_conversationtranscriptid_value eq '${parsedBody.botId}' and createdon ge ${startLiteral} and createdon le ${endLiteral})`
-  const transcriptQuery = `/conversationtranscripts?$filter=${encodeURIComponent(transcriptFilter)}&$select=conversationtranscriptid,createdon,content&$orderby=createdon desc&$top=5000`
-  const transcriptRes = await dataverseGetJson(parsedBody.instanceUrl, transcriptQuery)
-
-  if (!transcriptRes.ok) {
-    return Response.json(
-      { error: 'Failed to query conversation transcripts', status: transcriptRes.status, details: transcriptRes.json },
-      { status: transcriptRes.status },
+  const parsed = BodySchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: 'Invalid request body', details: parsed.error.flatten().fieldErrors },
+      { status: 400, headers: NO_STORE },
     )
   }
 
-  const transcripts: Transcript[] = Array.isArray(transcriptRes.json?.value) ? transcriptRes.json.value : []
-  const totalConversations = transcripts.length
+  const { instanceUrl, botId } = parsed.data
+  const nowMs = Date.now()
+  const startIso = parsed.data.startDate ?? new Date(nowMs - 30 * DAY_MS).toISOString()
+  const endIso = parsed.data.endDate ?? new Date(nowMs).toISOString()
+  const chartWindowDays = Math.min(90, Math.max(1, Math.ceil((Date.parse(endIso) - Date.parse(startIso)) / DAY_MS)))
 
-  const topicMentions = new Map<string, number>()
-  const topicConversations = new Map<string, number>()
-
-  for (const transcript of transcripts) {
-    const activities = getActivities(transcript)
-    const { mentions, uniqueTopics } = extractTopicsFromActivities(activities)
-
-    for (const [topic, count] of mentions.entries()) {
-      topicMentions.set(topic, (topicMentions.get(topic) ?? 0) + count)
+  try {
+    const token = await getDataverseTokenForUser(instanceUrl)
+    if (!token) {
+      return NextResponse.json(
+        { error: 'Failed to acquire Dataverse token', requiresAuth: true },
+        { status: 401, headers: NO_STORE },
+      )
     }
-    for (const topic of uniqueTopics.values()) {
-      topicConversations.set(topic, (topicConversations.get(topic) ?? 0) + 1)
-    }
-  }
+    await assertCanReadTranscripts(instanceUrl, botId, token)
 
-  const topics = [...new Set([...topicMentions.keys(), ...topicConversations.keys()])]
-    .map((topicName) => {
-      const conversations = topicConversations.get(topicName) ?? 0
-      const mentions = topicMentions.get(topicName) ?? 0
-      return {
-        topicName,
-        conversations,
-        mentions,
-        percentageOfConversations: totalConversations > 0 ? Math.round((conversations / totalConversations) * 10000) / 100 : 0,
-      }
+    // Topics come from IntentRecognition activities, which the shared engine reads. It reports
+    // the 15 most-triggered topics. The bot, topics, and CSAT panels load together and share one read.
+    const { analytics, sampling } = await readAgentAnalyticsShared(session, {
+      instanceUrl,
+      botId,
+      token,
+      window: { startIso, endIso: parsed.data.endDate },
+      chartWindowDays,
+      includeTests: false,
     })
-    .sort((a, b) => b.conversations - a.conversations || b.mentions - a.mentions || a.topicName.localeCompare(b.topicName))
 
-  return Response.json({
-    success: true,
-    botId: parsedBody.botId,
-    startDate: startIso,
-    endDate: endIso,
-    totalConversations,
-    topics,
-  })
-}
+    const total = analytics.totalSessions
+    const topics = analytics.topicTriggerStats
+      .map((stat) => {
+        const conversations = stat.sessionCount ?? 0
+        return {
+          topicName: stat.topic,
+          conversations,
+          mentions: stat.count,
+          percentageOfConversations: total > 0 ? round2((conversations / total) * 100) : 0,
+        }
+      })
+      .sort((a, b) => b.conversations - a.conversations || b.mentions - a.mentions || a.topicName.localeCompare(b.topicName))
+
+    return NextResponse.json(
+      {
+        success: true,
+        botId,
+        startDate: startIso,
+        endDate: endIso,
+        totalConversations: total,
+        topics,
+        sampling,
+        truncated: sampling.truncated,
+        partial: sampling.truncated,
+      },
+      { headers: NO_STORE },
+    )
+  } catch (err) {
+    if (isDelegatedAuthRequiredError(err)) throw err
+
+    if (err instanceof TranscriptReadError) {
+      logUpstreamFailure(LOG_PREFIX, { status: err.status })
+    } else {
+      logger.error(`[${LOG_PREFIX}] Failed`, { errorName: err instanceof Error ? err.name : typeof err })
+    }
+    const mapped = transcriptReadFailureResponse(err)
+    if (mapped) return mapped
+    return toClientError(err, { fallback: 'Failed to compute topic analytics', status: 500, logPrefix: LOG_PREFIX })
+  }
+}, {
+  permission: 'portal.read',
+  requireCsrf: true,
+  errorMessage: 'Failed to compute topic analytics',
+})

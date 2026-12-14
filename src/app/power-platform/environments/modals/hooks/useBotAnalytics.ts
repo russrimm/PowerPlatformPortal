@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import type { BotAnalyticsState } from '../types/botTypes'
-import type { AgentAnalytics, Recommendation } from '@/types/agentAnalytics'
+import type { AgentAnalytics, Recommendation, TranscriptRetention, TranscriptSampling } from '@/types/agentAnalytics'
 
 type AnalyticsByBotId = Record<string, BotAnalyticsState>
 
@@ -136,11 +136,18 @@ interface AnalyticsResponse {
   recommendations: Recommendation[]
   transcriptCount: number
   cappedAt500: boolean
+  sampling?: TranscriptSampling | null
+  retention?: TranscriptRetention | null
 }
 
 interface UseAgentAnalyticsDetailResult {
   analytics: AgentAnalytics | null
   recommendations: Recommendation[]
+  /** How much of the window was read, so a sample is never shown as the whole period. */
+  sampling: TranscriptSampling | null
+  retention: TranscriptRetention | null
+  /** True when the read stopped early. Older responses carry only this flag. */
+  capped: boolean
   loading: boolean
   error: string | null
 }
@@ -154,13 +161,25 @@ export function useAgentAnalyticsDetail(
 ): UseAgentAnalyticsDetailResult {
   const [analytics, setAnalytics] = useState<AgentAnalytics | null>(null)
   const [recommendations, setRecommendations] = useState<Recommendation[]>([])
+  const [coverage, setCoverage] = useState<{
+    sampling: TranscriptSampling | null
+    retention: TranscriptRetention | null
+    capped: boolean
+  }>({ sampling: null, retention: null, capped: false })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    const coverageOf = (data: AnalyticsResponse) => ({
+      sampling: data.sampling ?? null,
+      retention: data.retention ?? null,
+      capped: data.cappedAt500 === true,
+    })
+
     if (!botId || !instanceUrl) {
       setAnalytics(null)
       setRecommendations([])
+      setCoverage({ sampling: null, retention: null, capped: false })
       setLoading(false)
       setError(null)
       return
@@ -171,6 +190,7 @@ export function useAgentAnalyticsDetail(
     if (cached) {
       setAnalytics(cached.analytics)
       setRecommendations(cached.recommendations)
+      setCoverage(coverageOf(cached))
       setLoading(false)
       setError(null)
       return
@@ -195,6 +215,7 @@ export function useAgentAnalyticsDetail(
         detailCache.set(key, data)
         setAnalytics(data.analytics ?? null)
         setRecommendations(data.recommendations ?? [])
+        setCoverage(coverageOf(data))
       })
       .catch((e: unknown) => {
         if (cancelled) return
@@ -209,5 +230,5 @@ export function useAgentAnalyticsDetail(
     }
   }, [botId, instanceUrl, windowDays])
 
-  return { analytics, recommendations, loading, error }
+  return { analytics, recommendations, ...coverage, loading, error }
 }
