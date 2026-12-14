@@ -1,51 +1,31 @@
 import { Suspense } from 'react'
 import { redirect } from 'next/navigation'
 import { verifySession } from '@/lib/dal/session'
-import { getPowerPlatformEnvironments } from '@/lib/dal/power-platform-environments'
+import { loadPowerPlatformEnvironments } from '@/lib/dal/power-platform-environments'
+import { toDataverseEnvironmentOptions } from '@/lib/power-platform/dataverseEnvironmentOptions'
 import DataverseAdminClient from './DataverseAdminClient'
 
-type EnvironmentOption = {
-  id: string
-  name: string
-  displayName: string
-  instanceUrl: string
-}
-
-function toDataverseApiUrl(instanceUrl: string): string {
-  const cleaned = instanceUrl.replace(/\/+$/, '')
-  if (/\.api\.crm\d*\.dynamics\.com/i.test(cleaned)) return cleaned
-  return cleaned.replace(/\.crm(\d*)\.dynamics\.com/i, '.api.crm$1.dynamics.com')
-}
-
-export default async function DataverseAdminPage() {
+export default async function DataverseAdminPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
   const session = await verifySession()
   if (!session) redirect('/')
 
-  const rawEnvironments = await getPowerPlatformEnvironments()
-  const initialEnvironments: EnvironmentOption[] = (rawEnvironments ?? [])
-    .map((env) => {
-      const item = env as {
-        id?: string
-        name?: string
-        properties?: {
-          displayName?: string
-          linkedEnvironmentMetadata?: { instanceApiUrl?: string; instanceUrl?: string }
-        }
-      }
-      const instanceUrl = item.properties?.linkedEnvironmentMetadata?.instanceApiUrl || item.properties?.linkedEnvironmentMetadata?.instanceUrl
-      if (!item.id || !item.name || !instanceUrl) return null
-      return {
-        id: item.id,
-        name: item.name,
-        displayName: item.properties?.displayName || item.name,
-        instanceUrl: toDataverseApiUrl(instanceUrl),
-      }
-    })
-    .filter((item): item is EnvironmentOption => item !== null)
+  const { refresh } = await searchParams
+  const result = await loadPowerPlatformEnvironments(refresh === 'true')
+
+  const loaded = result.ok ? toDataverseEnvironmentOptions(result.environments) : null
 
   return (
     <Suspense fallback={<div className="p-6 text-(--portal-standard-muted)">Loading Dataverse administration…</div>}>
-      <DataverseAdminClient initialEnvironments={initialEnvironments} />
+      <DataverseAdminClient
+        initialEnvironments={loaded?.options ?? []}
+        loadFailure={result.ok ? null : result.reason}
+        truncated={result.ok ? result.truncated : false}
+        totalEnvironments={loaded?.total ?? 0}
+      />
     </Suspense>
   )
 }

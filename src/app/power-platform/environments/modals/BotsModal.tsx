@@ -8,6 +8,7 @@ import { fetcher } from '@/lib/apiClient'
 import { formatAbsoluteDateTime } from '@/lib/time'
 import type { BotsModalProps, Bot, QuarantineStatus } from './types/botTypes'
 import { useQuarantineStatus } from './hooks/useQuarantineStatus'
+import { summarizeQuarantine } from './utils/quarantineStatus'
 import { useBotDelete } from './hooks/useBotDelete'
 import { useInstanceUrl } from './hooks/useInstanceUrl'
 import { useConnectionReferences } from './hooks/useConnectionReferences'
@@ -57,6 +58,7 @@ function botStateLabel(b: Bot): string {
 
 function botStateText(b: Bot, quarantineStatuses: Record<string, QuarantineStatus>): string {
   const qStatus = b.botid ? quarantineStatuses[b.botid] : undefined
+  if (qStatus && !qStatus.loading && qStatus.unknown) return `${botStateLabel(b)} (quarantine unknown)`
   return qStatus && !qStatus.loading && qStatus.isQuarantined ? 'Quarantined' : botStateLabel(b)
 }
 
@@ -167,9 +169,10 @@ export default function BotsModal({
     const conversations30d = enriched.reduce((s, a) => s + (a.transcriptCount30d ?? 0), 0)
     // Counts are null when the transcripts could not be read; zero would misstate that.
     const conversationsKnown = enriched.some((a) => a.transcriptCount30d != null)
-    const quarantined = Object.values(quarantineStatuses).filter(
-      (q) => q && !q.loading && q.isQuarantined,
-    ).length
+    const quarantine = summarizeQuarantine(
+      visibleBots.map((b) => b.botid).filter((id): id is string => Boolean(id)),
+      quarantineStatuses,
+    )
 
     // 7-day sparkline aggregated across all agents
     const bins = new Array(7).fill(0)
@@ -178,7 +181,7 @@ export default function BotsModal({
         a.transcriptsByDay.slice(-7).forEach((v, i) => { bins[i] += v ?? 0 })
       }
     }
-    return { total, active, conversations30d, conversationsKnown, quarantined, sparkline: bins }
+    return { total, active, conversations30d, conversationsKnown, quarantine, sparkline: bins }
   }, [visibleBots, enrichedByBotId, quarantineStatuses])
 
   if (!isOpen) return null
@@ -270,7 +273,7 @@ export default function BotsModal({
       exportValue: (b) => botStateText(b, quarantineStatuses),
       cell: (b) => {
         const qStatus = b.botid ? quarantineStatuses[b.botid] : undefined
-        if (qStatus && !qStatus.loading && qStatus.isQuarantined) {
+        if (qStatus && !qStatus.loading && qStatus.isQuarantined && !qStatus.unknown) {
           return (
             <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold bg-(--portal-standard-danger-bg) text-(--portal-standard-danger-text)">
               <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-current" />
@@ -279,8 +282,13 @@ export default function BotsModal({
           )
         }
         return (
-          <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-(--portal-standard-success-bg)/70 text-(--portal-standard-success-text)">
-            {botStateLabel(b)}
+          <span className="inline-flex flex-col items-start gap-1">
+            <span className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold bg-(--portal-standard-success-bg)/70 text-(--portal-standard-success-text)">
+              {botStateLabel(b)}
+            </span>
+            {qStatus && !qStatus.loading && qStatus.unknown && (
+              <span className="text-[11px] font-medium text-(--portal-standard-warning-text)">Quarantine status unknown</span>
+            )}
           </span>
         )
       },
@@ -341,8 +349,9 @@ export default function BotsModal({
               />
               <SummaryTile
                 label="Quarantined"
-                value={summary.quarantined}
-                accent={summary.quarantined > 0 ? 'red' : 'slate'}
+                value={summary.quarantine.quarantined}
+                accent={summary.quarantine.quarantined > 0 ? 'red' : 'slate'}
+                note={quarantineSummaryNote(summary.quarantine)}
               />
             </div>
           )}
@@ -429,16 +438,25 @@ const SUMMARY_ACCENT_CLASSES: Record<SummaryAccent, string> = {
   slate: 'text-(--portal-standard-muted)',
 }
 
+function quarantineSummaryNote({ loading, unknown }: { loading: number, unknown: number }): string | undefined {
+  const parts: string[] = []
+  if (loading > 0) parts.push(`checking ${loading} more`)
+  if (unknown > 0) parts.push(`${unknown} could not be checked`)
+  return parts.length ? parts.join(' · ') : undefined
+}
+
 function SummaryTile({
   label,
   value,
   accent,
   chart,
+  note,
 }: {
   label: string
   value: string | number
   accent: SummaryAccent
   chart?: React.ReactNode
+  note?: string
 }) {
   return (
     <div className="portal-card border rounded-xl p-3 flex flex-col gap-1">
@@ -449,6 +467,7 @@ function SummaryTile({
         <div className={`text-2xl font-bold ${SUMMARY_ACCENT_CLASSES[accent]}`}>{value}</div>
         {chart && <div className="shrink-0">{chart}</div>}
       </div>
+      {note && <div className="text-[11px] text-(--portal-standard-warning-text)">{note}</div>}
     </div>
   )
 }

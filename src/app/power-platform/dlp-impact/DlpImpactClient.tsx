@@ -376,6 +376,11 @@ export default function DlpImpactClient() {
               {data.policy.classifiedConnectorCounts.nonBusiness} Non-Business,{' '}
               {data.policy.classifiedConnectorCounts.blocked} Blocked
             </p>
+            <p className="mt-2 text-(--portal-standard-muted)" data-testid="dlp-app-coverage">
+              <span className="font-medium">Apps evaluated:</span> canvas apps and code apps from the Power Apps admin
+              app list. Model-driven apps rarely call connectors directly, and managed and App Builder apps are not
+              returned by that list, so they are not evaluated here.
+            </p>
           </div>
         )}
       </div>

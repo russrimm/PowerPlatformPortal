@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import {
   CircleStackIcon,
   ExclamationTriangleIcon,
@@ -12,13 +13,14 @@ import {
 
 import PageHeader from '@/app/components/PageHeader'
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
+import type { PowerPlatformEnvironmentsFailure } from '@/lib/dal/power-platform-environments'
+import { describeDataError } from '@/lib/dataStatus'
+import {
+  ENVIRONMENT_LOAD_FAILURE_MESSAGES,
+  type DataverseEnvironmentOption as EnvironmentOption,
+} from '@/lib/power-platform/dataverseEnvironmentOptions'
 
-type EnvironmentOption = {
-  id: string
-  name: string
-  displayName: string
-  instanceUrl: string
-}
+const REFRESH_URL = '/power-platform/dataverse-admin?refresh=true'
 
 type SnapshotIssue = {
   severity: 'critical' | 'warning' | 'info'
@@ -58,8 +60,30 @@ const formatValue = (value: unknown): string => {
   return String(value)
 }
 
-export default function DataverseAdminClient({ initialEnvironments }: { initialEnvironments: EnvironmentOption[] }) {
-  const [selectedUrl, setSelectedUrl] = useState(initialEnvironments[0]?.instanceUrl ?? '')
+export default function DataverseAdminClient({
+  initialEnvironments,
+  loadFailure = null,
+  truncated = false,
+  totalEnvironments = initialEnvironments.length,
+}: {
+  initialEnvironments: EnvironmentOption[]
+  loadFailure?: PowerPlatformEnvironmentsFailure | null
+  truncated?: boolean
+  totalEnvironments?: number
+}) {
+  const router = useRouter()
+  const [reloading, startReload] = useTransition()
+  const reloadEnvironments = useCallback(() => {
+    // refresh=true makes the server skip its per-caller cache for this load.
+    startReload(() => router.replace(REFRESH_URL))
+  }, [router])
+
+  const [chosenUrl, setSelectedUrl] = useState('')
+  // A reload can change the list; honor the choice only while it is still present.
+  const selectedUrl = initialEnvironments.some((env) => env.instanceUrl === chosenUrl)
+    ? chosenUrl
+    : initialEnvironments[0]?.instanceUrl ?? ''
+
   const [snapshot, setSnapshot] = useState<AdminSnapshot | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -100,7 +124,14 @@ export default function DataverseAdminClient({ initialEnvironments }: { initialE
           errPayload?.details ||
           (rawText && rawText.length < 500 ? rawText : null) ||
           `Failed to load Dataverse admin snapshot (HTTP ${response.status})`
-        throw new Error(msg)
+        throw new Error(
+          response.status === 401 || response.status === 403 || response.status === 429 || errPayload?.error === 'reauth_required'
+            ? describeDataError(
+                { status: response.status, consentRequired: (data as { consentRequired?: boolean } | null)?.consentRequired },
+                'Dataverse admin snapshot'
+              )
+            : msg
+        )
       }
       if (!data) {
         throw new Error('Dataverse admin snapshot returned an empty response')
@@ -141,6 +172,7 @@ export default function DataverseAdminClient({ initialEnvironments }: { initialE
           <select
             id="dataverse-admin-environment"
             value={selectedUrl}
+            disabled={initialEnvironments.length === 0}
             onChange={(event) => {
               setSnapshot(null)
               setError(null)
@@ -148,13 +180,50 @@ export default function DataverseAdminClient({ initialEnvironments }: { initialE
             }}
             className="portal-input w-full"
           >
-            {initialEnvironments.length === 0 && <option value="">No Dataverse environments found</option>}
+            {initialEnvironments.length === 0 && (
+              <option value="">{loadFailure ? 'Environments could not be loaded' : 'No Dataverse environments found'}</option>
+            )}
             {initialEnvironments.map((environment) => (
               <option key={environment.id} value={environment.instanceUrl}>{environment.displayName}</option>
             ))}
           </select>
           {selectedEnvironment && <p className="mt-1 text-xs text-(--portal-standard-muted) break-all">{selectedEnvironment.instanceUrl}</p>}
         </section>
+
+        {loadFailure && (
+          <div role="alert" className="rounded-xl border border-(--portal-standard-danger-text)/40 bg-(--portal-standard-danger-bg) p-4 text-sm text-(--portal-standard-danger-text) flex gap-3">
+            <ExclamationTriangleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-medium">{ENVIRONMENT_LOAD_FAILURE_MESSAGES[loadFailure].title}</p>
+              <p className="mt-1">{ENVIRONMENT_LOAD_FAILURE_MESSAGES[loadFailure].detail}</p>
+              <button
+                type="button"
+                onClick={reloadEnvironments}
+                disabled={reloading}
+                className="mt-3 rounded-md border border-current px-3 py-1.5 text-xs font-medium disabled:opacity-60"
+              >
+                {reloading ? 'Trying again…' : 'Try again'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!loadFailure && truncated && (
+          <div role="status" className="rounded-xl border border-(--portal-standard-warning-text)/40 bg-(--portal-standard-warning-bg) p-4 text-sm text-(--portal-standard-warning-text) flex gap-3">
+            <ExclamationTriangleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p>The environment list may be incomplete: Power Platform returned only part of it. Environments missing from the list are not confirmed absent.</p>
+              <button
+                type="button"
+                onClick={reloadEnvironments}
+                disabled={reloading}
+                className="mt-3 rounded-md border border-current px-3 py-1.5 text-xs font-medium disabled:opacity-60"
+              >
+                {reloading ? 'Trying again…' : 'Try again'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {error && (
           <div role="alert" className="rounded-xl border border-(--portal-standard-danger-text)/40 bg-(--portal-standard-danger-bg) p-4 text-sm text-(--portal-standard-danger-text) flex gap-2">
@@ -167,10 +236,16 @@ export default function DataverseAdminClient({ initialEnvironments }: { initialE
           <p role="status" className="text-sm text-(--portal-standard-muted)">Collecting the environment snapshot…</p>
         )}
 
-        {!selectedUrl && (
-          <p className="portal-card rounded-xl border p-6 text-sm text-(--portal-standard-muted)">
-            No Dataverse environments were found. Only environments with a linked Dataverse database can be analyzed here.
-          </p>
+        {!selectedUrl && !loadFailure && (
+          <div className="portal-card rounded-xl border p-6 text-sm text-(--portal-standard-muted)">
+            <p className="font-medium text-(--portal-standard-text)">No Dataverse environments found</p>
+            <p className="mt-1">
+              {totalEnvironments === 0
+                ? 'Power Platform returned no environments for your account.'
+                : `Power Platform returned ${totalEnvironments.toLocaleString()} ${totalEnvironments === 1 ? 'environment' : 'environments'}, but none has a linked Dataverse database.`}{' '}
+              An environment counts as Dataverse-enabled when Power Platform reports a linked database for it.
+            </p>
+          </div>
         )}
 
         {snapshot && (

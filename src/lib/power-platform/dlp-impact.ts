@@ -137,7 +137,7 @@ export interface ResourceConnector {
 export interface GovernedResource {
   id: string
   name: string
-  type: 'Flow' | 'CanvasApp' | 'Agent' | 'DesktopFlow'
+  type: 'Flow' | 'CanvasApp' | 'CodeApp' | 'Agent' | 'DesktopFlow'
   environmentId: string
   environmentName?: string
   owner?: string
