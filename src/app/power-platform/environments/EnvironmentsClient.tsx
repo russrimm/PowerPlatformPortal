@@ -1266,6 +1266,7 @@ function PowerPlatformEnvironmentsContent({ initialEnvironments, initialUpdatedA
           environmentId={appsModal.environmentId}
           instanceUrl={appsModalView.instanceUrl}
           users={appsModal.users}
+          typeStatus={appsModal.typeStatus}
           searchTerm={appsSearch}
           sortBy={appsSortBy}
           sortDir={appsSortDir}

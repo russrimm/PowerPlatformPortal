@@ -181,6 +181,10 @@ export default function EnvironmentDetailsCards({
           appsCount={counts.totalApps ?? ((counts.canvasApps || 0) + (counts.modelDrivenApps || 0))}
           canvasAppsCount={counts.canvasApps}
           modelDrivenAppsCount={counts.modelDrivenApps}
+          codeAppsCount={counts.codeApps}
+          managedAppsCount={counts.managedApps}
+          appBuilderAppsCount={counts.appBuilderApps}
+          appCountsUnavailable={counts.appCountsUnavailable}
           agentsCount={counts.agents}
           powerPagesCount={counts.powerPages}
           isExpanded={isExpanded}
@@ -198,6 +202,9 @@ export default function EnvironmentDetailsCards({
           }}
           onModelDrivenAppsClick={() => {
             window.location.href = `/power-platform/apps?environmentId=${encodeURIComponent(envId)}&filter=model-driven`
+          }}
+          onAppKindClick={(kind) => {
+            window.location.href = `/power-platform/apps?environmentId=${encodeURIComponent(envId)}&filter=${kind}`
           }}
           onAgentsClick={async () => {
             try {

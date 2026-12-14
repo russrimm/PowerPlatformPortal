@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import type { AccessFailure } from '@/lib/accessState'
 import type { SolutionAnalysisResponse } from '@/lib/power-platform/solution-analysis/types'
+import type { PowerAppTypeStatus } from '@/lib/power-platform/powerAppKinds'
 
 export interface FlowCounts {
   [envId: string]: number | undefined
@@ -106,6 +107,7 @@ export interface AppsModalState {
   requiresAuth: boolean
   environmentId: string | null
   users: Record<string, any>
+  typeStatus?: PowerAppTypeStatus[]
 }
 
 export interface ConnectorsModalState {

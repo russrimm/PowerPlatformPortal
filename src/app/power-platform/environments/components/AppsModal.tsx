@@ -10,6 +10,9 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import DateTime from '@/app/components/DateTime';
 import { recoverPortalSession } from '@/lib/clientAuthRecovery';
+import { PowerAppCoverageNotice } from '@/components/power-platform/PowerAppCoverageNotice';
+import { PowerAppKindBadge } from '@/components/power-platform/PowerAppKindBadge';
+import { POWER_APP_KIND_INFO, taggedPowerAppKind, type PowerAppKind, type PowerAppTypeStatus } from '@/lib/power-platform/powerAppKinds';
 
 function getCsrfToken(): string | null {
   if (typeof document === 'undefined') return null;
@@ -26,6 +29,8 @@ function getCsrfToken(): string | null {
 }
 
 function isCanvasApp(app: App): boolean {
+  const tagged = taggedPowerAppKind(app);
+  if (tagged) return tagged === 'canvas';
   const type = String(app.type || '').toLowerCase();
   const primaryFormFactor = String((app.tags as Record<string, unknown>)?.primaryFormFactor || '').toLowerCase();
   return !(
@@ -98,6 +103,8 @@ interface App {
 }
 
 function isModelDrivenApp(app: App): boolean {
+  const tagged = taggedPowerAppKind(app);
+  if (tagged) return tagged === 'model-driven';
   const type = String(app.type || '').toLowerCase();
   const primaryFormFactor = String(app.tags?.primaryFormFactor || '').toLowerCase();
   return (
@@ -108,6 +115,14 @@ function isModelDrivenApp(app: App): boolean {
     primaryFormFactor === 'desktop' ||
     Boolean(app.appUris?.documentUri?.value?.includes('dynamics.com'))
   );
+}
+
+/** Kind and labels for the Type column; rows without a server tag keep the legacy canvas/model-driven split. */
+function appKindLabels(app: App): { kind: PowerAppKind; label: string; detail: string } {
+  const kind = taggedPowerAppKind(app) ?? (isModelDrivenApp(app) ? 'model-driven' : 'canvas');
+  const label = typeof app._kindLabel === 'string' && app._kindLabel ? app._kindLabel : POWER_APP_KIND_INFO[kind].label;
+  const detail = typeof app._kindDetail === 'string' ? app._kindDetail : '';
+  return { kind, label, detail };
 }
 
 function hasPremiumConnector(app: App): boolean {
@@ -140,6 +155,7 @@ interface AppsModalProps {
   environmentId?: string | null;
   instanceUrl?: string | null;
   users?: Record<string, string>;
+  typeStatus?: PowerAppTypeStatus[];
   searchTerm: string;
   sortBy: string;
   sortDir: 'asc' | 'desc';
@@ -161,6 +177,7 @@ export default function AppsModal({
   environmentId,
   instanceUrl,
   users = {},
+  typeStatus,
   searchTerm,
   sortBy,
   sortDir,
@@ -375,10 +392,14 @@ export default function AppsModal({
     header: 'Type',
     width: '150px',
     className: 'text-sm text-center',
-    exportValue: (app) => (isModelDrivenApp(app) ? 'Model-Driven' : 'Canvas'),
-    cell: (app) => (isModelDrivenApp(app)
-      ? <span className="portal-badge portal-badge-model">Model-Driven</span>
-      : <span className="portal-badge portal-badge-canvas">Canvas</span>),
+    exportValue: (app) => {
+      const { label, detail } = appKindLabels(app);
+      return detail ? `${label} (${detail})` : label;
+    },
+    cell: (app) => {
+      const { kind, label, detail } = appKindLabels(app);
+      return <PowerAppKindBadge kind={kind} label={label} detail={detail} />;
+    },
   });
   if (hasConnectors) {
     columns.push({
@@ -696,9 +717,13 @@ export default function AppsModal({
               )}
             </div>
           ) : items.length === 0 ? (
-            <div className="text-sm text-(--portal-standard-muted)">No Power Apps found in this environment.</div>
+            <div className="flex flex-col gap-3">
+              <PowerAppCoverageNotice typeStatus={typeStatus} />
+              <div className="text-sm text-(--portal-standard-muted)">No Power Apps found in this environment.</div>
+            </div>
           ) : (
             <div className="flex flex-col h-full">
+              <PowerAppCoverageNotice typeStatus={typeStatus} className="mb-3 flex-shrink-0" />
               {deleteError && (
                 <div role="alert" className="mb-3 flex-shrink-0 text-sm text-(--portal-standard-danger-text) bg-(--portal-standard-danger-bg) border border-(--portal-standard-danger-text)/30 rounded p-3 flex items-center justify-between">
                   <span>{deleteError}</span>

@@ -69,6 +69,11 @@ interface EnvironmentCardProps {
   appsCount?: number
   canvasAppsCount?: number
   modelDrivenAppsCount?: number
+  codeAppsCount?: number
+  managedAppsCount?: number
+  appBuilderAppsCount?: number
+  /** The Power Apps inventory query failed: app counts are unknown, not zero. */
+  appCountsUnavailable?: boolean
   agentsCount?: number
   powerPagesCount?: number
   isExpanded?: boolean
@@ -77,6 +82,7 @@ interface EnvironmentCardProps {
   onFlowsLegacyClick: () => void
   onAppsClick: () => void
   onModelDrivenAppsClick: () => void
+  onAppKindClick?: (kind: 'code' | 'managed' | 'app-builder') => void
   onAgentsClick: () => void
   onSolutionsClick: () => void
   onConnectorsClick: () => void
@@ -160,6 +166,10 @@ export function EnvironmentCardNew({
   desktopFlowCount,
   canvasAppsCount,
   modelDrivenAppsCount,
+  codeAppsCount,
+  managedAppsCount,
+  appBuilderAppsCount,
+  appCountsUnavailable = false,
   agentsCount,
   powerPagesCount,
   isExpanded = false,
@@ -168,6 +178,7 @@ export function EnvironmentCardNew({
   onFlowsLegacyClick,
   onAppsClick,
   onModelDrivenAppsClick,
+  onAppKindClick,
   onAgentsClick,
   onSolutionsClick,
   onConnectorsClick,
@@ -314,6 +325,11 @@ export function EnvironmentCardNew({
     if (provided !== undefined) return provided
     return key ? creationCountOverrides[key] : undefined
   }
+  // Failed app inventory shows an unavailable count, never zero.
+  const appCount = (provided: number | undefined): number | null | undefined =>
+    appCountsUnavailable ? null : creationCount(provided)
+  const appCountLoading = (provided: number | undefined): boolean =>
+    !appCountsUnavailable && provided === undefined && loadingCreationCounts
 
   const handleBackupCreate = async () => {
     setBackupOp({loading:true,error:null,success:null})
@@ -880,16 +896,40 @@ export function EnvironmentCardNew({
                 label="Canvas Apps"
                 description="Canvas apps"
                 onClick={onAppsClick}
-                count={creationCount(canvasAppsCount)}
-                countLoading={canvasAppsCount === undefined && loadingCreationCounts}
+                count={appCount(canvasAppsCount)}
+                countLoading={appCountLoading(canvasAppsCount)}
               />
               <ResourceButton
                 icon="🖥️"
                 label="Model-Driven Apps"
                 description="Model-driven apps"
                 onClick={onModelDrivenAppsClick}
-                count={creationCount(modelDrivenAppsCount)}
-                countLoading={modelDrivenAppsCount === undefined && loadingCreationCounts}
+                count={appCount(modelDrivenAppsCount)}
+                countLoading={appCountLoading(modelDrivenAppsCount)}
+              />
+              <ResourceButton
+                icon="💻"
+                label="Code Apps"
+                description="Code-first apps, including vibe apps"
+                onClick={() => onAppKindClick?.('code')}
+                count={appCount(codeAppsCount)}
+                countLoading={appCountLoading(codeAppsCount)}
+              />
+              <ResourceButton
+                icon="🧩"
+                label="Managed Apps"
+                description="Apps built in Copilot managed runtime"
+                onClick={() => onAppKindClick?.('managed')}
+                count={appCount(managedAppsCount)}
+                countLoading={appCountLoading(managedAppsCount)}
+              />
+              <ResourceButton
+                icon="🛠️"
+                label="App Builder Apps"
+                description="Apps created with App Builder"
+                onClick={() => onAppKindClick?.('app-builder')}
+                count={appCount(appBuilderAppsCount)}
+                countLoading={appCountLoading(appBuilderAppsCount)}
               />
               <ResourceButton
                 icon="📦"
