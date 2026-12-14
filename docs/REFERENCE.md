@@ -1094,4 +1094,139 @@ M365 inventory, actionable consent/MFA/access-denied handling, and the
 consolidated inventory catalog, entry/link handling, API dispatch and report
 surface. Focused tests cover these changes without altering the source baseline.
 
+## Read-only reads added in a parity review
+
+A review of an earlier private version of the portal found Power Platform and
+Copilot Studio data points this portal did not surface, or surfaced wrongly. The
+sections below list what was added or corrected. Every item only reads; nothing
+here writes to a tenant. All of it was verified against fixtures at the HTTP
+boundary and with the repository's own components, and **none of it has run
+against a live tenant**. Each section links the matching step in
+[Live acceptance](LIVE-ACCEPTANCE.md), and the scopes, tables and roles are in
+[API permissions](power-platform-api-permissions.md#read-only-features-added-in-a-parity-review-scopes-tables-and-roles).
+
+### Flow migration readiness
+
+`/power-platform/flows/migration-readiness` (reached from **Power Automate
+Flows** and the inventory reports workspace) checks which cloud flows could move
+from one environment to another through the supported chain: make the flow
+solution-aware, export, import. It reads the source environment's flows (Flow
+admin API, with and without solution-aware flows), the solution components that
+already contain flows, and the target environment's data policies, then gives each
+flow one status: blocked, unknown, ready with manual steps, ready, or out of
+scope, with the reasons. Connections never move with a flow, so most flows still
+need a person in the target environment. The page never creates, moves, exports
+or imports anything. Route: `GET /api/power-platform/flows/migration-readiness`
+(authorized tenant scope, per-caller cache, `refresh=true` bypasses it).
+
+### License reclamation
+
+`/power-platform/licensing/reclamation` lists users who hold a premium Power Apps
+or Power Automate license and are disabled or show no sign-in for a period you
+choose (1 to 730 days, default 90). It reads Microsoft Graph subscribed SKUs for
+seat counts, then the holders of each premium SKU with whether the license is
+assigned directly or by a group, and the last sign-in where the signed-in
+administrator may read it. Each source states its own availability: a failed read
+is never shown as "no inactive users", a missing sign-in source removes one column
+instead of the report, and a holder list cut short by a page or time limit is
+labeled partial and is not cached. Power Apps launch history is **Not connected**
+(this portal does not store it) and Power Automate runs are **Not measured**
+(there is no documented per-user source), so a recent sign-in is reported as not
+determined, not as activity. A candidate is a disabled account or a user with no
+sign-in of any kind for longer than the period. Route:
+`GET /api/power-platform/licensing/reclamation?days=90`, cached ten minutes per
+caller and only when complete. Nothing on the page changes a license.
+
+### Copilot harness upgrade readiness
+
+The agent page shows an estimate of the work to move a standard agent to the
+Microsoft Copilot harness. It reduces the agent's Dataverse components to counts
+and component names and never returns instructions, topic bodies or knowledge
+URLs. The estimate is heuristic and says what it could not parse. Route:
+`GET /api/power-platform/copilot-studio/agents/[botId]/upgrade-readiness`.
+
+### Agent conversation analytics
+
+The agent page, the user prompt report and the **Environments** agent panel read
+conversations the same way: bounded paged reads on the conversation start time,
+active rows only, and a disclosure of how much of the window was read (rows and
+pages, the reported total, the reason a read stopped, the oldest conversation
+read) so a sample is never presented as the whole period. Quality signals added:
+escalated outcome, escalation and fallback rate, unknown-intent turns, signed-in
+versus anonymous sessions, tool calls by tool and kind with failures, knowledge
+searches with and without results, and system errors by code. Retention text comes
+from the recurring transcript bulk delete job when the environment has one. The
+user prompt report counts prompts without an Entra ID separately and says when an
+environment has no transcript table. A missing **Bot Transcript Viewer** role,
+missing table and throttling each get a fixed message, and the upstream body is
+never returned or logged. The transcript list route accepts only the documented
+columns, a fixed filter grammar and a page size of at most 100, and reports
+truncation instead of forwarding a continuation link.
+
+### Flow owners on the Usage page
+
+For Power Automate, `GET /api/power-platform/usage` adds `owners` to the summary
+rows when the caller has `portal.read`: the owner of each flow from Power Platform
+inventory, with display names from Microsoft Graph (users and service principals).
+Every state that is not a resolved name is labeled: name lookup failed, account
+not found (probably deleted), no owner recorded, flow not in inventory, lookup
+failed, and no flow ID in the row. A lookup problem is shown next to the table and
+never fails the usage rows. Only complete lookups are cached (five minutes, per
+caller). The table and CSV export gain **Flow owner** and sign-in name columns.
+
+### Power Apps of every type
+
+The **Power Apps** page lists apps of every type (canvas, model-driven, code,
+managed, App Builder and any type added later) with a kind badge, a type filter and
+counts that never show a failed query as zero, and says when a type could not be
+read. The inventory summary counts Power Pages through the correct inventory type
+(it previously always showed zero). The inventory explorer gains the **All Power
+Apps** report, free-text search, a created-date range, flow trigger connector and
+operation fields, and a last-used join that matches both usage resource types.
+Connector usage also counts code, managed and App Builder apps.
+
+### Environment variables
+
+The environment variables page reads definitions and values with bounded paging
+and never requests the default value or value rows of a Secret variable. If the
+value rows cannot be read the page says so instead of showing variables without
+values.
+
+### Copilot Credit allocation
+
+The environment allocation view shows that environment's own allocation, the
+credits it drew automatically from tenant capacity and the capacity available to
+allocate. It previously showed the tenant-wide reserved total as every
+environment's allocation. The availability and reserved reads always send an
+entitlement filter, because the service returns HTTP 400 without one.
+
+### Corrections to existing reads
+
+- **Environment list:** the shared list requests the linked Dataverse metadata,
+  follows continuation links on the Power Platform host only, refuses redirects,
+  and reports a failed or partial load with fixed copy and a retry instead of an
+  empty list.
+- **Billing plans:** the list follows continuation links up to a page limit and says
+  when it was cut short; creating a plan no longer returns the upstream error body.
+- **Inventory errors:** a failed report read no longer returns the upstream error
+  text; a provider 401 is reported as 403 so the browser does not treat it as an
+  expired portal session.
+- **Agents:** an agent whose quarantine status could not be read is labeled
+  "Quarantine status unknown", not Active.
+- **DLP impact:** code apps are their own resource type, and the page states which
+  app kinds the Power Apps admin list covers.
+- **Dataverse organization:** a caller who is not a member of the organization gets
+  a fixed reason code.
+- **Storage:** a shrinking 30-day growth figure shows a minus sign.
+
+### Not added
+
+The review also found features that write or change state, or that need storage the
+portal does not have. They are not part of this portal until a maintainer decides
+to take them: flow migration itself, Copilot Credit requests and approvals,
+Dataverse storage cleanup with bulk delete, advanced connector policy editing,
+environment variable editing, team template editing, and Dataverse security role
+assignment on the user access page. Copilot Credit usage reports with history and
+the tenant governance report need a persistent job store and are also not added.
+
 The original license is retained in [LICENSE](../LICENSE).
