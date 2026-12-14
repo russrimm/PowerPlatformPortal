@@ -227,6 +227,7 @@ only for the organization the user signed in to.
 | Copilot Credit allocation panel | Power Platform API `licensing/allocationsV2` (the environment's own allocations, availability and reserved credits, each read with an entitlement filter) | `Licensing.Allocations.Read` | The panel shows **Not reported** for a value it could not read |
 | Billing plans list | Power Platform API `licensing/billingPolicies`, following continuation links on that host only | `Licensing.BillingPolicies.Read` | A notice says the list may be incomplete |
 | Environment list used by Dataverse pages | BAP admin environments with `$expand=properties.linkedEnvironmentMetadata`, paged | PowerApps Service `user_impersonation` and a Power Platform administrator role | A fixed state names consent, permission, throttling or an outage |
+| Dataverse storage causes (Top causes tab of the consumption view on `/power-platform/dataverse-storage`) | The table list the view already loads from `GET /api/power-platform/dataverse/table-storage`; grouping runs in the browser | Nothing beyond what the **All tables** tab already needs | The tab shows the same unavailable state as the table list, with a retry |
 
 Every state above is explained through the same states described in
 [When something is unavailable to you](#when-something-is-unavailable-to-you).

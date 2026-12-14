@@ -1219,12 +1219,27 @@ entitlement filter, because the service returns HTTP 400 without one.
   a fixed reason code.
 - **Storage:** a shrinking 30-day growth figure shows a minus sign.
 
+### Dataverse storage causes
+
+The Dataverse consumption view opened from **View tables** on
+`/power-platform/dataverse-storage` now starts on a
+**Top causes** tab, next to the existing **All tables** tab. It groups the table
+list the view already loads into causes an administrator recognizes (audit logs,
+system jobs, plug-in trace logs, flow run history, email and attachments, notes,
+Copilot Studio conversation transcripts, and others), ranks them by size, and for
+each says what the data is, what to do about it in the Power Platform admin center,
+and links the matching Microsoft Learn guidance. A table that is not a known cause
+stays visible under **Other tables** with its raw name. When only row counts are
+available the causes are ranked by rows and the view says that rows are a proxy.
+The grouping runs in the browser on data the view already requested, so there is no
+new route and no new permission, and the view never deletes anything.
+
 ### Not added
 
 The review also found features that write or change state, or that need storage the
 portal does not have. They are not part of this portal until a maintainer decides
 to take them: flow migration itself, Copilot Credit requests and approvals,
-Dataverse storage cleanup with bulk delete, advanced connector policy editing,
+Dataverse storage cleanup with bulk delete and the per-cause age profile, advanced connector policy editing,
 environment variable editing, team template editing, and Dataverse security role
 assignment on the user access page. Copilot Credit usage reports with history and
 the tenant governance report need a persistent job store and are also not added.

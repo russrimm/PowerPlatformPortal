@@ -2,6 +2,7 @@
   "source": "russrimm/PortalofPortals",
   "sourceCommit": "9c9c8e8a3d0c5794630358877c548536fd9913e3",
   "standaloneHashes": {
+    "src/app/power-platform/dataverse-storage/components/EnvironmentTablesModal.tsx": "72b99294110ab956cbfb457cbfad988ce06d933cf54d014ae56dc14e7143f736",
     "src/app/api/power-platform/dataverse/teams/members/route.ts": "2ab4c5e077d0dc9fbf8751bf857e0df78465617f4be3eb3c71653ef91be2884a",
     "src/app/power-platform/environments/components/EnvironmentCardNew.tsx": "0e9e5c70e9ffc4e5220609f874ca2ac09388586c6555432b67e47cfed00f3a22",
     "src/app/power-platform/inventory-reports/components/InventoryAppDetails.tsx": "aca0b69e14a58b9f180c1cdd8637c5a54ad211dca94aafc3d402f5ee63b73fb1",

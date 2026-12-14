@@ -430,6 +430,15 @@ belong in [Governance and provider writes](#governance-and-provider-writes).
     **Canvas app**, with a note on which app kinds are evaluated. In the
     **Environments** agent list, an agent whose quarantine status cannot be read
     must say **Quarantine status unknown**, never **Active**.
+13. **Dataverse storage causes (read-only; not yet executed).** Open
+    `/power-platform/dataverse-storage` and select **View tables** for an
+    environment that holds audit, system job and note data (the **Top causes** tab
+    opens first). Expect the causes ranked by size with shares that add up to about
+    100%, each cause listing its tables, and an expanded row giving what the data is,
+    what to do and a Microsoft Learn link. Compare the three largest causes with
+    the sizes on the **All tables** tab and with the Power Platform admin center
+    capacity page. When only row counts are available, expect the **Ranked by rows**
+    notice. Nothing in this view deletes or changes data.
 
 **Expected result:** data for environments where you hold roles; a stated cause for
 the others.
@@ -459,6 +468,7 @@ the others.
 | 10 Flow migration readiness | Statuses match; nothing created or changed | | | | |
 | 11 Environment variables | Secret values never read or shown | | | | |
 | 12 Code apps and quarantine labels | Code apps typed; unknown never shown as Active | | | | |
+| 13 Dataverse storage causes | Causes ranked, shares near 100%, tables match All tables | | | | |
 
 ## Copilot credit reports
 
