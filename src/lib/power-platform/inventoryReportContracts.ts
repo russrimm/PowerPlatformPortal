@@ -12,18 +12,22 @@ export const INVENTORY_RESOURCE_TYPES = [
   'microsoft.powerplatform/environments',
   'microsoft.powerplatform/environmentgroups',
   'microsoft.powerplatformconnector/connectors',
-  // Observed in live tenant inventory but not listed in Microsoft's inventory schema.
   'microsoft.powerpages/sites',
 ] as const
 
-export const UNDOCUMENTED_INVENTORY_RESOURCE_TYPES: ReadonlySet<string> = new Set(['microsoft.powerpages/sites'])
+// Documented by Microsoft as preview, so field availability can change.
+// https://learn.microsoft.com/en-us/power-platform/admin/inventory-schema#power-pages-sites-preview
+export const PREVIEW_INVENTORY_RESOURCE_TYPES: ReadonlySet<string> = new Set(['microsoft.powerpages/sites'])
 
 export const inventoryReportFiltersSchema = z.object({
   asset: z.string().max(512).default(''),
+  search: z.string().max(512).default(''),
   environmentId: z.string().max(512).default(''),
   ownerId: z.union([z.uuid(), z.literal('')]).default(''),
   resourceType: z.enum(['All', ...INVENTORY_RESOURCE_TYPES]).default('All'),
   days: z.string().regex(/^[1-9]\d{0,2}$/).refine(value => Number(value) <= 365).default('30'),
+  createdAfter: z.union([z.iso.date(), z.literal('')]).default(''),
+  createdBefore: z.union([z.iso.date(), z.literal('')]).default(''),
   pageSize: z.enum(['100', '250', '500', '1000']).default('100'),
 }).strict()
 
@@ -45,6 +49,12 @@ export interface InventoryReportPreset {
   supportsOwner: boolean
   supportsDays?: boolean
   supportsResourceType?: boolean
+  /** Free-text contains match across the resource name, display name, and ID. */
+  supportsSearch?: boolean
+  /** Created-on date range, inclusive of both days. */
+  supportsCreatedRange?: boolean
+  /** The report returns one row per item and is meaningful only for a single asset. */
+  requiresAsset?: boolean
   sourceUrl: string
   /** Accessible name for `sourceUrl`; defaults to the inventory schema label. */
   sourceLabel?: string
@@ -56,11 +66,19 @@ const CAPABILITY_FILTERS = [
   ['ownerId', 'supportsOwner'],
   ['resourceType', 'supportsResourceType'],
   ['days', 'supportsDays'],
+  ['search', 'supportsSearch'],
+  ['createdAfter', 'supportsCreatedRange'],
+  ['createdBefore', 'supportsCreatedRange'],
 ] as const
 
 export function hasUnsupportedInventoryFilters(preset: InventoryReportPreset, suppliedKeys: Iterable<string>): boolean {
   const keys = new Set(suppliedKeys)
   return CAPABILITY_FILTERS.some(([field, capability]) => keys.has(field) && !preset[capability])
+}
+
+/** True when the preset needs an asset ID or name and the filters do not carry one. */
+export function isMissingRequiredInventoryAsset(preset: InventoryReportPreset, filters: InventoryReportFilters): boolean {
+  return preset.requiresAsset === true && filters.asset.trim() === ''
 }
 
 export function inventoryReportSearchParams(preset: InventoryReportPreset, filters: InventoryReportFilters): URLSearchParams {
@@ -80,6 +98,9 @@ export const inventoryPresetPageSchema = z.object({
   skipToken: z.string().max(32768).nullable(),
   hasMore: z.boolean(),
   resultTruncated: z.boolean(),
+  /** Provider-reported number of rows matching the query across all pages; for an aggregate report this counts groups. */
+  totalRecords: z.number().int().nonnegative().nullish(),
+  aggregate: z.boolean().optional(),
   kql: z.string(),
   notice: z.string(),
 })

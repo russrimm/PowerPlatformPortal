@@ -11,7 +11,8 @@ import { INVENTORY_QUERY_URL, LAST_USED_JOIN_CLAUSE } from '@/lib/power-platform
 import { toClientError } from '@/lib/api-errors'
 import { logger } from '@/lib/logger'
 import { getInventoryReportPreset } from '@/lib/power-platform/inventoryReportCatalog'
-import { hasUnsupportedInventoryFilters, inventoryReportFiltersSchema } from '@/lib/power-platform/inventoryReportContracts'
+import { hasUnsupportedInventoryFilters, inventoryReportFiltersSchema, isMissingRequiredInventoryAsset } from '@/lib/power-platform/inventoryReportContracts'
+import { FLOW_TRIGGER_EXTEND_CLAUSES, FLOW_TRIGGER_PROJECTIONS } from '@/lib/power-platform/inventoryFlowFields'
 import { getInventoryPresetPage } from '@/lib/power-platform/inventoryReports.server'
 import { getM365AgentFlowsPage, M365FlowReportError } from '@/lib/power-platform/inventoryM365Flows.server'
 import { CONSOLIDATED_INVENTORY_REPORTS } from '@/lib/power-platform/inventoryConsolidated'
@@ -2185,13 +2186,10 @@ async function buildFlowTriggersReport(ppToken: string) {
         Operator: 'in~',
         Values: FLOW_RESOURCE_TYPES.map((type) => `'${type}'`),
       },
+      ...FLOW_TRIGGER_EXTEND_CLAUSES,
       {
         $type: 'project',
-        FieldList: [
-          'type',
-          'trigger = tostring(properties.trigger)',
-          'triggerOperation = tostring(properties.triggerOperation)',
-        ],
+        FieldList: ['type', ...FLOW_TRIGGER_PROJECTIONS],
       },
     ],
     { label: 'flow trigger' }
@@ -2201,13 +2199,14 @@ async function buildFlowTriggersReport(ppToken: string) {
   for (const row of allRows) {
     const trigger = toStringValue(row.trigger) || 'Built-in (non-connector trigger)'
     const triggerOperation = toStringValue(row.triggerOperation) || '—'
+    const triggerType = toStringValue(row.triggerType) || '—'
     const resourceType = toStringValue(row.type)
-    const key = `${resourceType}|${trigger}|${triggerOperation}`
+    const key = `${resourceType}|${trigger}|${triggerOperation}|${triggerType}`
     const existing = tallies.get(key)
     if (existing) {
       existing.flowCount += 1
     } else {
-      tallies.set(key, { resourceType, trigger, triggerOperation, flowCount: 1 })
+      tallies.set(key, { resourceType, trigger, triggerOperation, triggerType, flowCount: 1 })
     }
   }
 
@@ -2949,11 +2948,7 @@ const reportQueries: Record<string, InventoryQuery> = {
         FieldName: 'ownerDisplayName',
         Expression: 'coalesce(tostring(properties["owner"]["displayName"]), tostring(properties["owner"]["userPrincipalName"]), tostring(properties["owner"]["email"]))'
       },
-      {
-        $type: 'extend',
-        FieldName: 'flowState',
-        Expression: 'tostring(properties.state)'
-      },
+      ...FLOW_TRIGGER_EXTEND_CLAUSES,
       {
         $type: 'project',
         FieldList: [
@@ -2964,9 +2959,8 @@ const reportQueries: Record<string, InventoryQuery> = {
           'environmentId = properties.environmentId',
           'ownerGuid',
           'ownerName = ownerDisplayName',
-          'state = flowState',
-          'trigger = properties.trigger',
-          'triggerOperation = properties.triggerOperation',
+          'state = flowStatus',
+          ...FLOW_TRIGGER_PROJECTIONS,
           'lastUsed'
         ]
       },
@@ -3384,6 +3378,7 @@ const reportQueries: Record<string, InventoryQuery> = {
         FieldName: 'ownerDisplayName',
         Expression: 'coalesce(tostring(properties["owner"]["displayName"]), tostring(properties["owner"]["userPrincipalName"]), tostring(properties["owner"]["email"]))'
       },
+      ...FLOW_TRIGGER_EXTEND_CLAUSES,
       {
         $type: 'project',
         FieldList: [
@@ -3395,8 +3390,7 @@ const reportQueries: Record<string, InventoryQuery> = {
           'environmentName',
           'workflowEntityId = properties.workflowEntityId',
           'ownerName = ownerDisplayName',
-          'trigger = properties.trigger',
-          'triggerOperation = properties.triggerOperation',
+          ...FLOW_TRIGGER_PROJECTIONS,
           'lastUsed'
         ]
       },
@@ -3536,6 +3530,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       const filters = parsed.data
       if (hasUnsupportedInventoryFilters(preset, searchParams.keys())) {
         return Response.json({ error: 'The selected report does not support those filters.' }, { status: 400 })
+      }
+      if (isMissingRequiredInventoryAsset(preset, filters)) {
+        return Response.json({ error: 'The selected report requires an asset ID or name.' }, { status: 400 })
       }
       return Response.json(await getInventoryPresetPage(preset, filters, {
         tenant: filters.tenant, skipToken: filters.skipToken, signal: request.signal,
