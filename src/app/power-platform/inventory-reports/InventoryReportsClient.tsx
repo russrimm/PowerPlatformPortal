@@ -15,8 +15,11 @@ import { CONSOLIDATED_INVENTORY_REPORTS, resolveConsolidatedReport, type Consoli
 import type { RelationshipFilters } from '@/lib/power-platform/inventoryRelationships'
 import type { InventoryReportFilters } from '@/lib/power-platform/inventoryReportContracts'
 import { inventoryAppName, isAppInventoryReport } from '@/lib/power-platform/inventoryApp'
+import { PowerAppKindBadge } from '@/components/power-platform/PowerAppKindBadge'
+import { describePowerAppType, type PowerAppKind } from '@/lib/power-platform/powerAppKinds'
 
 import { connectorDisplayNameFromSlug } from '../environments/utils/connectorBadges'
+import { AppInventoryLinks, AppTypeFilter, reportRowClassification, reportRowKind } from './components/AppTypeFilter'
 import InventoryAppDetails from './components/InventoryAppDetails'
 import InventoryReportSurface from './components/InventoryReportSurface'
 import InventoryResultsTable from './components/InventoryResultsTable'
@@ -303,9 +306,12 @@ function formatColumnHeader(key: string): string {
     .join(' ')
 }
 
-/** Code app `properties.subType` values mapped to admin-friendly labels. */
+/** Report subType values mapped to admin-friendly labels. */
 const SUB_TYPE_LABELS: Record<string, string> = {
   byocapp: 'Code App',
+  vibeapp: 'Vibe App',
+  microsoftapp: 'Managed App',
+  appbuilderapp: 'App Builder App',
   powerappsapp: 'Power App',
 }
 
@@ -421,6 +427,7 @@ export default function InventoryReportsClient({
   const [reportDialogOpen, setReportDialogOpen] = useState<boolean>(false)
   const [isInteractive, setIsInteractive] = useState<boolean>(false)
   const [quarantineBusyId, setQuarantineBusyId] = useState<string | null>(null)
+  const [appTypeFilter, setAppTypeFilter] = useState<'all' | PowerAppKind>('all')
   const [quarantineError, setQuarantineError] = useState<string | null>(null)
   const [reportSearch, setReportSearch] = useState('')
   const [reportCategory, setReportCategory] = useState('All')
@@ -522,7 +529,7 @@ export default function InventoryReportsClient({
       {
         id: 'code-apps',
         name: 'Code Apps',
-        description: 'BYOC and Vibe code apps (microsoft.powerapps/codeapps)',
+        description: 'Code apps and vibe apps built with the Power Apps client library (microsoft.powerapps/codeapps)',
         category: 'Resource inventory',
       },
       {
@@ -533,8 +540,14 @@ export default function InventoryReportsClient({
       },
       {
         id: 'app-builder-apps',
-        name: 'App Builder Apps',
-        description: 'Apps created via App Builder (microsoft.powerapps/apps)',
+        name: 'Managed and App Builder Apps',
+        description: 'Managed apps (Copilot managed runtime) and App Builder apps (microsoft.powerapps/apps), told apart by subtype',
+        category: 'Resource inventory',
+      },
+      {
+        id: 'power-apps',
+        name: 'All Power Apps',
+        description: 'Every Power Apps type in one list — canvas, model-driven, code, managed, App Builder, and any new type — with a labeled app type',
         category: 'Resource inventory',
       },
       {
@@ -1046,6 +1059,12 @@ export default function InventoryReportsClient({
     if (selectedReport === 'code-apps') {
       keys = keys.filter((key) => key !== 'subType')
     }
+    // App reports get a labeled type column derived from the resource type and subtype, so managed,
+    // App Builder, code, vibe, and unrecognized apps are told apart without reading raw schema values.
+    if (isAppInventoryReport(selectedReport) && keys.length > 0 && !keys.includes('appType')) {
+      keys = [...keys]
+      keys.splice(keys.includes('displayName') ? keys.indexOf('displayName') + 1 : 0, 0, 'appType')
+    }
     if (!keys.some(isEnvironmentNameKey)) return keys
     return keys.filter((key) => !isEnvironmentIdKey(key))
   }, [reportColumns, selectedReport])
@@ -1085,11 +1104,20 @@ export default function InventoryReportsClient({
 
   const buildReportTableColumns = (report: ReportData): DataTableColumn<ReportRow>[] => visibleColumns.map((key) => {
     const label = isEnvironmentIdKey(key) ? 'Environment' : formatColumnHeader(key)
+    // CSV text for app reports, whose name, type, and environment cells render as controls.
+    const appReportExportValue = (row: ReportRow, column: string): unknown => {
+      if (column === 'appType') return describePowerAppType(reportRowClassification(selectedReport, row))
+      if (column === 'displayName') return inventoryAppName(row)
+      if (isEnvironmentIdKey(column) || isEnvironmentNameKey(column)) return environmentLabel(row, column, row[column])
+      const value = row[column]
+      return value !== null && typeof value === 'object' ? JSON.stringify(value) : value
+    }
     return {
       key,
       label,
       header: <span title={key}>{label}</span>,
       className: 'align-top',
+      ...(isAppInventoryReport(selectedReport) ? { exportValue: (row: ReportRow) => appReportExportValue(row, key) } : {}),
       cell: (row) => {
         const value: unknown = row[key]
 
@@ -1132,11 +1160,23 @@ export default function InventoryReportsClient({
           return formatSubTypeValue(value)
         }
 
+        // Resource type per report for rows that do not carry their own `resourceType`.
+        if (key === 'appType' && isAppInventoryReport(selectedReport)) {
+          const classification = reportRowClassification(selectedReport, row)
+          return (
+            <PowerAppKindBadge
+              kind={classification.kind}
+              label={classification.label}
+              detail={classification.kind === 'other' ? '' : classification.detail}
+            />
+          )
+        }
+
         // Quarantine state: render an actionable toggle for reports
         // that project an `appId` (currently: code-apps). Toggling
         // it left→right (false→true) quarantines/blocks the app;
         // right→left unquarantines it.
-        if (selectedReport !== 'app-builder-apps' && key === 'isQuarantined' && typeof row.appId === 'string' && row.appId) {
+        if (selectedReport !== 'app-builder-apps' && selectedReport !== 'power-apps' && key === 'isQuarantined' && typeof row.appId === 'string' && row.appId) {
           const appId = row.appId
           const displayName = typeof row.displayName === 'string' && row.displayName ? row.displayName : appId
           return (
@@ -1195,6 +1235,9 @@ export default function InventoryReportsClient({
   const selectedReportRequiresAgentId = !!selectedReportInfo?.requiresAgentId
   const selectedReportSupportsLastUsedDays = !!selectedReportInfo?.supportsLastUsedDays
   const selectedReportSupportsCreatedWithinDays = !!selectedReportInfo?.supportsCreatedWithinDays
+  const shownRows = selectedReport === 'power-apps' && appTypeFilter !== 'all'
+    ? (reportData?.data ?? []).filter(row => reportRowKind(row) === appTypeFilter)
+    : reportData?.data
 
   return (
     <section aria-label="Inventory reports workspace" className="portal-surface p-4 md:p-6 min-w-0 h-full min-h-0 flex flex-col">
@@ -1211,6 +1254,9 @@ export default function InventoryReportsClient({
         />
 
       {initialSelectedReportId && <Link href={catalogHref} className="self-start underline">Back to report catalog</Link>}
+      {initialSelectedReportId && isAppInventoryReport(selectedReport) && selectedReportInfo && (
+        <AppInventoryLinks currentReportId={selectedReport} hrefFor={id => inventoryReportHref(id, requestedTenantId)} />
+      )}
       {initialSelectedReportId && !selectedReportInfo && <p role="alert" className="portal-strip rounded-xl border p-4">
         Unknown report ID. Return to the report catalog to choose an available report.
       </p>}
@@ -1629,6 +1675,15 @@ export default function InventoryReportsClient({
               </div>
             )}
 
+            {selectedReport === 'power-apps' && reportData.data && reportData.data.length > 0 && (
+              <AppTypeFilter
+                rows={reportData.data}
+                value={appTypeFilter}
+                onChange={setAppTypeFilter}
+                hasMore={!!reportData.hasMore}
+              />
+            )}
+
             {reportData.data && reportData.data.length > 0 ? isInventoryFlowReport ? (
               <InventoryResultsTable
                 key={requestedTenantId ?? 'unresolved'}
@@ -1642,8 +1697,9 @@ export default function InventoryReportsClient({
               <DataTable
                 caption={`${selectedReportInfo?.name ?? 'Inventory report'} results`}
                 columns={buildReportTableColumns(reportData)}
-                rows={reportData.data}
+                rows={shownRows ?? reportData.data}
                 getRowKey={(_, idx) => String(idx)}
+                exportFileName={isAppInventoryReport(selectedReport) ? `${selectedReport}.csv` : undefined}
                 className={isModal ? 'flex-1 min-h-0' : undefined}
                 scrollRegion={{ label: `${selectedReportInfo?.name ?? 'Inventory report'} results table`, maxHeight: isModal ? '60vh' : 'none' }}
               />

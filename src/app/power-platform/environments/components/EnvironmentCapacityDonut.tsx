@@ -262,7 +262,7 @@ export function EnvironmentCapacityDonut({
             }`}
           >
             {typeof growth30dMB === 'number'
-              ? `${growth30dMB > 0 ? '+' : ''}${formatBytes(Math.abs(growth30dMB) * 1024 * 1024)}`
+              ? `${growth30dMB > 0 ? '+' : growth30dMB < 0 ? '-' : ''}${formatBytes(Math.abs(growth30dMB) * 1024 * 1024)}`
               : 'N/A'}
           </span>
         </div>

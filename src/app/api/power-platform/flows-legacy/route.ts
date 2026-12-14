@@ -4,6 +4,7 @@ import { getPowerAutomateDelegatedToken } from '@/lib/ppToken';
 import { verifyAuth, UNAUTHORIZED_RESPONSE } from '@/lib/api-auth'
 import { toClientError } from '@/lib/api-errors'
 import { logger } from '@/lib/logger'
+import { PowerPlatformEnvironmentIdSchema } from '@/lib/schemas/power-platform-admin'
 
 const enableApiLogging = process.env.ENABLE_API_LOGGING === 'true';
 
@@ -92,6 +93,10 @@ export async function GET(request: NextRequest) {
     
     if (!environmentId) {
       return Response.json({ error: 'environmentId is required' }, { status: 400 })
+    }
+    // The ID is interpolated into the upstream URL path.
+    if (!PowerPlatformEnvironmentIdSchema.safeParse(environmentId).success) {
+      return Response.json({ error: 'Invalid environmentId' }, { status: 400 })
     }
 
     // Get server tokens for OBO token exchange
