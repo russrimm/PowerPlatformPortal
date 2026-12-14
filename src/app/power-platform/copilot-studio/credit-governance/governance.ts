@@ -20,6 +20,8 @@ export interface Agent {
 export interface Allocation {
   allocated: number
   available: number | null
+  /** Credits the environment drew automatically from tenant capacity, when reported. */
+  autoAllocated?: number | null
   unit: string | null
   enforcementRules: EnforcementRules
   enforcementRulesFromUpstream?: boolean

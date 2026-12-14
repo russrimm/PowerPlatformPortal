@@ -116,6 +116,12 @@ export default function EnvironmentAllocationPanel({ environment, onDirtyChange,
                   <dt className="text-sm">Tenant capacity available to allocate</dt>
                   <dd className="mt-1 text-lg font-semibold tabular-nums">{saved.available === null ? 'Not reported' : creditFormatter.format(saved.available)}</dd>
                 </div>
+                {saved.autoAllocated != null && (
+                  <div>
+                    <dt className="text-sm">Drawn automatically from tenant capacity</dt>
+                    <dd className="mt-1 text-lg font-semibold tabular-nums">{creditFormatter.format(saved.autoAllocated)} <span className="text-sm font-normal">credits</span></dd>
+                  </div>
+                )}
               </dl>
               <label className="block text-sm font-medium">
                 New allocation (Copilot Credits)
