@@ -2,6 +2,9 @@
   "source": "russrimm/PortalofPortals",
   "sourceCommit": "9c9c8e8a3d0c5794630358877c548536fd9913e3",
   "standaloneHashes": {
+    "src/app/api/power-platform/licensing/billing-policies/route.ts": "ee1f12d0867bd56c9719a9a734dc6e6b6bf68f83a08edd2aff4029c5e9dd3cf0",
+    "src/app/power-platform/licensing/billing-policies/CreateBillingPolicyModal.tsx": "8baf18b0a7697073d6339ca045c5d0569f7e85c2a8ec5a1677a07e3544110e96",
+    "src/app/power-platform/licensing/billing-policies/page.tsx": "9dd0203177c26be71f217fce72fac87c17f5300d8e7fb50aab0249627cba4102",
     "src/app/power-platform/usage/components/UsageClient.tsx": "f4269f83abd579bdd56f8f638d595b3b1f7aa46601ad89ff4bd3eded084132e5",
     "src/app/power-platform/copilot-studio/credit-governance/components/EnvironmentAllocationPanel.tsx": "f60e4377aa25535ad4bee9e6d633bae423e93242aa3c2d9a316af3205120f967",
     "src/app/power-platform/copilot-studio/credit-governance/governance.ts": "4c5b9144fc2a475e3ecb8ef26accc46160a00ee220bbf6557f67defcbad481b2",

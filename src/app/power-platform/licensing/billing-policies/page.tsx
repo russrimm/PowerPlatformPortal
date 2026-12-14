@@ -32,6 +32,8 @@ interface BillingPolicy {
 
 interface BillingPoliciesResponse {
   value: BillingPolicy[]
+  /** True when the list reached its page limit, so more plans exist than are shown. */
+  truncated?: boolean
 }
 
 export default function BillingPoliciesPage() {
@@ -104,6 +106,11 @@ export default function BillingPoliciesPage() {
       </div>
 
       <div role="status" aria-live="polite">
+        {data?.truncated && (
+          <p className="portal-card rounded-md px-4 py-2 text-sm">
+            Only the first {policies.length} billing plans are shown. Open the Power Platform admin center to see the rest.
+          </p>
+        )}
         {createdName && (
           <p className="rounded-md border border-(--portal-standard-success-text)/30 bg-(--portal-standard-success-text)/10 px-4 py-2 text-sm text-(--portal-standard-success-text)">
             Billing plan &ldquo;{createdName}&rdquo; was created. Link environments to it to start billing their usage to the Azure subscription.
