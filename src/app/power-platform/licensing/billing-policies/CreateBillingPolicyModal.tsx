@@ -63,19 +63,6 @@ const DEFAULT_FORM: FormValues = {
 
 const inputClass = 'portal-input w-full rounded-md px-3 py-2 text-sm'
 
-function upstreamMessage(details: unknown): string | null {
-  if (typeof details === 'string') return details.trim().slice(0, 500) || null
-  if (!details || typeof details !== 'object') return null
-  const record = details as { message?: unknown; error?: unknown }
-  if (typeof record.message === 'string') return record.message.slice(0, 500)
-  if (typeof record.error === 'string') return record.error.slice(0, 500)
-  if (record.error && typeof record.error === 'object') {
-    const nested = (record.error as { message?: unknown }).message
-    if (typeof nested === 'string') return nested.slice(0, 500)
-  }
-  return null
-}
-
 interface CreateBillingPolicyModalProps {
   isOpen: boolean
   onClose: () => void
@@ -144,10 +131,14 @@ export default function CreateBillingPolicyModal({ isOpen, onClose, onCreated }:
       })
 
       if (!response.ok) {
-        const body = (await response.json().catch(() => ({}))) as { error?: unknown; details?: unknown }
-        const detail = upstreamMessage(body.details)
+        const body = (await response.json().catch(() => ({}))) as { error?: unknown; message?: unknown }
+        // `message` is the route's fixed guidance on what to check, which helps for a rejected request, not for an outage.
+        const guidance =
+          response.status >= 400 && response.status < 500 && response.status !== 429 && typeof body.message === 'string'
+            ? body.message.slice(0, 300)
+            : null
         const base = typeof body.error === 'string' ? body.error : `Request failed with status ${response.status}`
-        setError(detail ? `${base}. ${detail}` : base)
+        setError(guidance ? `${base}. ${guidance}` : base)
         return
       }
 

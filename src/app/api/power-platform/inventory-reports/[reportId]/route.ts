@@ -7,11 +7,14 @@ import { getDataverseDelegatedToken } from '@/lib/ppToken'
 import { verifyAuth, UNAUTHORIZED_RESPONSE } from '@/lib/api-auth'
 import { cache10min } from '@/lib/cache'
 import { GUID_RE, isSameCollectionUrl } from '@/lib/validators'
+import { resolveSameOriginNextLink } from '@/lib/continuationLink'
 import { INVENTORY_QUERY_URL, LAST_USED_JOIN_CLAUSE } from '@/lib/power-platform-inventory-api'
 import { toClientError } from '@/lib/api-errors'
 import { logger } from '@/lib/logger'
+import { logUpstreamFailure } from '@/lib/upstreamFailure'
 import { getInventoryReportPreset } from '@/lib/power-platform/inventoryReportCatalog'
-import { hasUnsupportedInventoryFilters, inventoryReportFiltersSchema } from '@/lib/power-platform/inventoryReportContracts'
+import { hasUnsupportedInventoryFilters, inventoryReportFiltersSchema, isMissingRequiredInventoryAsset } from '@/lib/power-platform/inventoryReportContracts'
+import { FLOW_TRIGGER_EXTEND_CLAUSES, FLOW_TRIGGER_PROJECTIONS } from '@/lib/power-platform/inventoryFlowFields'
 import { getInventoryPresetPage } from '@/lib/power-platform/inventoryReports.server'
 import { getM365AgentFlowsPage, M365FlowReportError } from '@/lib/power-platform/inventoryM365Flows.server'
 import { CONSOLIDATED_INVENTORY_REPORTS } from '@/lib/power-platform/inventoryConsolidated'
@@ -37,6 +40,7 @@ const presetRequestSchema = inventoryReportFiltersSchema.extend({
 const POWER_PLATFORM_API_URL = 'https://api.powerplatform.com'
 const BAP_API_URL = 'https://api.bap.microsoft.com'
 const BAP_API_VERSION = '2021-04-01'
+const BAP_LIST_TIMEOUT_MS = 30_000
 const SYSTEM_OWNER_GUIDS = new Set([
   '00000000-0000-0000-0000-000000000000',
   '00000000-0000-0000-0000-5157eaa02fcd',
@@ -44,6 +48,10 @@ const SYSTEM_OWNER_GUIDS = new Set([
 const CONNECTOR_USAGE_RESOURCE_TYPES = [
   'microsoft.powerapps/canvasapps',
   'microsoft.powerapps/modeldrivenapps',
+  // Live inventory returns powerPlatformConnectors for code apps and for managed/App Builder apps, so
+  // their connector usage is counted too. Learn's schema page still lists them as not emitting it.
+  'microsoft.powerapps/codeapps',
+  'microsoft.powerapps/apps',
   'microsoft.powerautomate/cloudflows',
   'microsoft.powerautomate/agentflows',
   'microsoft.powerautomate/m365agentflows',
@@ -289,10 +297,11 @@ async function listEnvironmentsWithInstanceUrls(bapToken: string, maxEnvironment
         Authorization: `Bearer ${bapToken}`,
         Accept: 'application/json',
       },
+      signal: AbortSignal.timeout(BAP_LIST_TIMEOUT_MS),
     })
     if (!res.ok) {
-      const txt = await res.text()
-      throw new Error(`Failed to list environments from BAP: ${res.status} ${txt}`)
+      logUpstreamFailure('Inventory Report BAP environments', res, await res.text().catch(() => ''))
+      throw new Error(`BAP environment list failed (${res.status})`)
     }
     const data = await res.json() as InventoryListResponse
     const value = Array.isArray(data?.value) ? data.value : []
@@ -300,7 +309,10 @@ async function listEnvironmentsWithInstanceUrls(bapToken: string, maxEnvironment
       envs.push(env)
       if (envs.length >= maxEnvironments) break
     }
-    url = data?.nextLink || null
+    // The bearer token is forwarded, so the continuation must stay on the BAP origin.
+    const nextLink: string | null = data?.nextLink || null
+    url = nextLink ? resolveSameOriginNextLink(nextLink, url, { allowedOrigin: BAP_API_URL }) : null
+    if (nextLink && !url) throw new Error('BAP returned a continuation link outside its API origin')
   }
   if (url) truncated = true
   return { envs, truncated }
@@ -2185,13 +2197,10 @@ async function buildFlowTriggersReport(ppToken: string) {
         Operator: 'in~',
         Values: FLOW_RESOURCE_TYPES.map((type) => `'${type}'`),
       },
+      ...FLOW_TRIGGER_EXTEND_CLAUSES,
       {
         $type: 'project',
-        FieldList: [
-          'type',
-          'trigger = tostring(properties.trigger)',
-          'triggerOperation = tostring(properties.triggerOperation)',
-        ],
+        FieldList: ['type', ...FLOW_TRIGGER_PROJECTIONS],
       },
     ],
     { label: 'flow trigger' }
@@ -2201,13 +2210,14 @@ async function buildFlowTriggersReport(ppToken: string) {
   for (const row of allRows) {
     const trigger = toStringValue(row.trigger) || 'Built-in (non-connector trigger)'
     const triggerOperation = toStringValue(row.triggerOperation) || '—'
+    const triggerType = toStringValue(row.triggerType) || '—'
     const resourceType = toStringValue(row.type)
-    const key = `${resourceType}|${trigger}|${triggerOperation}`
+    const key = `${resourceType}|${trigger}|${triggerOperation}|${triggerType}`
     const existing = tallies.get(key)
     if (existing) {
       existing.flowCount += 1
     } else {
-      tallies.set(key, { resourceType, trigger, triggerOperation, flowCount: 1 })
+      tallies.set(key, { resourceType, trigger, triggerOperation, triggerType, flowCount: 1 })
     }
   }
 
@@ -2949,11 +2959,7 @@ const reportQueries: Record<string, InventoryQuery> = {
         FieldName: 'ownerDisplayName',
         Expression: 'coalesce(tostring(properties["owner"]["displayName"]), tostring(properties["owner"]["userPrincipalName"]), tostring(properties["owner"]["email"]))'
       },
-      {
-        $type: 'extend',
-        FieldName: 'flowState',
-        Expression: 'tostring(properties.state)'
-      },
+      ...FLOW_TRIGGER_EXTEND_CLAUSES,
       {
         $type: 'project',
         FieldList: [
@@ -2964,9 +2970,8 @@ const reportQueries: Record<string, InventoryQuery> = {
           'environmentId = properties.environmentId',
           'ownerGuid',
           'ownerName = ownerDisplayName',
-          'state = flowState',
-          'trigger = properties.trigger',
-          'triggerOperation = properties.triggerOperation',
+          'state = flowStatus',
+          ...FLOW_TRIGGER_PROJECTIONS,
           'lastUsed'
         ]
       },
@@ -3287,6 +3292,8 @@ const reportQueries: Record<string, InventoryQuery> = {
   },
 
   // App Builder apps (microsoft.powerapps/apps)
+  // The same resource type also holds managed apps (properties.subType `microsoftApp`); the report
+  // keeps subType visible and the client labels each row's app type.
   'app-builder-apps': {
     TableName: 'PowerPlatformResources',
     Options: {
@@ -3321,6 +3328,59 @@ const reportQueries: Record<string, InventoryQuery> = {
           'lastModifiedAt = properties.lastModifiedAt',
           'environmentId = properties.environmentId',
           'subType = properties.subType',
+          'isQuarantined = properties.isQuarantined',
+          'ownerGuid',
+          'ownerName = ownerDisplayName',
+          'lastUsed'
+        ]
+      },
+      {
+        $type: 'orderby',
+        FieldNamesAscDesc: {
+          'tostring(createdAt)': 'desc'
+        }
+      }
+    ]
+  },
+
+  // Every Power Apps type in one list: canvas, model-driven, code, managed, App Builder, and any
+  // type Microsoft adds under microsoft.powerapps/. Rows carry the raw type and subType; the client
+  // labels them so unknown types stay visible under their reported name.
+  'power-apps': {
+    TableName: 'PowerPlatformResources',
+    Options: {
+      Top: 100
+    },
+    Clauses: [
+      {
+        $type: 'where',
+        FieldName: 'type',
+        Operator: 'startswith',
+        Values: ["'microsoft.powerapps/'"]
+      },
+      LAST_USED_JOIN_CLAUSE,
+      {
+        $type: 'extend',
+        FieldName: 'ownerGuid',
+        Expression: 'coalesce(tostring(properties["owner"]["id"]), tostring(properties.ownerId))'
+      },
+      {
+        $type: 'extend',
+        FieldName: 'ownerDisplayName',
+        Expression: 'coalesce(tostring(properties["owner"]["displayName"]), tostring(properties["owner"]["userPrincipalName"]), tostring(properties["owner"]["email"]))'
+      },
+      {
+        $type: 'project',
+        FieldList: [
+          'appId = name',
+          'tenantId',
+          'displayName = properties.displayName',
+          'resourceType = type',
+          'subType = properties.subType',
+          'location',
+          'createdAt = properties.createdAt',
+          'lastModifiedAt = properties.lastModifiedAt',
+          'environmentId = properties.environmentId',
           'isQuarantined = properties.isQuarantined',
           'ownerGuid',
           'ownerName = ownerDisplayName',
@@ -3384,6 +3444,7 @@ const reportQueries: Record<string, InventoryQuery> = {
         FieldName: 'ownerDisplayName',
         Expression: 'coalesce(tostring(properties["owner"]["displayName"]), tostring(properties["owner"]["userPrincipalName"]), tostring(properties["owner"]["email"]))'
       },
+      ...FLOW_TRIGGER_EXTEND_CLAUSES,
       {
         $type: 'project',
         FieldList: [
@@ -3395,8 +3456,7 @@ const reportQueries: Record<string, InventoryQuery> = {
           'environmentName',
           'workflowEntityId = properties.workflowEntityId',
           'ownerName = ownerDisplayName',
-          'trigger = properties.trigger',
-          'triggerOperation = properties.triggerOperation',
+          ...FLOW_TRIGGER_PROJECTIONS,
           'lastUsed'
         ]
       },
@@ -3536,6 +3596,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       const filters = parsed.data
       if (hasUnsupportedInventoryFilters(preset, searchParams.keys())) {
         return Response.json({ error: 'The selected report does not support those filters.' }, { status: 400 })
+      }
+      if (isMissingRequiredInventoryAsset(preset, filters)) {
+        return Response.json({ error: 'The selected report requires an asset ID or name.' }, { status: 400 })
       }
       return Response.json(await getInventoryPresetPage(preset, filters, {
         tenant: filters.tenant, skipToken: filters.skipToken, signal: request.signal,
@@ -3792,10 +3855,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         }
       }
 
-      console.error('[Inventory Report] API error:', response.status, errorText)
+      logUpstreamFailure('Inventory Report', response, errorText)
+      // A provider 401 is not an expired portal session; the browser would sign the user out on it.
+      const clientStatus = response.status === 401 ? 403 : response.status
       return Response.json(
-        { error: 'Failed to fetch report data', details: errorText, status: response.status },
-        { status: response.status }
+        { error: 'Failed to fetch report data', status: clientStatus },
+        { status: clientStatus }
       )
     }
 
@@ -3831,7 +3896,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }
 
     // Enrich owner data with display names from Entra ID for reports that have ownerGuid
-    const reportsWithOwners = ['resources-by-owner', 'cloud-flows', 'canvas-apps', 'model-driven-apps', 'recent-resources', 'top-connectors', 'canvas-apps-with-connectors', 'shared-connection-apps', 'code-apps', 'app-builder-apps', 'last-used-stale']
+    const reportsWithOwners = ['resources-by-owner', 'cloud-flows', 'canvas-apps', 'model-driven-apps', 'recent-resources', 'top-connectors', 'canvas-apps-with-connectors', 'shared-connection-apps', 'code-apps', 'app-builder-apps', 'power-apps', 'last-used-stale']
     if (reportsWithOwners.includes(reportId) && data.data && Array.isArray(data.data)) {
       try {
         if (accessToken) {

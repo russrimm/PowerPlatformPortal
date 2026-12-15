@@ -10,12 +10,16 @@ import {
   inventoryPresetPageSchema,
   inventoryReportFiltersSchema,
   inventoryReportSearchParams,
-  UNDOCUMENTED_INVENTORY_RESOURCE_TYPES,
+  PREVIEW_INVENTORY_RESOURCE_TYPES,
   type InventoryPresetPage,
   type InventoryReportFilters,
   type InventoryReportPreset,
 } from '@/lib/power-platform/inventoryReportContracts'
 import { inventoryReportHref } from '../inventoryReportView'
+
+// Identifier columns the administrator already knows from the row; shown on request in a wide report.
+const WIDE_REPORT_COLUMNS = 12
+const HIDDEN_BY_DEFAULT_WHEN_WIDE = new Set(['id', 'tenantId'])
 
 interface InventoryPresetReportProps {
   preset: InventoryReportPreset
@@ -33,11 +37,20 @@ type PresetTableRow = { row: InventoryPresetPage['data'][number]; key: string }
 
 function safeFailure(status: number): string {
   if (status === 401) return 'Sign in again before running this report.'
-  if (status === 403) return 'You do not have access to this inventory report in the selected tenant.'
+  if (status === 403) {
+    return 'You do not have access to this inventory report in the selected tenant. Inventory needs the Global administrator, Power Platform administrator, or Dynamics 365 administrator role.'
+  }
   if (status === 409) return 'Inventory reporting is not available for the selected tenant scope. Select the signed-in tenant and try again.'
   if (status === 400) return 'The report request was not accepted. Check the filters and run the report again.'
   if (status === 429) return 'Inventory requests are being throttled. Wait before trying again.'
   return 'Unable to load this inventory report. Try again later.'
+}
+
+function rowText(row: Record<string, unknown>): string {
+  return Object.values(row).map(value => {
+    if (value === null || value === undefined) return ''
+    return typeof value === 'object' ? JSON.stringify(value) : String(value)
+  }).join(' ').toLowerCase()
 }
 
 function ReportValue({ value }: { value: unknown }) {
@@ -52,7 +65,9 @@ function ScopedInventoryPresetReport({ preset, requestedTenantId, initialPresetF
   const [draft, setDraft] = useState(() => initialPresetFilters ?? inventoryReportFiltersSchema.parse({}))
   const [query, setQuery] = useState<SubmittedQuery>(() => ({ filters: draft, cursors: [null] }))
   const [report, setReport] = useState<InventoryPresetPage | null>(null)
-  const [loading, setLoading] = useState(true)
+  // A report that needs an asset waits for one instead of sending a request the server would reject.
+  const waitingForAsset = preset.requiresAsset === true && query.filters.asset.trim() === ''
+  const [loading, setLoading] = useState(!waitingForAsset)
   const [error, setError] = useState<string | null>(null)
   // Why the report could not run, from the server's own flags and codes (never guessed from the status).
   const [access, setAccess] = useState<AccessState | null>(null)
@@ -63,11 +78,15 @@ function ScopedInventoryPresetReport({ preset, requestedTenantId, initialPresetF
     const controller = new AbortController()
     let active = true
     const timeout = window.setTimeout(() => controller.abort(), 120_000)
-    setLoading(true)
     setReport(null)
     setError(null)
     setAccess(null)
     setCopyStatus(null)
+    if (waitingForAsset) {
+      setLoading(false)
+      return
+    }
+    setLoading(true)
     void (async () => {
       // Same-tick cleanup can cancel a closed/replaced report before any query starts.
       await Promise.resolve()
@@ -116,7 +135,7 @@ function ScopedInventoryPresetReport({ preset, requestedTenantId, initialPresetF
       window.clearTimeout(timeout)
       controller.abort()
     }
-  }, [preset, query, requestedTenantId])
+  }, [preset, query, requestedTenantId, waitingForAsset])
 
   const rows = useMemo(() => {
     const occurrences = new Map<string, number>()
@@ -139,6 +158,13 @@ function ScopedInventoryPresetReport({ preset, requestedTenantId, initialPresetF
   )
   const dirty = JSON.stringify(draft) !== JSON.stringify(query.filters)
   const appliedHref = inventoryReportHref(preset.id, requestedTenantId, query.filters)
+  const initiallyVisibleColumns = useMemo(() => {
+    const columns = report?.columns ?? []
+    return columns.length > WIDE_REPORT_COLUMNS ? columns.filter(column => !HIDDEN_BY_DEFAULT_WHEN_WIDE.has(column)) : columns
+  }, [report])
+  const totalText = report?.totalRecords === null || report?.totalRecords === undefined
+    ? 'This is not a tenant-wide total.'
+    : `The provider reports ${report.totalRecords.toLocaleString('en-US')} matching ${report.aggregate ? 'groups' : 'rows'} across all pages.`
 
   return (
     <section aria-label={`${preset.name} report`} className="min-w-0 space-y-4">
@@ -155,7 +181,16 @@ function ScopedInventoryPresetReport({ preset, requestedTenantId, initialPresetF
         event.preventDefault()
         const parsed = inventoryReportFiltersSchema.safeParse(draft)
         if (!parsed.success) {
-          setValidationError('Check the filters: owner must be a GUID, days must be 1-365, and page size must be supported.')
+          setValidationError('Check the filters: owner must be a GUID, days must be 1-365, dates must be valid, and page size must be supported.')
+          return
+        }
+        if (preset.supportsCreatedRange && parsed.data.createdAfter && parsed.data.createdBefore
+          && parsed.data.createdAfter > parsed.data.createdBefore) {
+          setValidationError('The created-on start date must not be after the end date.')
+          return
+        }
+        if (preset.requiresAsset && !parsed.data.asset.trim()) {
+          setValidationError('Enter an asset ID or name to run this report.')
           return
         }
         setValidationError(null)
@@ -163,10 +198,17 @@ function ScopedInventoryPresetReport({ preset, requestedTenantId, initialPresetF
         setQuery({ filters: parsed.data, cursors: [null] })
       }}>
         <label className="min-w-0 text-sm font-semibold">
-          Exact asset ID, resource ID, or display name
+          Exact asset ID, resource ID, or display name{preset.requiresAsset ? ' (required)' : ''}
           <input className="portal-input mt-2 w-full" maxLength={512} value={draft.asset} disabled={loading}
+            aria-required={preset.requiresAsset === true}
             onChange={event => setDraft({ ...draft, asset: event.target.value })} />
         </label>
+        {preset.supportsSearch && <label className="min-w-0 text-sm font-semibold">
+          Search name, display name, or ID (contains)
+          <input type="search" className="portal-input mt-2 w-full" maxLength={512} value={draft.search} disabled={loading}
+            autoComplete="off" spellCheck={false}
+            onChange={event => setDraft({ ...draft, search: event.target.value })} />
+        </label>}
         {preset.supportsEnvironment && <label className="min-w-0 text-sm font-semibold">
           Environment ID
           <input className="portal-input mt-2 w-full" maxLength={512} value={draft.environmentId} disabled={loading}
@@ -186,9 +228,19 @@ function ScopedInventoryPresetReport({ preset, requestedTenantId, initialPresetF
             })}>
             <option value="All">All supported resource types</option>
             {INVENTORY_RESOURCE_TYPES.map(type => <option key={type} value={type}>
-              {UNDOCUMENTED_INVENTORY_RESOURCE_TYPES.has(type) ? `${type} (not in Microsoft schema)` : type}
+              {PREVIEW_INVENTORY_RESOURCE_TYPES.has(type) ? `${type} (preview)` : type}
             </option>)}
           </select>
+        </label>}
+        {preset.supportsCreatedRange && <label className="min-w-0 text-sm font-semibold">
+          Created on or after
+          <input type="date" className="portal-input mt-2 w-full" value={draft.createdAfter} disabled={loading}
+            onChange={event => setDraft({ ...draft, createdAfter: event.target.value })} />
+        </label>}
+        {preset.supportsCreatedRange && <label className="min-w-0 text-sm font-semibold">
+          Created on or before
+          <input type="date" className="portal-input mt-2 w-full" value={draft.createdBefore} disabled={loading}
+            onChange={event => setDraft({ ...draft, createdBefore: event.target.value })} />
         </label>}
         {preset.supportsDays && <label className="min-w-0 text-sm font-semibold">
           Window in days
@@ -217,6 +269,9 @@ function ScopedInventoryPresetReport({ preset, requestedTenantId, initialPresetF
         </p>}
         {validationError && <p role="alert" className="sm:col-span-2">{validationError}</p>}
       </form>
+      {waitingForAsset && <p role="status" className="portal-strip rounded-xl border p-4 text-sm">
+        Enter an asset ID or name and apply the filters to run this report.
+      </p>}
       {loading && <p role="status">Loading inventory report...</p>}
       {error && <p role="alert" className="portal-strip rounded-xl border p-4">{error}</p>}
       {access && <AccessStateNotice state={access} onRetry={() => setQuery({ filters: query.filters, cursors: query.cursors })} />}
@@ -224,7 +279,7 @@ function ScopedInventoryPresetReport({ preset, requestedTenantId, initialPresetF
         <div className="space-y-1 text-sm">
           <p className="break-all">Tenant: {report.tenantId}</p>
           <p>Retrieved: {formatAbsoluteDateTime(report.retrievedAt)}. Retrieval time is not the inventory update time.</p>
-          <p role="status">{report.data.length} returned {report.data.length === 1 ? 'row' : 'rows'} on page {query.cursors.length}. This is not a tenant-wide total.</p>
+          <p role="status">{report.data.length} returned {report.data.length === 1 ? 'row' : 'rows'} on page {query.cursors.length}. {totalText}</p>
         </div>
         {report.notice !== preset.notice && <p className="portal-strip rounded-xl border p-4 text-sm">{report.notice}</p>}
         {report.resultTruncated && <p className="portal-strip rounded-xl border p-4 text-sm">
@@ -241,6 +296,14 @@ function ScopedInventoryPresetReport({ preset, requestedTenantId, initialPresetF
           rows={rows}
           getRowKey={({ key }) => key}
           scrollRegion={{ label: 'Inventory page results', maxHeight: 'none' }}
+          search={{
+            label: 'Search this page', placeholder: 'Contains…', searchValue: ({ row }) => rowText(row),
+          }}
+          columnPicker={{
+            storageKey: `portal360.power-platform.inventory-preset.${preset.id}.columns`,
+            initiallyVisible: initiallyVisibleColumns,
+          }}
+          exportFileName={`${preset.id}-page-${query.cursors.length}.csv`}
         />}
         <details className="portal-card rounded-xl border p-4">
           <summary className="cursor-pointer font-semibold">Executed KQL (read-only)</summary>

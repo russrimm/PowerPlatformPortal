@@ -1,202 +1,214 @@
+import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { verifyAuth, UNAUTHORIZED_RESPONSE, requirePermission } from '@/lib/api-auth'
+import { toClientError } from '@/lib/api-errors'
+import { isDelegatedAuthRequiredError } from '@/lib/auth/errors'
 import { getDataverseTokenForUser } from '@/lib/dataverseToken'
-import { isValidDataverseUrl } from '@/lib/validators'
+import { fetchODataJson } from '@/lib/dataversePagination'
+import {
+  activityRole,
+  activityTimeMs,
+  activityValueType,
+  asObject,
+  extractTranscriptActivities,
+} from '@/lib/copilot-studio/transcripts/activities'
+import { TranscriptReadError, transcriptApiBase, transcriptHeaders } from '@/lib/copilot-studio/transcripts/loader.server'
+import { transcriptReadFailureResponse } from '@/lib/copilot-studio/transcripts/readFailure.server'
+import { logger } from '@/lib/logger'
+import { withRouteTemplate } from '@/lib/routeTemplate'
+import { GuidSchema } from '@/lib/schemas/primitives'
+import { logUpstreamFailure } from '@/lib/upstreamFailure'
+import { GUID_RE, isValidDataverseUrl } from '@/lib/validators'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
+const LOG_PREFIX = 'Dataverse Parse Transcript'
+const NO_STORE = { 'Cache-Control': 'private, no-store' }
+
+/** Copilot Studio stores at most 1 MB per row; this only bounds work on a malformed or edited row. */
+const MAX_CONTENT_CHARS = 2 * 1024 * 1024
+const MAX_MESSAGES = 500
+const MAX_TEXT_CHARS = 2000
+const MAX_NAME_CHARS = 200
+const MAX_TOPICS = 50
+
 const BodySchema = z.object({
   instanceUrl: z.string().trim().refine(isValidDataverseUrl, 'Invalid Dataverse URL'),
-  transcriptId: z.string().min(1),
+  transcriptId: GuidSchema,
 })
 
-type Transcript = {
+interface TranscriptRow {
   conversationtranscriptid?: string
   createdon?: string
-  content?: string
-  metadata?: string
+  conversationstarttime?: string
+  statecode?: number | null
+  content?: string | null
+  _bot_conversationtranscriptid_value?: string | null
 }
 
-function safeJsonParse(value: string | undefined): any | null {
-  if (!value) return null
+const SELECT = [
+  'conversationtranscriptid',
+  'createdon',
+  'conversationstarttime',
+  'statecode',
+  'content',
+  'metadata',
+  '_bot_conversationtranscriptid_value',
+].join(',')
+
+function isoOrNull(ms: number | null): string | null {
+  if (ms === null) return null
+  const date = new Date(ms)
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null
+}
+
+function clip(value: string, max: number): { text: string; clipped: boolean } {
+  return value.length > max ? { text: value.slice(0, max), clipped: true } : { text: value, clipped: false }
+}
+
+const notFound = () =>
+  NextResponse.json({ error: 'Transcript not found', code: 'transcript_not_found' }, { status: 404, headers: NO_STORE })
+
+export const POST = withRouteTemplate(async ({ request }) => {
+  let body: unknown
   try {
-    return JSON.parse(value)
+    body = await request.json()
   } catch {
-    return null
-  }
-}
-
-function coerceNumber(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return value
-  if (typeof value === 'string') {
-    const parsed = Number(value)
-    if (Number.isFinite(parsed)) return parsed
-  }
-  return null
-}
-
-function findFirstNumberDeep(obj: any, keys: string[], maxDepth = 4): number | null {
-  if (!obj || typeof obj !== 'object') return null
-  if (maxDepth <= 0) return null
-
-  for (const key of keys) {
-    if (Object.prototype.hasOwnProperty.call(obj, key)) {
-      const n = coerceNumber(obj[key])
-      if (n !== null) return n
-    }
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400, headers: NO_STORE })
   }
 
-  for (const value of Object.values(obj)) {
-    if (value && typeof value === 'object') {
-      const found = findFirstNumberDeep(value, keys, maxDepth - 1)
-      if (found !== null) return found
-    }
-  }
-
-  return null
-}
-
-function extractRating(transcript: Transcript, activities: any[]): number | null {
-  const ratingKeys = [
-    'csat',
-    'csatScore',
-    'csatscore',
-    'rating',
-    'score',
-    'value',
-    'customerSatisfaction',
-    'satisfaction',
-    'satisfactionScore',
-  ]
-
-  const metadata = safeJsonParse(transcript.metadata)
-  const metaRating = findFirstNumberDeep(metadata, ratingKeys)
-  if (metaRating !== null) return metaRating
-
-  for (const activity of activities) {
-    const channelRating = findFirstNumberDeep(activity?.channelData, ratingKeys, 3)
-    if (channelRating !== null) return channelRating
-    const valueRating = findFirstNumberDeep(activity?.value, ratingKeys, 3)
-    if (valueRating !== null) return valueRating
-  }
-
-  return null
-}
-
-function normalizeRating(rating: number): number | null {
-  if (!Number.isFinite(rating)) return null
-  if (rating < 0) return null
-  if (rating > 10) return null
-  return rating
-}
-
-async function dataverseGetJson(instanceUrl: string, pathAndQuery: string) {
-  const token = await getDataverseTokenForUser(instanceUrl)
-  if (!token) {
-    return { ok: false as const, status: 401, json: { error: 'Failed to acquire Dataverse token' } }
-  }
-
-  const baseUrl = `${instanceUrl.replace(/\/$/, '')}/api/data/v9.2`
-  const url = `${baseUrl}${pathAndQuery.startsWith('/') ? '' : '/'}${pathAndQuery}`
-
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
-      'OData-Version': '4.0',
-      'OData-MaxVersion': '4.0',
-    },
-  })
-
-  const text = await response.text()
-  const json = (() => {
-    try {
-      return text ? JSON.parse(text) : null
-    } catch {
-      return { raw: text }
-    }
-  })()
-
-  return { ok: response.ok, status: response.status, json }
-}
-
-export async function POST(req: Request) {
-  const session = await verifyAuth()
-  if (!session) return UNAUTHORIZED_RESPONSE()
-
-  const denied = requirePermission(session, 'portal.read')
-  if (denied) return denied
-
-  let parsedBody: z.infer<typeof BodySchema>
-  try {
-    const body = await req.json()
-    const result = BodySchema.safeParse(body)
-    if (!result.success) {
-      return Response.json({ error: 'Invalid request body', details: result.error.flatten() }, { status: 400 })
-    }
-    parsedBody = result.data
-  } catch {
-    return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-  }
-
-  const path = `/conversationtranscripts(${encodeURIComponent(parsedBody.transcriptId)})?$select=conversationtranscriptid,createdon,content,metadata`
-  const transcriptRes = await dataverseGetJson(parsedBody.instanceUrl, path)
-
-  if (!transcriptRes.ok) {
-    return Response.json(
-      { error: 'Failed to fetch conversation transcript', status: transcriptRes.status, details: transcriptRes.json },
-      { status: transcriptRes.status },
+  const parsed = BodySchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: 'Invalid request body', details: parsed.error.flatten().fieldErrors },
+      { status: 400, headers: NO_STORE },
     )
   }
 
-  const transcript: Transcript = transcriptRes.json
-  const parsedContent = safeJsonParse(transcript.content)
-  const activities: any[] = Array.isArray(parsedContent?.activities) ? parsedContent.activities : []
+  const { instanceUrl, transcriptId } = parsed.data
 
-  const topics = new Set<string>()
-  let wasEscalated = false
+  try {
+    const token = await getDataverseTokenForUser(instanceUrl)
+    if (!token) {
+      return NextResponse.json(
+        { error: 'Failed to acquire Dataverse token', requiresAuth: true },
+        { status: 401, headers: NO_STORE },
+      )
+    }
 
-  const messages = activities
-    .map((activity) => {
-      const topicName = activity?.channelData?.topicName
-      if (typeof topicName === 'string' && topicName.trim()) topics.add(topicName.trim())
+    const row = await fetchODataJson<TranscriptRow>(
+      `${transcriptApiBase(instanceUrl)}/conversationtranscripts(${transcriptId})?$select=${SELECT}`,
+      {
+        headers: transcriptHeaders(token),
+        timeoutMs: 15_000,
+        errorFactory: (status) => new TranscriptReadError(status),
+      },
+    )
 
-      const activityType = activity?.type
-      if (activityType === 'handoff' || activity?.channelData?.escalated === true) {
-        wasEscalated = true
+    // Only agent transcripts are served, and rows deactivated by the retention job are treated as gone.
+    const botId = row._bot_conversationtranscriptid_value
+    const inactive = typeof row.statecode === 'number' && row.statecode !== 0
+    if (typeof botId !== 'string' || !GUID_RE.test(botId) || inactive) return notFound()
+
+    const content = typeof row.content === 'string' ? row.content : null
+    if (content !== null && content.length > MAX_CONTENT_CHARS) {
+      return NextResponse.json(
+        { error: 'This transcript is too large to display.', code: 'transcript_too_large' },
+        { status: 413, headers: NO_STORE },
+      )
+    }
+
+    const topics = new Set<string>()
+    let wasEscalated = false
+    let csatRating: number | null = null
+    let totalMessages = 0
+    let truncated = false
+    const messages: Array<{
+      role: 'user' | 'bot' | null
+      fromName: string | null
+      text: string | null
+      timestamp: string | null
+      type: string | null
+      attachmentCount: number
+    }> = []
+
+    for (const raw of extractTranscriptActivities(content)) {
+      const activity = asObject(raw)
+      if (!activity) continue
+
+      const kind = (activityValueType(activity) ?? '').toLowerCase()
+      const value = asObject(activity.value)
+      const type = typeof activity.type === 'string' ? activity.type : null
+      const isHandoff = type === 'handoff' || activity.name === 'handoff.initiate'
+      if (isHandoff) wasEscalated = true
+
+      if (kind === 'sessioninfo') {
+        const outcome = value?.outcome
+        if (typeof outcome === 'string' && outcome.toLowerCase() === 'escalated') wasEscalated = true
+      } else if (kind === 'intentrecognition') {
+        const name = asObject(value?.triggeredIntent)?.topicName ?? value?.topicName
+        if (typeof name === 'string' && name.trim() && topics.size < MAX_TOPICS) {
+          topics.add(clip(name.trim(), MAX_NAME_CHARS).text)
+        }
+      } else if (kind === 'csatsurveyresponse') {
+        const score = typeof value?.score === 'number' ? value.score : value?.rating
+        if (typeof score === 'number' && Number.isFinite(score)) csatRating = score
       }
 
-      const role = activity?.from?.role
-      const fromName = activity?.from?.name
-      const text = typeof activity?.text === 'string' ? activity.text : null
-      const timestamp = typeof activity?.timestamp === 'string' ? activity.timestamp : null
-      const type = typeof activity?.type === 'string' ? activity.type : null
-      const attachmentCount = Array.isArray(activity?.attachments) ? activity.attachments.length : 0
+      const rawText = typeof activity.text === 'string' && activity.text ? activity.text : null
+      const attachmentCount = Array.isArray(activity.attachments) ? activity.attachments.length : 0
+      if (!rawText && attachmentCount === 0 && !isHandoff) continue
 
-      return {
-        role: typeof role === 'string' ? role : null,
-        fromName: typeof fromName === 'string' ? fromName : null,
-        text,
-        timestamp,
+      totalMessages++
+      if (messages.length >= MAX_MESSAGES) {
+        truncated = true
+        continue
+      }
+      const text = rawText === null ? null : clip(rawText, MAX_TEXT_CHARS)
+      if (text?.clipped) truncated = true
+      const role = activityRole(activity)
+      const fromName = asObject(activity.from)?.name
+      messages.push({
+        role: role === 'other' ? null : role,
+        fromName: typeof fromName === 'string' ? clip(fromName, MAX_NAME_CHARS).text : null,
+        text: text?.text ?? null,
+        timestamp: isoOrNull(activityTimeMs(activity)),
         type,
         attachmentCount,
-      }
-    })
-    .filter((m) => m.text || m.type || m.attachmentCount > 0)
+      })
+    }
 
-  const rawRating = extractRating(transcript, activities)
-  const rating = rawRating !== null ? normalizeRating(rawRating) : null
+    return NextResponse.json(
+      {
+        success: true,
+        transcriptId: row.conversationtranscriptid ?? transcriptId,
+        createdOn: row.createdon ?? null,
+        conversationStartTime: row.conversationstarttime ?? null,
+        messageCount: totalMessages,
+        topics: [...topics],
+        wasEscalated,
+        csatRating,
+        messages,
+        truncated,
+      },
+      { headers: NO_STORE },
+    )
+  } catch (err) {
+    if (isDelegatedAuthRequiredError(err)) throw err
 
-  return Response.json({
-    success: true,
-    transcriptId: transcript.conversationtranscriptid ?? parsedBody.transcriptId,
-    createdOn: transcript.createdon ?? null,
-    messageCount: messages.length,
-    topics: [...topics],
-    wasEscalated,
-    csatRating: rating,
-    messages,
-  })
-}
+    if (err instanceof TranscriptReadError) {
+      logUpstreamFailure(LOG_PREFIX, { status: err.status })
+      // A missing record and a missing table both answer 404; neither can be told apart without the body.
+      if (err.status === 404) return notFound()
+    } else {
+      logger.error(`[${LOG_PREFIX}] Failed`, { errorName: err instanceof Error ? err.name : typeof err })
+    }
+    const mapped = transcriptReadFailureResponse(err)
+    if (mapped) return mapped
+    return toClientError(err, { fallback: 'Failed to fetch conversation transcript', status: 500, logPrefix: LOG_PREFIX })
+  }
+}, {
+  permission: 'portal.read',
+  requireCsrf: true,
+  errorMessage: 'Failed to fetch conversation transcript',
+})

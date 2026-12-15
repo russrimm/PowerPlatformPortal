@@ -12,7 +12,7 @@ export interface ConnectorVerdict {
 export interface ResourceImpact {
   resourceId: string
   resourceName: string
-  resourceType: 'Flow' | 'CanvasApp' | 'Agent' | 'DesktopFlow'
+  resourceType: 'Flow' | 'CanvasApp' | 'CodeApp' | 'Agent' | 'DesktopFlow'
   environmentId: string
   environmentName?: string
   owner?: string
@@ -85,6 +85,7 @@ export const CLASSIFICATION_LABEL: Record<DlpClassification, string> = {
 export const RESOURCE_TYPE_LABEL: Record<ResourceImpact['resourceType'], string> = {
   Flow: 'Cloud flow',
   CanvasApp: 'Canvas app',
+  CodeApp: 'Code app',
   Agent: 'Copilot Studio agent',
   DesktopFlow: 'Desktop flow',
 }

@@ -5,8 +5,11 @@ const AGENT_SCHEMA = 'https://learn.microsoft.com/en-us/microsoft-copilot-studio
 const INVENTORY_NOTICE = 'Inventory is a delayed snapshot, not live enforcement or a complete effective-policy assessment. Missing metadata is not proof of absence. Cloud/agent-flow owner IDs can reflect creators rather than later ownership transfers; model-driven apps have no owner.'
 const AGENT_NOTICE = 'Agent configuration describes the published version, not newer unpublished changes. Tenant-wide sharing can be configured without administrator approval. Identity fields vary by authoring experience; missing metadata is not a compliance verdict.'
 const POWER_PAGES_VISIBILITY = 'https://learn.microsoft.com/en-us/power-pages/security/site-visibility'
-const POWER_PAGES_NOTICE = `${INVENTORY_NOTICE} Power Pages sites are observed in live inventory but are not listed in Microsoft's inventory schema; their fields may change or be absent. Site visibility is a configuration setting: a Public site is reachable by anyone with the link, while page-level access still depends on web roles and table permissions. Sites with no reported visibility are excluded, not assumed private.`
-const CONNECTOR_NOTICE = 'Connector catalog metadata is in preview. A Premium tier is catalog classification, not a license-entitlement or DLP decision. Missing publisher/tier metadata remains unknown.'
+const POWER_PAGES_SAMPLES = 'https://learn.microsoft.com/en-us/power-platform/admin/inventory-sample-queries#power-pages-queries-preview'
+const POWER_PAGES_PREVIEW = `${INVENTORY_NOTICE} Power Pages sites are a preview inventory resource type, so their fields can change or be absent, and Microsoft limits Power Pages inventory to the Global administrator, Power Platform administrator, and Dynamics 365 administrator roles.`
+const POWER_PAGES_NOTICE = `${POWER_PAGES_PREVIEW} Site visibility is a configuration setting: a Public site is reachable by anyone with the link, while page-level access still depends on web roles and table permissions. Sites with no reported visibility are excluded, not assumed private.`
+const CONNECTOR_NOTICE = 'Connector catalog entries are the inventory connectors resource type. A Premium tier is catalog classification, not a license-entitlement or DLP decision. Missing publisher/tier metadata remains unknown. Connector inventory is not available in GCC, GCC High, or DoD.'
+const CONNECTOR_OPERATIONS_NOTICE = `${CONNECTOR_NOTICE} Tabular connectors bound as data sources can report no operations, and built-in Power Automate actions such as HTTP and Control are not connectors.`
 
 function preset(
   id: string,
@@ -24,10 +27,13 @@ function preset(
 
 export const INVENTORY_REPORT_PRESETS: readonly InventoryReportPreset[] = [
   preset('inventory-explorer', 'Scoped Resource Inventory',
-    'Explore documented resource types, plus Power Pages sites observed in live inventory, with exact asset, environment, and reported-owner filters and inspect the generated KQL.',
-    'Resource inventory', { supportsResourceType: true, notice: `${INVENTORY_NOTICE} Model-driven apps have no owner. Cloud/agent-flow owner metadata currently reflects the creator, not ownership transfers. Connector catalog records have no environment/owner/creation metadata. Power Pages sites (microsoft.powerpages/sites) are observed in live inventory but are not listed in Microsoft's inventory schema; their fields may change or be absent.` }),
+    'Explore every documented resource type with exact asset, free-text search, environment, owner, and created-date filters, type-specific schema columns, and the generated KQL.',
+    'Resource inventory', {
+      supportsResourceType: true, supportsSearch: true, supportsCreatedRange: true,
+      notice: `${INVENTORY_NOTICE} Connector catalog records have no environment/owner/creation metadata and appear only when the connector resource type is selected. Power Pages sites (microsoft.powerpages/sites) are a Microsoft preview resource type; their fields may change or be absent. A column is empty for a resource type that does not report it. Connector columns list connector IDs only and are empty for resource types that do not emit them; built-in triggers such as manual or recurrence have no trigger connector. The Microsoft Entra roles AI Administrator and AI Reader see only agents, agentic apps, agent flows, environments, and environment groups.`,
+    }),
   preset('assets-missing-owner', 'Assets with No Reported Owner',
-    'Canvas, code, App Builder apps, and agents with missing owner metadata. Excludes model-driven apps and unreliable flow ownership.',
+    'Canvas, code, managed, App Builder apps, and agents with missing owner metadata. Excludes model-driven apps and unreliable flow ownership.',
     'Environments and governance', { supportsOwner: false }),
   preset('assets-missing-environment', 'Assets with No Reported Environment',
     'Assets with missing environment identifiers, excluding workflow agent flows that can legitimately lack environment metadata.',
@@ -94,6 +100,9 @@ export const INVENTORY_REPORT_PRESETS: readonly InventoryReportPreset[] = [
   preset('agents-recently-published', 'Recently Published Agents',
     'Agents with a reported last-published timestamp within the selected window.',
     'Agents', { supportsDays: true }),
+  preset('agents-web-search-enabled', 'Agents with Web Search Knowledge Enabled',
+    'Agents that report web search as an enabled knowledge source. Orchestration and tool use can still limit when it applies.',
+    'Agents'),
   preset('flows-missing-creator', 'Flows with No Reported Creator',
     'Cloud, agent, and workflow agent flows with missing creation attribution; not a current-ownership assessment.',
     'Environments and governance', { supportsOwner: false }),
@@ -129,18 +138,49 @@ export const INVENTORY_REPORT_PRESETS: readonly InventoryReportPreset[] = [
     'Environments and governance', {
       sourceUrl: POWER_PAGES_VISIBILITY, sourceLabel: 'Power Pages site visibility documentation', notice: POWER_PAGES_NOTICE,
     }),
+  preset('power-pages-sites', 'Power Pages Site Inventory',
+    'Preview: every Power Pages site with environment, owner, creation and modification dates, status, provisioning state, visibility, site type, maintenance mode, and default and custom URLs.',
+    'Resource inventory', { sourceUrl: POWER_PAGES_SAMPLES, sourceLabel: 'Power Pages inventory sample queries', notice: POWER_PAGES_PREVIEW }),
+  preset('power-pages-anonymous-access', 'Power Pages Sites with Anonymous Access',
+    'Preview: sites whose inventory metadata reports that anonymous access is allowed. Page-level access still depends on web roles and table permissions.',
+    'Environments and governance', { sourceUrl: POWER_PAGES_SAMPLES, sourceLabel: 'Power Pages inventory sample queries', notice: POWER_PAGES_NOTICE }),
+  preset('power-pages-custom-domains', 'Power Pages Sites Using Custom Domains',
+    'Preview: sites whose inventory metadata includes a custom site URL, with the default URL for comparison.',
+    'Resource inventory', { sourceUrl: POWER_PAGES_SAMPLES, sourceLabel: 'Power Pages inventory sample queries', notice: POWER_PAGES_PREVIEW }),
+  preset('power-pages-maintenance-mode', 'Power Pages Sites in Maintenance Mode',
+    'Preview: sites that report maintenance mode as on.',
+    'Environments and governance', { sourceUrl: POWER_PAGES_SAMPLES, sourceLabel: 'Power Pages inventory sample queries', notice: POWER_PAGES_PREVIEW }),
+  preset('power-pages-recently-created', 'Recently Created Power Pages Sites',
+    'Preview: sites created within the selected window.',
+    'Usage and lifecycle', {
+      supportsDays: true, sourceUrl: POWER_PAGES_SAMPLES, sourceLabel: 'Power Pages inventory sample queries', notice: POWER_PAGES_PREVIEW,
+    }),
+  preset('power-pages-by-environment', 'Power Pages Sites by Environment',
+    'Preview: site counts per environment ID, to show where sites are concentrated.',
+    'Counts and distribution', { sourceUrl: POWER_PAGES_SAMPLES, sourceLabel: 'Power Pages inventory sample queries', notice: POWER_PAGES_PREVIEW }),
+  preset('power-pages-by-owner', 'Power Pages Sites by Owner',
+    'Preview: site counts per reported owner ID, for ownership reviews and continuity planning.',
+    'Counts and distribution', { sourceUrl: POWER_PAGES_SAMPLES, sourceLabel: 'Power Pages inventory sample queries', notice: POWER_PAGES_PREVIEW }),
+  preset('resources-by-environment-and-type', 'Resource Count by Environment and Type',
+    'Count apps, flows, agents, and Power Pages sites per environment and resource type. Records without an environment are excluded.',
+    'Counts and distribution', {
+      sourceUrl: POWER_PAGES_SAMPLES, sourceLabel: 'Power Pages inventory sample queries', notice: POWER_PAGES_PREVIEW,
+    }),
   preset('connectors-by-tier', 'Connector Catalog by Licensing Tier',
-    'Preview: connector counts by reported tier, preserving missing and newly introduced tier values.',
+    'Connector counts by reported tier, preserving missing and newly introduced tier values.',
     'Connectors', { supportsEnvironment: false, supportsOwner: false, notice: CONNECTOR_NOTICE }),
   preset('connectors-by-publisher', 'Connector Catalog by Publisher',
-    'Preview: connector counts by publisher. Non-Microsoft does not mean custom connector.',
+    'Connector counts by publisher. Non-Microsoft does not mean custom connector.',
     'Connectors', { supportsEnvironment: false, supportsOwner: false, notice: CONNECTOR_NOTICE }),
   preset('premium-connector-catalog', 'Premium Connector Inventory',
-    'Preview: catalog connectors explicitly classified as Premium, with publisher and release metadata.',
+    'Catalog connectors explicitly classified as Premium, with publisher, release, deprecation, and operation-count metadata.',
     'Connectors', { supportsEnvironment: false, supportsOwner: false, notice: CONNECTOR_NOTICE }),
   preset('preview-connector-catalog', 'Preview-Release Connector Inventory',
-    'Preview: catalog connectors whose release tag is Preview, for dependency review.',
+    'Catalog connectors whose release tag is Preview, for dependency review.',
     'Connectors', { supportsEnvironment: false, supportsOwner: false, notice: CONNECTOR_NOTICE }),
+  preset('connector-operations', 'Connector Operations',
+    'One row per operation a connector exposes: operation ID, display name, description, and HTTP method. Enter the connector ID, such as shared_sharepointonline, or its exact display name.',
+    'Connectors', { supportsEnvironment: false, supportsOwner: false, requiresAsset: true, notice: CONNECTOR_OPERATIONS_NOTICE }),
 ]
 
 export function getInventoryReportPreset(id: string): InventoryReportPreset | undefined {

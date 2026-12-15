@@ -6,6 +6,12 @@ import { buildNativePortalLink } from '@/lib/nativePortalLinks';
 import { ChatBubbleLeftRightIcon, NoSymbolIcon, PlayIcon, PuzzlePieceIcon, ShareIcon } from '@heroicons/react/24/outline';
 import { ColumnsButton } from '@/components/ui/columns-button';
 import PageHeader from '@/app/components/PageHeader';
+import { PowerAppCoverageNotice } from '@/components/power-platform/PowerAppCoverageNotice';
+import { PowerAppKindBadge } from '@/components/power-platform/PowerAppKindBadge';
+import {
+  POWER_APP_KIND_INFO, emptyPowerAppKindCounts, isPowerAppKindUnavailable, parsePowerAppKindFilter,
+  powerAppKindFilterOrder, taggedPowerAppKind, type PowerAppKind, type PowerAppTypeStatus,
+} from '@/lib/power-platform/powerAppKinds';
 import { formatCalendarDate } from '@/lib/time';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -32,7 +38,7 @@ function getCsrfToken(): string | null {
 }
 
 function normalizeEnvId(id: string): string {
-  return id.replace(/^environments\//, '').replace(/^Default-/, '');
+  return id.replace(/^environments\//, '').replace(/^default-/i, '');
 }
 
 function isModelDrivenApp(app: App): boolean {
@@ -52,6 +58,11 @@ function isModelDrivenApp(app: App): boolean {
         ?.includes('dynamics.com')
     )
   );
+}
+
+/** Kind from the apps API tag, falling back to the canvas/model-driven heuristics for untagged rows. */
+function kindOfApp(app: App): PowerAppKind {
+  return taggedPowerAppKind(app) ?? (isModelDrivenApp(app) ? 'model-driven' : 'canvas');
 }
 
 function freshnessColor(dateStr?: string): string {
@@ -82,14 +93,14 @@ interface RawEnvironment {
 }
 
 interface EnvironmentsResponse { value?: RawEnvironment[] }
-interface AppsResponse { value?: App[] }
+interface AppsResponse { value?: App[]; typeStatus?: PowerAppTypeStatus[] }
 interface ConnectorEntry {
   id?: string;
   name?: string;
   properties?: { displayName?: string; iconUri?: string; iconUrl?: string; tier?: string };
 }
 interface ConnectorsResponse { value?: ConnectorEntry[] }
-type TypeFilter = 'all' | 'canvas' | 'model-driven';
+type TypeFilter = 'all' | PowerAppKind;
 
 // ── SortHeader ────────────────────────────────────────────────────────────────
 
@@ -123,7 +134,7 @@ function PowerAppsContent() {
   const searchParams = useSearchParams();
   const confirm = useConfirm();
   const rawEnvId = searchParams.get('environmentId');
-  const rawFilter = (searchParams.get('filter') ?? 'all') as TypeFilter;
+  const rawFilter = parsePowerAppKindFilter(searchParams.get('filter'));
 
   const [selectedEnvironment, setSelectedEnvironment] = useState<string>(
     rawEnvId ? normalizeEnvId(rawEnvId) : ''
@@ -264,13 +275,20 @@ function PowerAppsContent() {
   }, [connectorsData]);
 
   const allApps = useMemo(() => appsData?.value ?? [], [appsData]);
+  const typeStatus = appsData?.typeStatus;
+
+  // Counts ignore the search box so each chip shows how many apps of that type the environment has.
+  const kindCounts = useMemo(() => {
+    const counts = emptyPowerAppKindCounts();
+    for (const app of allApps) counts[kindOfApp(app)] += 1;
+    return counts;
+  }, [allApps]);
+  const filterKinds = useMemo(() => powerAppKindFilterOrder(kindCounts), [kindCounts]);
 
   const filteredApps = useMemo(() => {
     let result = allApps;
     if (typeFilter !== 'all') {
-      result = result.filter(app =>
-        typeFilter === 'model-driven' ? isModelDrivenApp(app) : !isModelDrivenApp(app)
-      );
+      result = result.filter(app => kindOfApp(app) === typeFilter);
     }
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -449,18 +467,24 @@ function PowerAppsContent() {
             onChange={e => setSearch(e.target.value)}
             className="flex-1 min-w-[200px] px-3 py-1.5 text-sm border border-(--portal-standard-border) rounded-lg bg-(--portal-standard-panel) text-(--portal-standard-text) focus:ring-2 focus:ring-(--portal-standard-focus) focus:border-transparent"
           />
-          <div role="group" aria-label="App type" className="flex rounded-lg overflow-hidden border border-(--portal-standard-border) text-sm">
-            {(['all', 'canvas', 'model-driven'] as TypeFilter[]).map(f => (
-              <button
-                key={f}
-                type="button"
-                aria-pressed={typeFilter === f}
-                onClick={() => setTypeFilter(f)}
-                className={`px-3 py-1.5 transition-colors ${typeFilter === f ? 'bg-(--portal-standard-action) text-white' : 'bg-(--portal-standard-panel) text-(--portal-standard-text) hover:bg-(--portal-standard-border)/30'}`}
-              >
-                {f === 'all' ? 'All' : f === 'canvas' ? 'Canvas' : 'Model-driven'}
-              </button>
-            ))}
+          <div role="group" aria-label="App type" className="flex flex-wrap gap-1.5 text-sm">
+            {(['all', ...filterKinds] as TypeFilter[]).map(f => {
+              const unavailable = f !== 'all' && isPowerAppKindUnavailable(typeStatus, f);
+              const label = f === 'all' ? 'All' : POWER_APP_KIND_INFO[f].pluralLabel;
+              const count = f === 'all' ? allApps.length : kindCounts[f];
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  aria-pressed={typeFilter === f}
+                  onClick={() => setTypeFilter(f)}
+                  className={`portal-btn portal-btn-sm ${typeFilter === f ? 'portal-btn-primary' : 'portal-btn-secondary'}`}
+                >
+                  {label}{' '}
+                  <span className="tabular-nums">({unavailable ? 'Unavailable' : count.toLocaleString('en-US')})</span>
+                </button>
+              );
+            })}
           </div>
           {!loading && !error && (
             <span role="status" className="text-sm text-(--portal-standard-muted) whitespace-nowrap">
@@ -533,6 +557,10 @@ function PowerAppsContent() {
         </div>
       )}
 
+      {selectedEnvironment && !loading && !error && (
+        <PowerAppCoverageNotice typeStatus={typeStatus} className="mb-4" />
+      )}
+
       {/* Table */}
       {selectedEnvironment && !loading && !error && (
         sortedApps.length === 0 ? (
@@ -565,7 +593,8 @@ function PowerAppsContent() {
                 {sortedApps.map((app, i) => {
                   const appId = String(app.name || app.id || i);
                   const props = app.properties;
-                  const isCanvas = !isModelDrivenApp(app);
+                  const kind = kindOfApp(app);
+                  const isCanvas = kind === 'canvas';
                   const isBlocked = blockedIds.has(appId);
                   const createdDate = props.createdTime || props.createdAt;
                   const modifiedDate = props.lastModifiedTime || props.lastModifiedAt;
@@ -651,11 +680,7 @@ function PowerAppsContent() {
                       {/* Type */}
                       {hasType && (
                       <td className="px-4 py-3 text-center">
-                        {isCanvas ? (
-                          <span className="portal-badge portal-badge-canvas">Canvas</span>
-                        ) : (
-                          <span className="portal-badge portal-badge-model">Model-Driven</span>
-                        )}
+                        <PowerAppKindBadge kind={kind} label={app._kindLabel} detail={app._kindDetail} />
                       </td>
                       )}
 
@@ -849,6 +874,12 @@ function PowerAppsContent() {
                             Share
                           </button>
                           </div>
+                        )}
+                        {!isCanvas && (
+                          <span className="text-(--portal-standard-muted)">
+                            <span aria-hidden="true">—</span>
+                            <span className="sr-only">Share and block are available for canvas apps only</span>
+                          </span>
                         )}
                       </td>
                       )}

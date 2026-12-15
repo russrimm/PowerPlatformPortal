@@ -205,6 +205,33 @@ analyzed for it. The optional AI summary needs `AZURE_ENDPOINT` and the Azure
 role described for AI features in the environment guide; with neither it reports
 "AI is not configured".
 
+### Read-only features added in a parity review (scopes, tables and roles)
+
+These features only read. None needs a new grant on the app registration beyond
+what is listed, and none changes a consent or a role. Where a permission below is
+missing, the page says what is unavailable and why; it never shows an empty
+result. Each Graph call uses the signed-in user's delegated token, and it works
+only for the organization the user signed in to.
+
+| Feature | Source | Needs | If it is missing |
+| --- | --- | --- | --- |
+| License reclamation (`/power-platform/licensing/reclamation`) | Microsoft Graph `GET /subscribedSkus` | `LicenseAssignment.Read.All`, or a higher directory read scope such as `Directory.Read.All` or `Organization.Read.All` | The report says Microsoft Graph denied the license read and names the scopes to review |
+| License reclamation | Microsoft Graph `GET /users` filtered by `assignedLicenses`, selecting `licenseAssignmentStates` | `User.Read.All` | Same as above |
+| License reclamation, last sign-in column | Microsoft Graph `signInActivity` on `/users` | `AuditLog.Read.All` and a Microsoft Entra ID P1 or P2 license | The sign-in column and the no-recent-sign-in rule switch off and the page says why; the rest of the report still loads |
+| License reclamation, group names | Microsoft Graph `POST /directoryObjects/getByIds` (groups) | A directory read scope | Group IDs are shown without names |
+| Flow owner names on the Usage page | Power Platform inventory (`PowerPlatformResources`) for each flow's owner ID, then Microsoft Graph `POST /directoryObjects/getByIds` (users and service principals) | `ResourceQuery.Resources.Read`, and a directory read scope such as `Directory.Read.All` | The Flow owner column says the lookup failed or that Graph consent is missing; owner IDs stay visible |
+| Flow migration readiness (`/power-platform/flows/migration-readiness`) | Flow admin API flow lists and flow detail, Dataverse `solutioncomponent` (component type 29) and `solution`, and the target environment's data policies | `Flows.Read.All`, Dataverse `user_impersonation` with a role that can read solutions in the source environment, and the data policy reads the DLP impact page uses | The flow list or the target policies show as unavailable; flows are then `unknown`, not `ready` |
+| Copilot harness upgrade readiness (agent page) | Dataverse `bot` and `botcomponent` for one agent | Dataverse `user_impersonation` and a role that can read agent components (for example **Bot Author**) | The card says the components could not be read |
+| Agent conversation analytics, user prompt report, Environments agent panel | Dataverse `conversationtranscript` (paged, active rows, on the conversation start time) and `asyncoperation` (the recurring transcript bulk delete job, for retention text) | The **Bot Transcript Viewer** role, as described under [Conversation transcript access](#conversation-transcript-access) | The role is named; retention text is omitted when the job cannot be read |
+| Environment variables page | Dataverse `environmentvariabledefinition` and `environmentvariablevalue` | A role that can read them, such as **System Customizer** | A fixed message names the missing role. The default value and value rows of a Secret variable are never requested |
+| Copilot Credit allocation panel | Power Platform API `licensing/allocationsV2` (the environment's own allocations, availability and reserved credits, each read with an entitlement filter) | `Licensing.Allocations.Read` | The panel shows **Not reported** for a value it could not read |
+| Billing plans list | Power Platform API `licensing/billingPolicies`, following continuation links on that host only | `Licensing.BillingPolicies.Read` | A notice says the list may be incomplete |
+| Environment list used by Dataverse pages | BAP admin environments with `$expand=properties.linkedEnvironmentMetadata`, paged | PowerApps Service `user_impersonation` and a Power Platform administrator role | A fixed state names consent, permission, throttling or an outage |
+| Dataverse storage causes (Top causes tab of the consumption view on `/power-platform/dataverse-storage`) | The table list the view already loads from `GET /api/power-platform/dataverse/table-storage`; grouping runs in the browser | Nothing beyond what the **All tables** tab already needs | The tab shows the same unavailable state as the table list, with a retry |
+
+Every state above is explained through the same states described in
+[When something is unavailable to you](#when-something-is-unavailable-to-you).
+
 ### Environment telemetry
 
 The Environment telemetry page reads Application Insights with your own token,

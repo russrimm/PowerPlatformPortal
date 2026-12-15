@@ -1,20 +1,70 @@
 import { NextResponse } from 'next/server'
+import { toClientError } from '@/lib/api-errors'
 import { isDelegatedAuthRequiredError } from '@/lib/auth/errors'
-import { cache5min, scopeCacheKey } from '@/lib/cache'
+import { cache5min, isRefreshRequest, keyForRefresh, scopeCacheKey } from '@/lib/cache'
+import {
+  readAgentAnalytics,
+  TranscriptReadError,
+  transcriptApiBase,
+  transcriptHeaders,
+} from '@/lib/copilot-studio/transcripts/loader.server'
+import { probeTranscriptRetention } from '@/lib/copilot-studio/transcripts/retention.server'
 import { getUserDataverseToken } from '@/lib/dataverseDelegated'
-import { deriveAnalytics, getRecommendations } from '@/lib/power-platform/agentAnalytics'
+import { fetchODataJson } from '@/lib/dataversePagination'
+import { dataverseReadFailureResponse } from '@/lib/dataverseReadResponse'
+import { logger } from '@/lib/logger'
+import { getRecommendations } from '@/lib/power-platform/agentAnalytics'
 import { withRouteTemplate } from '@/lib/routeTemplate'
 import { CopilotAnalyticsRequestSchema } from '@/lib/schemas/copilotStudio'
 import { logSensitiveAction } from '@/lib/securityAudit'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
+export const maxDuration = 120
 
-class TranscriptReadError extends Error {
-  constructor(readonly status: number) {
-    super(`Dataverse transcript read failed (${status})`)
-    this.name = 'TranscriptReadError'
+const NO_STORE = { 'Cache-Control': 'private, no-store' }
+const DAY_MS = 24 * 60 * 60 * 1000
+
+const FORBIDDEN_MESSAGE =
+  'You do not have permission to read conversation transcripts in this environment. ' +
+  'It needs the Bot Transcript Viewer security role. Ask an environment administrator to assign it to you.'
+
+/**
+ * Confirms the caller can read this agent's transcripts. It runs on every request, including
+ * ones answered from the response cache, so a revoked Bot Transcript Viewer role takes effect
+ * immediately instead of after the cache lifetime.
+ */
+async function assertCanReadTranscripts(instanceUrl: string, botId: string, token: string): Promise<void> {
+  const filter = encodeURIComponent(`_bot_conversationtranscriptid_value eq ${botId}`)
+  await fetchODataJson(
+    `${transcriptApiBase(instanceUrl)}/conversationtranscripts?$select=conversationtranscriptid&$filter=${filter}&$top=1`,
+    {
+      headers: transcriptHeaders(token),
+      timeoutMs: 15_000,
+      errorFactory: (status) => new TranscriptReadError(status),
+    },
+  )
+}
+
+/** Fixed responses for the two failures that are not a role or sign-in problem. The upstream body is never included. */
+function specialFailureResponse(error: TranscriptReadError): NextResponse | null {
+  if (error.status === 404) {
+    return NextResponse.json(
+      {
+        error:
+          'This environment has no conversation transcript table. Transcripts are not written for Dataverse for Teams environments.',
+        code: 'transcripts_unavailable',
+      },
+      { status: 404, headers: NO_STORE },
+    )
   }
+  if (error.status === 429) {
+    return NextResponse.json(
+      { error: 'Dataverse is throttling requests. Wait a moment and try again.', code: 'throttled' },
+      { status: 429, headers: NO_STORE },
+    )
+  }
+  return null
 }
 
 export const POST = withRouteTemplate(async ({ request, session }) => {
@@ -22,120 +72,59 @@ export const POST = withRouteTemplate(async ({ request, session }) => {
   try {
     body = await request.json()
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400, headers: NO_STORE })
   }
 
   const parsed = CopilotAnalyticsRequestSchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json({ error: 'Invalid request', details: parsed.error.flatten().fieldErrors }, { status: 400 })
+    return NextResponse.json(
+      { error: 'Invalid request', details: parsed.error.flatten().fieldErrors },
+      { status: 400, headers: NO_STORE },
+    )
   }
 
   const { instanceUrl, botId, windowDays, includeTests } = parsed.data
+  const forceRefresh = isRefreshRequest(request)
 
   try {
+    const token = await getUserDataverseToken(instanceUrl)
+    await assertCanReadTranscripts(instanceUrl, botId, token)
+
+    // The aggregate carries bounded user feedback text, so it is cached per caller, tenant,
+    // environment, and agent only after the access check above passed.
     const result = await cache5min(
-      scopeCacheKey('copilot-studio:analytics', session, {
-        instanceUrl,
-        botId,
-        windowDays,
-        includeTests,
-      }),
+      await keyForRefresh(
+        scopeCacheKey('copilot-studio:analytics', session, { instanceUrl, botId, windowDays, includeTests }),
+        forceRefresh,
+      ),
       async () => {
-        const token = await getUserDataverseToken(instanceUrl)
+        const windowStartIso = new Date(Date.now() - windowDays * DAY_MS).toISOString()
+        const [retention, read] = await Promise.all([
+          probeTranscriptRetention(instanceUrl, token),
+          readAgentAnalytics({
+            instanceUrl,
+            botId,
+            token,
+            window: { startIso: windowStartIso },
+            chartWindowDays: windowDays,
+            includeTests,
+          }),
+        ])
 
-        const base = instanceUrl.replace(/\/$/, '')
-        const cutoff = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000)
-          .toISOString()
-          .replace(/\.\d{3}Z$/, 'Z')
-
-        // Expanded $select pulls everything needed for session-key merging
-        // (name + conversationstarttime), batch detection (metadata.BatchId),
-        // schema drift (schematype/schemaversion), write latency (createdon
-        // vs conversationstarttime), and tamper detection (modifiedon).
-        const select = [
-          'conversationtranscriptid',
-          'name',
-          'createdon',
-          'modifiedon',
-          'conversationstarttime',
-          'schematype',
-          'schemaversion',
-          'metadata',
-          'content',
-        ].join(',')
-
-        const filter = encodeURIComponent(
-          `_bot_conversationtranscriptid_value eq ${botId} and createdon ge ${cutoff}`
-        )
-
-        const url = `${base}/api/data/v9.2/conversationtranscripts?$select=${select}&$filter=${filter}&$orderby=createdon desc&$top=500`
-
-        const res = await fetch(url, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/json',
-            'OData-MaxVersion': '4.0',
-            'OData-Version': '4.0',
-          },
-        })
-
-        if (!res.ok) throw new TranscriptReadError(res.status)
-
-        const data = await res.json() as {
-          value: Array<{
-            conversationtranscriptid: string
-            name?: string
-            createdon: string
-            modifiedon?: string
-            conversationstarttime?: string
-            schematype?: string
-            schemaversion?: string
-            metadata?: string | null
-            content: string | null
-          }>
-        }
-
-        const transcripts = data.value ?? []
-
-        // Best-effort env-wide retention probe — counts bulk-delete failures
-        // regarding conversationtranscript records. Non-fatal if it fails
-        // (the principal may not have access to bulkdeletefailure). The Web API
-        // entity set is `bulkdeletefailures`; the polymorphic `regardingobjectid`
-        // lookup is filtered through `regardingobjecttypecode`.
-        let bulkDeleteFailureCount: number | null = null
-        try {
-          const bdUrl = `${base}/api/data/v9.2/bulkdeletefailures?$filter=${encodeURIComponent("regardingobjecttypecode eq 'conversationtranscript'")}&$select=bulkdeletefailureid&$top=200`
-          const bdRes = await fetch(bdUrl, {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              Accept: 'application/json',
-              'OData-MaxVersion': '4.0',
-              'OData-Version': '4.0',
-            },
-          })
-          if (bdRes.ok) {
-            const bdData = await bdRes.json() as { value?: unknown[] }
-            bulkDeleteFailureCount = Array.isArray(bdData.value) ? bdData.value.length : 0
-          }
-        } catch {
-          // Leave bulkDeleteFailureCount null
-        }
-
-        const { analytics, sessions } = deriveAnalytics(transcripts, {
-          chartWindowDays: windowDays,
-          includeTests,
-          bulkDeleteFailureCount,
-        })
-        const recommendations = getRecommendations(analytics)
+        // Failed runs of the retention job are the only retention-health signal that can be read.
+        if (retention.status === 'ok') read.analytics.bulkDeleteFailureCount = retention.recentRuns.failed
 
         return {
-          analytics,
-          sessions,
-          recommendations,
-          transcriptCount: transcripts.length,
-          cappedAt500: transcripts.length >= 500,
+          analytics: read.analytics,
+          sessions: read.sessions,
+          recommendations: getRecommendations(read.analytics),
+          transcriptCount: read.sampling.rowsRead,
+          // Kept for older clients: true whenever the read stopped before the end of the window.
+          cappedAt500: read.sampling.truncated,
+          sampling: read.sampling,
+          retention,
         }
-      }
+      },
     )
 
     await logSensitiveAction({
@@ -149,14 +138,13 @@ export const POST = withRouteTemplate(async ({ request, session }) => {
       details: { action: 'conversation-transcripts.read' },
     })
 
-    return NextResponse.json(result)
+    return NextResponse.json(result, { headers: NO_STORE })
   } catch (err) {
     if (isDelegatedAuthRequiredError(err)) throw err
 
-    console.error(
-      '[copilot-studio/analytics] Failed:',
-      err instanceof Error ? err.name : typeof err,
-    )
+    if (!(err instanceof TranscriptReadError)) {
+      logger.error('[Copilot Studio Analytics] Failed', { errorName: err instanceof Error ? err.name : typeof err })
+    }
     await logSensitiveAction({
       request,
       session,
@@ -167,14 +155,17 @@ export const POST = withRouteTemplate(async ({ request, session }) => {
       targetId: botId,
       details: { action: 'conversation-transcripts.read' },
     })
-    // A Dataverse denial is a missing security role, not a server fault.
-    if (err instanceof TranscriptReadError && (err.status === 401 || err.status === 403)) {
-      return NextResponse.json(
-        { error: 'You do not have permission to read conversation transcripts in this environment. The Bot Transcript Viewer security role is required.' },
-        { status: 403 },
-      )
+
+    if (err instanceof TranscriptReadError) {
+      const special = specialFailureResponse(err)
+      if (special) return special
+      return dataverseReadFailureResponse(err, {
+        logPrefix: 'Copilot Studio Analytics',
+        forbiddenMessage: FORBIDDEN_MESSAGE,
+        requiredRole: 'Bot Transcript Viewer',
+      })
     }
-    return NextResponse.json({ error: 'Failed to compute analytics' }, { status: 500 })
+    return toClientError(err, { fallback: 'Failed to compute analytics', status: 500, logPrefix: 'Copilot Studio Analytics' })
   }
 }, {
   permission: 'portal.read',

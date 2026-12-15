@@ -1,7 +1,7 @@
 import { GUID_RE } from '@/lib/validators'
 
 export function isAppInventoryReport(reportId: string): boolean {
-  return reportId === 'code-apps' || reportId === 'app-builder-apps'
+  return reportId === 'code-apps' || reportId === 'app-builder-apps' || reportId === 'power-apps'
 }
 
 export function inventoryAppName(row: Record<string, unknown>): string {
@@ -16,9 +16,11 @@ export function inventoryQuarantineState(value: unknown): boolean | null {
   return null
 }
 
-/** App Builder uses Copilot/share links, not the documented Code Apps player route. */
+/** Only code apps have a documented player route; App Builder and managed apps use Copilot/share links. */
 export function inventoryAppPlayUrl(reportId: string, row: Record<string, unknown>): string | null {
-  if (reportId !== 'code-apps' || inventoryQuarantineState(row.isQuarantined) === true) return null
+  const isCodeApp = reportId === 'code-apps'
+    || (reportId === 'power-apps' && String(row.resourceType ?? '').toLowerCase() === 'microsoft.powerapps/codeapps')
+  if (!isCodeApp || inventoryQuarantineState(row.isQuarantined) === true) return null
 
   const { appId, environmentId, tenantId } = row
   if (typeof appId !== 'string' || !GUID_RE.test(appId)

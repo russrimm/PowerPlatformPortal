@@ -489,7 +489,8 @@ export async function loadAppsModal(
       error: null, 
       requiresAuth: false, 
       environmentId, 
-      users 
+      users,
+      typeStatus: Array.isArray(appsJson?.typeStatus) ? appsJson.typeStatus : undefined,
     })
   } catch (e) {
     setAppsModal({ 
@@ -567,7 +568,7 @@ async function fetchAndFilterAppsModal(
       } catch { /* ignore */ }
     }
 
-    setAppsModal({ open: true, items: sorted, title, loading: false, error: null, requiresAuth: false, environmentId, users })
+    setAppsModal({ open: true, items: sorted, title, loading: false, error: null, requiresAuth: false, environmentId, users, typeStatus: Array.isArray(appsJson?.typeStatus) ? appsJson.typeStatus : undefined })
   } catch (e) {
     setAppsModal({ open: true, items: [], title, loading: false, error: e instanceof Error ? e.message : String(e), requiresAuth: false, environmentId, users: {} })
   }

@@ -159,19 +159,15 @@ export async function ensureEnvDetails(
         if (orgRes.ok) {
           orgData = await orgRes.json()
         } else {
-          const errorData = await orgRes.json().catch(() => ({ error: 'Unknown error' }))
-          // Handle 403 Forbidden - application doesn't have Dataverse permissions or user not authorized
-          if (orgRes.status === 403) {
-            if (isDevelopment) console.log('[Dataverse Org] 403 Forbidden - insufficient permissions or access denied')
-            orgData = { accessDenied: true, reason: errorData.helpText || 'Access denied to Dataverse organization' }
-          } else {
-            // Check for "not a member" error - this is expected for environments you don't have access to
-            const isAccessDenied = errorData?.details?.error?.message?.includes('not a member of the organization') ||
-                                   errorData?.details?.error?.code === '0x80072560'
-            if (isAccessDenied) {
-              if (isDevelopment) console.log('[Dataverse Org] Access denied (user not a member) - skipping org data')
-              // Store a flag indicating access was denied
-              orgData = { accessDenied: true, reason: 'User is not a member of this organization' }
+          const errorData = await orgRes.json().catch(() => null)
+          // The route reports "not a member of the organization" as a 403 with a fixed reason code,
+          // so a missing Dataverse user is distinguishable from other access failures.
+          const notMember = errorData?.reason === 'org_membership_required'
+          if (orgRes.status === 403 || notMember) {
+            if (isDevelopment) console.log('[Dataverse Org] Access denied - not a member or insufficient permissions')
+            orgData = {
+              accessDenied: true,
+              reason: notMember ? 'User is not a member of this organization' : 'Access denied to Dataverse organization',
             }
           }
         }

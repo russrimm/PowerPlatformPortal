@@ -63,8 +63,20 @@ export interface EntitlementAvailability {
 
 export interface CopilotCreditAllocation {
   environmentId: string
-  /** Credits reserved for this environment. */
+  /**
+   * Credits allocated to this environment, from the environment's own
+   * allocations read. Never the tenant-wide reserved total.
+   */
   allocated: number
+  /**
+   * Credits reserved across the whole tenant. The reserved endpoint returns the
+   * same tenant-wide total for every environment filter (verified against a live
+   * tenant), so it is informational and never an environment's allocation.
+   * `null` when that read failed or reported nothing.
+   */
+  tenantReserved: number | null
+  /** Credits drawn automatically from tenant capacity for this environment, when reported. */
+  autoAllocated: number | null
   /** Credits still available to allocate from tenant capacity, when reported. */
   available: number | null
   unit: string | null
@@ -214,16 +226,19 @@ async function licensingRequest(path: string, init: RequestInit = {}, token?: st
 }
 
 /**
- * OData filter scoping a licensing query to one environment and the Copilot
- * Credits entitlement.
+ * OData filter scoping a licensing query to the Copilot Credits entitlement and,
+ * when given, one environment. The allocation availability and reserved
+ * endpoints answer HTTP 400 without a `$filter` (verified against a live
+ * tenant), so the entitlement clause is always present.
  */
-function copilotCreditsFilter(environmentId: string): string {
-  return `environmentId eq '${environmentId}' and EntitlementId in ('${COPILOT_CREDITS_ENTITLEMENT_ID}')`
+function copilotCreditsFilter(environmentId?: string): string {
+  const entitlement = `EntitlementId in ('${COPILOT_CREDITS_ENTITLEMENT_ID}')`
+  return environmentId ? `environmentId eq '${environmentId.replace(/'/g, "''")}' and ${entitlement}` : entitlement
 }
 
 function buildQuery(environmentId?: string): string {
   const params = new URLSearchParams({ 'api-version': API_VERSION })
-  if (environmentId) params.set('$filter', copilotCreditsFilter(environmentId))
+  params.set('$filter', copilotCreditsFilter(environmentId))
   return `?${params.toString()}`
 }
 
@@ -340,6 +355,7 @@ export async function getCurrencyAllocation(
   token?: string
 ): Promise<{
   allocated: number | null
+  autoAllocated: number | null
   enforcementRules: EnforcementRules | null
   ruleStates: EnforcementRuleStates | null
 }> {
@@ -352,22 +368,26 @@ export async function getCurrencyAllocation(
     ? body.currencyAllocations.filter(isRecord)
     : []
   const match = allocations.find((entry) => entry.currencyType === COPILOT_CREDITS_ENTITLEMENT_ID)
-  if (!match) return { allocated: null, enforcementRules: null, ruleStates: null }
+  if (!match) return { allocated: null, autoAllocated: null, enforcementRules: null, ruleStates: null }
 
   return {
     allocated: toFiniteNumber(match.allocated),
+    autoAllocated: toFiniteNumber(match.autoAllocated),
     enforcementRules: readEnforcementRules(match.enforcementRules),
     ruleStates: readEnforcementRuleStates(match.enforcementRules),
   }
 }
 
 /**
- * Consolidated allocation view for an environment: how much is reserved, how
- * much is left to allocate, and the enforcement rules in force.
+ * Consolidated allocation view for an environment: how much is allocated to it,
+ * how much is left to allocate, and the enforcement rules in force.
  *
- * The three upstream reads are independent, so a failure in the optional ones
- * degrades the view instead of failing it. A failure of the reserved read is
- * fatal because it carries the primary value.
+ * `allocated` comes from the environment's own allocations read. The reserved
+ * endpoint is deliberately not used for it: it returns the tenant-wide reserved
+ * total whatever environment filter is sent, so it would show the same number
+ * for every environment. The three upstream reads are independent; a failure of
+ * the allocations read is fatal because it carries the primary value, while the
+ * availability and tenant-wide reserved reads degrade the view.
  */
 export async function getCopilotCreditAllocation(
   environmentId: string
@@ -378,14 +398,11 @@ export async function getCopilotCreditAllocation(
     getCurrencyAllocation(environmentId),
   ])
 
-  if (reservedResult.status === 'rejected') throw reservedResult.reason
+  if (currencyResult.status === 'rejected') throw currencyResult.reason
+  const currency = currencyResult.value
 
-  const currency = currencyResult.status === 'fulfilled'
-    ? currencyResult.value
-    : { allocated: null, enforcementRules: null, ruleStates: null }
-
-  if (currencyResult.status === 'rejected') {
-    logger.warn('[Copilot Credit Allocations] Currency allocation read failed', describeLicensingFailure(currencyResult.reason))
+  if (reservedResult.status === 'rejected') {
+    logger.warn('[Copilot Credit Allocations] Tenant reserved read failed', describeLicensingFailure(reservedResult.reason))
   }
 
   const availability = availabilityResult.status === 'fulfilled'
@@ -396,11 +413,16 @@ export async function getCopilotCreditAllocation(
     logger.warn('[Copilot Credit Allocations] Availability read failed', describeLicensingFailure(availabilityResult.reason))
   }
 
+  const reserved = reservedResult.status === 'fulfilled' ? reservedResult.value : null
+
   return {
     environmentId,
-    allocated: reservedResult.value?.quantity ?? currency.allocated ?? 0,
+    // An environment with no Copilot Credits entry has nothing allocated to it.
+    allocated: currency.allocated ?? 0,
+    tenantReserved: reserved ? reserved.quantity : null,
+    autoAllocated: currency.autoAllocated,
     available: availability ? availability.availableQuantity : null,
-    unit: reservedResult.value?.unit ?? availability?.unit ?? null,
+    unit: reserved?.unit ?? availability?.unit ?? null,
     enforcementRules: currency.enforcementRules ?? DEFAULT_ENFORCEMENT_RULES,
     enforcementRulesFromUpstream: currency.enforcementRules !== null,
   }
@@ -428,6 +450,8 @@ export async function setCopilotCreditAllocation(
     return {
       environmentId,
       allocated: quantity,
+      tenantReserved: null,
+      autoAllocated: null,
       available: null,
       unit: null,
       enforcementRules: {

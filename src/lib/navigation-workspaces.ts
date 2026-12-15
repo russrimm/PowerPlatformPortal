@@ -37,6 +37,7 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
       '/power-platform/inventory-reports/agent-flows',
       '/power-platform/inventory-reports/m365-agent-flows',
       '/power-platform/inventory-reports/environment-groups',
+      '/power-platform/flows/migration-readiness',
     ],
     navigation: 'page', views: [],
   },
@@ -176,6 +177,7 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
     members: [
       '/power-platform/licensing/tenant-capacity', '/power-platform/dataverse-storage',
       '/power-platform/licensing/user-per-flow-capacity', '/power-platform/licensing/entitlement-insight',
+      '/power-platform/licensing/reclamation',
     ],
     navigation: 'shell',
     views: [
@@ -183,6 +185,7 @@ export const NAVIGATION_WORKSPACES: readonly NavigationWorkspace[] = [
       { label: 'Dataverse storage', href: '/power-platform/dataverse-storage' },
       { label: 'User per flow', href: '/power-platform/licensing/user-per-flow-capacity' },
       { label: 'Entitlement insight', href: '/power-platform/licensing/entitlement-insight' },
+      { label: 'License reclamation', href: '/power-platform/licensing/reclamation' },
     ],
   },
 {

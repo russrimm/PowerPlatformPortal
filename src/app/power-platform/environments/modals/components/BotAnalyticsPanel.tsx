@@ -8,6 +8,8 @@ import {
   formatRate,
   extractConversationsByDay,
 } from '../utils/botFormatters'
+import { describeTranscriptCoverage } from '@/app/power-platform/copilot-studio/[agentId]/components/coverageText'
+import type { TranscriptSampling } from '@/types/agentAnalytics'
 import ConversationsByDayChart from './ConversationsByDayChart'
 
 interface BotAnalyticsPanelProps {
@@ -108,6 +110,10 @@ function ConversationAnalyticsCard({ analytics }: { analytics: BotAnalyticsState
   const escalationRate = getFirstNumber(convo, ['escalationRate', 'EscalationRate'])
   const period = getFirstString(convo, ['period', 'Period', 'timePeriod', 'TimePeriod'])
   const conversationsByDay = extractConversationsByDay(convo)
+  const sampleNotice = describeTranscriptCoverage({
+    sampling: (convo as { sampling?: TranscriptSampling } | null | undefined)?.sampling ?? null,
+    windowDays: 30,
+  }).sample
 
   return (
     <div className="portal-card border rounded-xl p-4 md:col-span-2">
@@ -117,6 +123,11 @@ function ConversationAnalyticsCard({ analytics }: { analytics: BotAnalyticsState
       <div className="text-xs text-(--portal-standard-muted) mb-3">
         Last 30 days{period ? ` (${period})` : ''}
       </div>
+      {sampleNotice && (
+        <div role="status" className="portal-severity-surface portal-severity-warning p-2 text-xs mb-3">
+          {sampleNotice}
+        </div>
+      )}
       <div className="text-sm text-(--portal-standard-text) space-y-1 mb-3">
         {totalConvos !== null && (
           <div>

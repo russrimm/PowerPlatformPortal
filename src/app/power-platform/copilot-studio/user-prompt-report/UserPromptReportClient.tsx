@@ -87,9 +87,12 @@ interface Summary {
 interface EnvStatus {
   environmentId: string
   environmentName: string
-  status: 'ok' | 'forbidden' | 'error' | 'token_failed'
+  /** `unavailable`: the environment has no conversation transcript table, which is not the same as no rows. */
+  status: 'ok' | 'forbidden' | 'error' | 'token_failed' | 'unavailable'
   transcriptsScanned: number
   promptsFound: number
+  /** User messages without an Entra object ID: anonymous users, or channels that do not report one. */
+  promptsWithoutEntraId?: number
   /** More transcripts existed than the scan read, so counts are a lower bound. */
   truncated: boolean
   httpStatus?: number
@@ -107,6 +110,8 @@ interface ApiResponse {
   truncated: boolean
   /** An environment was skipped, failed, or hit the transcript cap. */
   partial?: boolean
+  /** Prompts with no Entra object ID across the environments read. They are not in any total. */
+  promptsWithoutEntraId?: number
   userDirectory?: { requested: number; unresolved: number; lookupIncomplete: boolean }
   fetchedAt: string
 }
@@ -116,6 +121,7 @@ const STATUS_LABEL: Record<EnvStatus['status'], string> = {
   forbidden: 'No transcript read access',
   error: 'Read failed',
   token_failed: 'Token acquisition failed',
+  unavailable: 'No conversation transcript table (Dataverse for Teams environments do not write transcripts)',
 }
 
 function describeEnvIssue(env: EnvStatus): string {
@@ -489,6 +495,15 @@ export default function UserPromptReportClient() {
               className="portal-severity-surface portal-severity-warning p-3 text-xs"
             >
               {directoryNotice}
+            </div>
+          )}
+
+          {(data?.promptsWithoutEntraId ?? 0) > 0 && (
+            <div role="status" className="portal-severity-surface portal-severity-info p-3 text-xs">
+              {(data?.promptsWithoutEntraId ?? 0).toLocaleString()} prompt
+              {(data?.promptsWithoutEntraId ?? 0) !== 1 ? 's' : ''} in this window came from users without an Entra
+              object ID (anonymous users, or a channel that does not report one). They cannot be attributed to a
+              person and are not in the totals above.
             </div>
           )}
 

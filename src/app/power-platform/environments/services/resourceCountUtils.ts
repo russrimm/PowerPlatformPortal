@@ -1,13 +1,22 @@
+import { summarizeInventoryCounts } from '@/lib/power-platform/inventoryCounts'
+import type { ResourceCounts } from '../types'
+
 type InventoryItem = {
   envId?: string
   type?: string
+  subType?: string
   resourceCount?: number
 }
 
 /**
  * Extract resource counts from tenant-wide inventory for a specific environment ID.
+ * With `appsUnavailable`, Power Apps counts are left undefined so a failed app query is never shown as zero.
  */
-export function getCountsFromInventoryData(inventoryData: InventoryItem[] | null | undefined, environmentId: string) {
+export function getCountsFromInventoryData(
+  inventoryData: InventoryItem[] | null | undefined,
+  environmentId: string,
+  options: { appsUnavailable?: boolean } = {},
+): ResourceCounts | null {
   if (!inventoryData || !Array.isArray(inventoryData)) {
     return null
   }
@@ -27,24 +36,8 @@ export function getCountsFromInventoryData(inventoryData: InventoryItem[] | null
     })
   }
 
-  const counts = { canvasApps: 0, modelDrivenApps: 0, agents: 0, flows: 0, powerPages: 0 }
-
-  envResources.forEach((item) => {
-    const type = String(item.type || '').toLowerCase()
-    const count = Number(item.resourceCount) || 0
-
-    if (type.includes('canvasapp')) {
-      counts.canvasApps = count
-    } else if (type.includes('modeldriven')) {
-      counts.modelDrivenApps = count
-    } else if (type.includes('agent')) {
-      counts.agents = count
-    } else if (type.includes('powerpages')) {
-      counts.powerPages = count
-    } else if (type.includes('cloudflow') || type.includes('flow')) {
-      counts.flows = count
-    }
-  })
-
-  return counts
+  const counts = summarizeInventoryCounts(envResources)
+  if (!options.appsUnavailable) return counts
+  const { agents, flows, powerPages } = counts
+  return { agents, flows, powerPages, appCountsUnavailable: true }
 }

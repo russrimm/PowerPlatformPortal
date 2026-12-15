@@ -102,9 +102,15 @@ export interface UserPromptSummary {
 export interface EnvPromptStatus {
   environmentId: string
   environmentName: string
-  status: 'ok' | 'forbidden' | 'error' | 'token_failed'
+  /**
+   * `unavailable`: the environment has no conversation transcript table (for example a
+   * Dataverse for Teams environment), which is different from a table with no rows.
+   */
+  status: 'ok' | 'forbidden' | 'error' | 'token_failed' | 'unavailable'
   transcriptsScanned: number
   promptsFound: number
+  /** User messages without an Entra object ID, which cannot be attributed to a person. */
+  promptsWithoutEntraId: number
   /** More transcripts existed than the scan read; counts are a lower bound. */
   truncated: boolean
   /** Upstream HTTP status for `forbidden` and `error`; never the response body. */
@@ -236,10 +242,20 @@ export interface PromptAccumulation {
   testConversations: Set<string>
   /** Prompts from continuation batches, keyed by transcript `name`. */
   pendingBatches: Map<string, Map<string, PromptBucket>>
+  /** User messages with no Entra object ID (anonymous users, or channels that do not report one). */
+  unattributedPrompts: number
+  /** The same count for continuation batches, held back with `pendingBatches`. */
+  pendingUnattributed: Map<string, number>
 }
 
 export function createPromptAccumulation(): PromptAccumulation {
-  return { buckets: new Map(), testConversations: new Set(), pendingBatches: new Map() }
+  return {
+    buckets: new Map(),
+    testConversations: new Set(),
+    pendingBatches: new Map(),
+    unattributedPrompts: 0,
+    pendingUnattributed: new Map(),
+  }
 }
 
 function isDesignModeActivity(activity: PromptActivity): boolean {
@@ -263,23 +279,21 @@ function isAgentRole(role: string | number | undefined): boolean {
   return role === 0 || role === '0' || (typeof role === 'string' && role.toLowerCase() === 'bot')
 }
 
-/** Folds one row's user messages into `target`; returns how many prompts it added. */
+/** Folds one row's user messages into `target`; returns how many prompts it added and how many had no Entra ID. */
 function foldActivities(
   target: Map<string, PromptBucket>,
   row: RawPromptTranscript,
   activities: PromptActivity[],
   options: AccumulateOptions
-): number {
+): { promptsFound: number; unattributed: number } {
   const { environmentId, environmentName, environmentInstanceUrl, fromDay } = options
   const agentId = row._bot_conversationtranscriptid_value ?? null
   const fallback = row.conversationstarttime ?? row.createdon ?? null
   let promptsFound = 0
+  let unattributed = 0
 
   for (const activity of activities) {
     if (activity.type !== 'message') continue
-
-    const entraObjectId = activity.from?.aadObjectId
-    if (!entraObjectId) continue
     // Role 0 is the agent; only user-authored messages are prompts.
     if (isAgentRole(activity.from?.role)) continue
 
@@ -287,6 +301,12 @@ function foldActivities(
     if (!day) continue
     if (fromDay && day < fromDay) continue
 
+    const entraObjectId = activity.from?.aadObjectId
+    if (!entraObjectId) {
+      // Anonymous or unauthenticated users cannot be attributed, but the report still says how many there were.
+      if (typeof activity.text === 'string' && activity.text.trim()) unattributed += 1
+      continue
+    }
     const text = typeof activity.text === 'string' ? activity.text.trim() : ''
     const sample: PromptSample | null = text
       ? {
@@ -317,7 +337,7 @@ function foldActivities(
     promptsFound += 1
   }
 
-  return promptsFound
+  return { promptsFound, unattributed }
 }
 
 /** Adds every bucket in `from` to `into`; returns the prompts moved. */
@@ -350,9 +370,10 @@ export function accumulatePrompts(
   state: PromptAccumulation,
   transcripts: RawPromptTranscript[],
   options: AccumulateOptions
-): { promptsFound: number } {
+): { promptsFound: number; unattributedPrompts: number } {
   const { includeTestSessions = false } = options
   let promptsFound = 0
+  let unattributedPrompts = 0
 
   for (const row of transcripts) {
     const activities = parsePromptActivities(row.content)
@@ -366,16 +387,20 @@ export function accumulatePrompts(
       }
       if (name && batchNumber(row.metadata) > 1) {
         const pending = state.pendingBatches.get(name) ?? new Map<string, PromptBucket>()
-        foldActivities(pending, row, activities, options)
+        const folded = foldActivities(pending, row, activities, options)
         state.pendingBatches.set(name, pending)
+        state.pendingUnattributed.set(name, (state.pendingUnattributed.get(name) ?? 0) + folded.unattributed)
         continue
       }
     }
 
-    promptsFound += foldActivities(state.buckets, row, activities, options)
+    const folded = foldActivities(state.buckets, row, activities, options)
+    promptsFound += folded.promptsFound
+    unattributedPrompts += folded.unattributed
   }
 
-  return { promptsFound }
+  state.unattributedPrompts += unattributedPrompts
+  return { promptsFound, unattributedPrompts }
 }
 
 /**
@@ -387,14 +412,18 @@ export function accumulatePrompts(
 export function settlePromptBatches(
   state: PromptAccumulation,
   options: Pick<AccumulateOptions, 'includeTestSessions'>
-): { promptsFound: number } {
+): { promptsFound: number; unattributedPrompts: number } {
   let promptsFound = 0
+  let unattributedPrompts = 0
   for (const [name, pending] of state.pendingBatches) {
     if (!options.includeTestSessions && state.testConversations.has(name)) continue
     promptsFound += mergeBuckets(state.buckets, pending)
+    unattributedPrompts += state.pendingUnattributed.get(name) ?? 0
   }
   state.pendingBatches.clear()
-  return { promptsFound }
+  state.pendingUnattributed.clear()
+  state.unattributedPrompts += unattributedPrompts
+  return { promptsFound, unattributedPrompts }
 }
 
 export interface MaterialiseOptions {

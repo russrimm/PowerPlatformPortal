@@ -289,6 +289,44 @@ with the home tenant's tokens.
    zero.
 6. Run Setup verification. Expect `power-apps-bap` and `power-platform-api` to pass
    and `arm` to pass or to name MFA.
+7. **All Power Apps report (read-only; not yet executed).** In
+   `/power-platform/inventory-reports`, open **All Power Apps**. Expect every app
+   type in the tenant with a labeled **App type** column and a type filter whose
+   counts add up to the rows loaded. Compare one environment's counts with
+   `/power-platform/apps` for the same environment. Open a managed or App Builder
+   app's details: expect an explanation instead of a launch link. Export CSV and
+   expect the app type text, not codes.
+8. **Agent conversation analytics (read-only; not yet executed).** Open one agent
+   from `/power-platform/copilot-studio` and the same agent from the
+   **Environments** agent list. Expect the same figures in both places, a sampling
+   notice whenever the 30-day window was not read completely, and retention text
+   when the environment runs a transcript retention job. Use an account without
+   **Bot Transcript Viewer** and expect the role to be named, not zeros. Open
+   `/power-platform/copilot-studio/user-prompt-report` and expect prompts without
+   an Entra ID counted separately.
+9. **Harness upgrade readiness (read-only; not yet executed).** On an agent page,
+   find **Copilot harness upgrade readiness**. Expect counts and component names
+   with a note that the estimate is heuristic. Compare the counts with the agent in
+   Copilot Studio, and confirm no instruction text or topic body is shown.
+10. **Flow owner names (read-only; not yet executed).** Open `/power-platform/usage`,
+    choose **Power Automate**, and expect a **Flow owner** column. Compare three
+    flows with Power Automate. A deleted owner, a flow with no owner and a flow
+    missing from inventory must each be labeled. Without Microsoft Graph directory
+    access, expect a notice that says so and owner IDs, not blank cells.
+11. **License reclamation (read-only; not yet executed).** Open
+    `/power-platform/licensing/reclamation`. Expect premium license products with
+    seats assigned and purchased that match the Microsoft 365 admin center, and
+    reclaim candidates that are disabled or show no sign-in for the period. Check
+    three candidates in Microsoft Entra. The data sources panel must say Power Apps
+    launches are **Not connected** and Power Automate runs are **Not measured**.
+    Without `AuditLog.Read.All` or Microsoft Entra ID P1, expect the sign-in source
+    to be **Unavailable**, never "no sign-in". Change the period to 30 and 180 days
+    and export CSV. Nothing on this page changes a license.
+12. **Environment list failures (read-only; not yet executed).** Open
+    `/power-platform/dataverse-admin` and expect your Dataverse environments. With
+    an account that has no Power Platform administrator role, expect **Power
+    Platform denied access** and a **Try again** button, never "No Dataverse
+    environments found".
 
 **Expected result:** the same environments and agents you see in the admin center;
 every gap explained with a cause, who can fix it and a next action.
@@ -314,6 +352,12 @@ every gap explained with a cause, who can fix it and a next action.
 | 4 M365 agent flows | Data, or MFA prompt that clears | | | | |
 | 5 Agents | Counts, or a stated cause | | | | |
 | 6 Setup verification | Core checks pass | | | | |
+| 7 All Power Apps report | Counts match the apps page; kinds labeled | | | | |
+| 8 Agent conversation analytics | Same figures everywhere; sampling and role stated | | | | |
+| 9 Harness upgrade readiness | Counts match the agent; no content shown | | | | |
+| 10 Flow owner names | Names match; every other state labeled | | | | |
+| 11 License reclamation | Seats match admin center; sources stated honestly | | | | |
+| 12 Environment list failures | Cause and retry, never an empty list | | | | |
 
 ## Apps, flows and Dataverse
 
@@ -368,6 +412,33 @@ belong in [Governance and provider writes](#governance-and-provider-writes).
    analysis is already running. With `AZURE_ENDPOINT` unset, **Generate AI
    summary** must report "AI is not configured". When it is set, the panel must
    list what is sent before you select the button.
+10. **Flow migration readiness (read-only; not yet executed).** Open
+    `/power-platform/flows/migration-readiness`, choose a source environment that
+    holds flows outside solutions and a different target environment. Expect each
+    flow with one status (blocked, unknown, ready with manual steps, ready or out of
+    scope) and the reasons. Compare three flows with Power Automate and the
+    target's data policies. Afterward confirm nothing changed: no new solution, no
+    moved flow, no export or import in either environment.
+11. **Environment variables (read-only; not yet executed).** Open
+    `/power-platform/environment-variables` for an environment with one Secret
+    variable. Expect its name and type with "The portal does not read secret
+    values", and expect the page's network response to contain no default value and
+    no value row for that variable. Non-secret variables show their default and
+    current values.
+12. **Code apps and quarantine labels (read-only; not yet executed).** Open
+    `/power-platform/dlp-impact` and expect code apps labeled **Code app**, not
+    **Canvas app**, with a note on which app kinds are evaluated. In the
+    **Environments** agent list, an agent whose quarantine status cannot be read
+    must say **Quarantine status unknown**, never **Active**.
+13. **Dataverse storage causes (read-only; not yet executed).** Open
+    `/power-platform/dataverse-storage` and select **View tables** for an
+    environment that holds audit, system job and note data (the **Top causes** tab
+    opens first). Expect the causes ranked by size with shares that add up to about
+    100%, each cause listing its tables, and an expanded row giving what the data is,
+    what to do and a Microsoft Learn link. Compare the three largest causes with
+    the sizes on the **All tables** tab and with the Power Platform admin center
+    capacity page. When only row counts are available, expect the **Ranked by rows**
+    notice. Nothing in this view deletes or changes data.
 
 **Expected result:** data for environments where you hold roles; a stated cause for
 the others.
@@ -394,6 +465,10 @@ the others.
 | 7 Solution analysis, unmanaged solution | Versions, publish dates, variables and findings match Power Apps; no secret in any download | | | | |
 | 8 Solution analysis, managed solution | Metadata only, with the reason | | | | |
 | 9 Cancel, one at a time, AI disclosure | Cancel stops; second run refused; nothing sent without the click | | | | |
+| 10 Flow migration readiness | Statuses match; nothing created or changed | | | | |
+| 11 Environment variables | Secret values never read or shown | | | | |
+| 12 Code apps and quarantine labels | Code apps typed; unknown never shown as Active | | | | |
+| 13 Dataverse storage causes | Causes ranked, shares near 100%, tables match All tables | | | | |
 
 ## Copilot credit reports
 
@@ -432,6 +507,14 @@ report**. **Setup verification:** `credit-readiness`.
    environment rows are unavailable, not zero consumption." Try a file with no
    dates entered: the upload stays disabled.
 7. Run Setup verification. Expect `credit-readiness` to pass with partial coverage.
+8. **Allocation and billing plans (read-only; not yet executed).** In
+   `/power-platform/copilot-studio/credit-governance`, open the allocation panel for
+   two environments. Expect each environment's own allocation (they differ unless
+   they truly match), capacity available to allocate, and credits drawn
+   automatically from tenant capacity, matching the Power Platform admin center.
+   Do not save anything. Open `/power-platform/licensing/billing-policies` and, if
+   the tenant has more plans than fit on one page, expect all of them or a notice
+   that more exist.
 
 **Expected result:** the same rows the admin center shows; coverage stated
 honestly; no second job from a resume; a cross-month or undated import cannot
@@ -459,6 +542,7 @@ enforce a current-month budget.
 | 5 View data | Rows within limits | | | | |
 | 6 Import | Totals and coverage stated | | | | |
 | 7 Setup verification | `credit-readiness` passes | | | | |
+| 8 Allocation and billing plans | Per-environment allocation; every plan or a notice | | | | |
 
 ## Settings, approvals, callbacks and alerts
 

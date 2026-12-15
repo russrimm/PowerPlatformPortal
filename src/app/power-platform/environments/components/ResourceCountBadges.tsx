@@ -21,6 +21,8 @@ interface EnvResourceCounts {
   [envId: string]: {
     canvasApps?: number
     modelDrivenApps?: number
+    /** Every Power Apps type (canvas, model-driven, code, managed, App Builder, other). */
+    totalApps?: number
     agents?: number
     flows?: number
   }
@@ -252,15 +254,15 @@ export default function ResourceCountBadges({
         </>
       )}
 
-      {/* Apps badge (combined canvas + model-driven) */}
-      {(counts?.canvasApps !== undefined || counts?.modelDrivenApps !== undefined) && ((counts.canvasApps || 0) + (counts.modelDrivenApps || 0)) > 0 && (
+      {/* Apps badge (every Power Apps type) */}
+      {(counts?.canvasApps !== undefined || counts?.modelDrivenApps !== undefined || counts?.totalApps !== undefined) && (counts.totalApps ?? ((counts.canvasApps || 0) + (counts.modelDrivenApps || 0))) > 0 && (
         <button
           type="button"
           onClick={handleAppsClick}
           className="self-start mr-auto px-2 py-0.5 text-xs font-medium bg-(--portal-standard-action) text-white rounded whitespace-nowrap cursor-pointer hover:opacity-80 transition-opacity" 
-          title="Apps (Canvas + Model-Driven) - Click to view"
+          title="Apps (canvas, model-driven, code, managed, and App Builder) - Click to view"
         >
-          📱 {(counts.canvasApps || 0) + (counts.modelDrivenApps || 0)} {((counts.canvasApps || 0) + (counts.modelDrivenApps || 0)) === 1 ? 'App' : 'Apps'}
+          📱 {counts.totalApps ?? ((counts.canvasApps || 0) + (counts.modelDrivenApps || 0))} {(counts.totalApps ?? ((counts.canvasApps || 0) + (counts.modelDrivenApps || 0))) === 1 ? 'App' : 'Apps'}
         </button>
       )}
 

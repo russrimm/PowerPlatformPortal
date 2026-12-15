@@ -26,6 +26,26 @@ export const TeamRolesQuerySchema = z
 
 export const MAX_TEAM_ROLE_CHANGES = 25
 
+/**
+ * Query for the team membership list. `teamId` is interpolated into the Web API
+ * path as `teams(<teamId>)`, so it must be a bare GUID; `$top` is bounded to the
+ * Dataverse page-size ceiling. `$select` and `$orderby` travel as encoded query
+ * values, so a length cap is enough.
+ */
+export const DataverseTeamMembersQuerySchema = z.object({
+  instanceUrl: dataverseUrlSchema,
+  teamId: guidSchema,
+  $top: z
+    .string()
+    .regex(/^\d{1,4}$/, 'Expected an integer from 1 to 5000')
+    .refine((value) => Number(value) >= 1 && Number(value) <= 5000, 'Expected an integer from 1 to 5000')
+    .optional(),
+  $select: z.string().min(1).max(500).optional(),
+  $orderby: z.string().min(1).max(200).optional(),
+  count: z.enum(['true', 'false']).optional(),
+  countOnly: z.enum(['true', 'false']).optional(),
+})
+
 const roleIdListSchema = z.array(guidSchema).max(MAX_TEAM_ROLE_CHANGES).default([])
 
 export const UpdateTeamRolesSchema = z

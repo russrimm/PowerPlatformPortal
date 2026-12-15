@@ -1,11 +1,14 @@
 'use client'
 
 import { ArrowPathIcon, XMarkIcon } from '@heroicons/react/24/outline'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 
+import { Callout, Pending } from '@/app/power-platform/readiness/components/Severity'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
+import { buildCauseSummaries } from '@/lib/power-platform/dataverseStorageCauses'
 import { formatBytes } from '../../environments/utils/formatters'
+import TopCausesPanel from './TopCausesPanel'
 
 export interface TableStorageRow {
   name: string
@@ -25,6 +28,13 @@ interface TableStorageResponse {
   note: string
   degradedReason?: string
 }
+
+export type DrillTab = 'causes' | 'tables'
+
+const TABS: ReadonlyArray<{ id: DrillTab; label: string }> = [
+  { id: 'causes', label: 'Top causes' },
+  { id: 'tables', label: 'All tables' },
+]
 
 export interface EnvironmentTablesModalProps {
   isOpen: boolean
@@ -55,6 +65,9 @@ export default function EnvironmentTablesModal({
   const [data, setData] = useState<TableStorageResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [tab, setTab] = useState<DrillTab>('causes')
+  const tabsId = useId()
+  const tabRefs = useRef<Record<DrillTab, HTMLButtonElement | null>>({ causes: null, tables: null })
   // The record-count path fans out over every table in the org and can take
   // tens of seconds, so a response from a previously opened environment must
   // not land in the modal after the user has switched to another one.
@@ -99,6 +112,7 @@ export default function EnvironmentTablesModal({
       setData(null)
       setError(null)
       setLoading(false)
+      setTab('causes')
       return
     }
     void load()
@@ -106,6 +120,21 @@ export default function EnvironmentTablesModal({
 
   const byRecordCount = data?.source === 'recordCount'
   const tables = useMemo(() => data?.tables ?? [], [data])
+  const causes = useMemo(() => (data ? buildCauseSummaries(tables, data.unit) : []), [data, tables])
+
+  const moveTab = (current: DrillTab, key: string) => {
+    const index = TABS.findIndex((candidate) => candidate.id === current)
+    const target =
+      key === 'ArrowRight' ? TABS[(index + 1) % TABS.length]
+      : key === 'ArrowLeft' ? TABS[(index - 1 + TABS.length) % TABS.length]
+      : key === 'Home' ? TABS[0]
+      : key === 'End' ? TABS[TABS.length - 1]
+      : null
+    if (!target) return false
+    setTab(target.id)
+    tabRefs.current[target.id]?.focus()
+    return true
+  }
 
   const max = useMemo(() => {
     if (tables.length === 0) return 0
@@ -210,12 +239,16 @@ export default function EnvironmentTablesModal({
         <header className="flex items-start justify-between gap-4 border-b border-(--portal-standard-border) px-5 py-4">
           <div className="min-w-0">
             <DialogTitle className="truncate text-lg font-semibold text-(--portal-standard-text)">
-              Tables by size — {environmentName}
+              Dataverse consumption — {environmentName}
             </DialogTitle>
             <DialogDescription className="mt-0.5 text-xs text-(--portal-standard-muted)">
-              {byRecordCount
-                ? 'Ranked by row count (size proxy)'
-                : 'Ranked by Dataverse storage consumption'}
+              {tab === 'causes'
+                ? byRecordCount
+                  ? 'Causes ranked by row count (size proxy)'
+                  : 'Causes ranked by Dataverse storage consumption'
+                : byRecordCount
+                  ? 'Tables ranked by row count (size proxy)'
+                  : 'Tables ranked by Dataverse storage consumption'}
             </DialogDescription>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -270,27 +303,78 @@ export default function EnvironmentTablesModal({
         )}
 
         <div className="min-h-0 flex-1 overflow-auto p-5">
-          {/* Remount when the data source arrives or changes so the default sort follows it. */}
-          <DataTable<TableStorageRow>
-            key={data?.source ?? 'pending'}
-            caption="Environment tables"
-            columns={tableColumns}
-            rows={tables}
-            getRowKey={(table) => table.name}
-            defaultSort={{ key: byRecordCount ? 'recordCount' : 'total', direction: 'desc' }}
-            state={error ? 'error' : loading && !data ? 'loading' : undefined}
-            skeletonRows={8}
-            errorMessage={error ?? undefined}
-            onRetry={() => void load(true)}
-            emptyMessage="No tables were returned for this environment."
-            filteredEmptyMessage="No tables match this filter."
-            search={{
-              label: 'Filter tables',
-              labelVisuallyHidden: true,
-              placeholder: 'Filter tables…',
-              searchValue: (table) => `${table.displayName} ${table.name}`,
-            }}
-          />
+          <div role="tablist" aria-label="Dataverse storage views" className="mb-4 inline-flex flex-wrap items-center gap-1 rounded-lg border border-(--portal-standard-border) bg-(--portal-standard-surface) p-1">
+            {TABS.map((candidate) => (
+              <button
+                key={candidate.id}
+                ref={(node) => {
+                  tabRefs.current[candidate.id] = node
+                }}
+                type="button"
+                role="tab"
+                id={`${tabsId}-tab-${candidate.id}`}
+                aria-selected={tab === candidate.id}
+                aria-controls={`${tabsId}-panel-${candidate.id}`}
+                tabIndex={tab === candidate.id ? 0 : -1}
+                onClick={() => setTab(candidate.id)}
+                onKeyDown={(event) => {
+                  if (moveTab(candidate.id, event.key)) event.preventDefault()
+                }}
+                className={`min-h-9 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                  tab === candidate.id
+                    ? 'bg-(--portal-standard-panel) text-(--portal-standard-text) shadow-sm'
+                    : 'text-(--portal-standard-muted) hover:text-(--portal-standard-text)'
+                }`}
+              >
+                {candidate.label}
+              </button>
+            ))}
+          </div>
+
+          {tab === 'causes' && (
+            <div role="tabpanel" id={`${tabsId}-panel-causes`} aria-labelledby={`${tabsId}-tab-causes`} tabIndex={0}>
+              {error && !data ? (
+                <div className="space-y-2">
+                  <Callout severity="critical" role="alert" prefix="Causes unavailable.">
+                    The table list could not be loaded, so causes cannot be ranked. {error}
+                  </Callout>
+                  <button type="button" className="portal-btn portal-btn-secondary" onClick={() => void load(true)}>
+                    Try again
+                  </button>
+                </div>
+              ) : loading && !data ? (
+                <Pending>Loading the environment&rsquo;s tables to rank the causes…</Pending>
+              ) : data ? (
+                <TopCausesPanel causes={causes} unit={data.unit} environmentName={environmentName} />
+              ) : null}
+            </div>
+          )}
+
+          {tab === 'tables' && (
+            <div role="tabpanel" id={`${tabsId}-panel-tables`} aria-labelledby={`${tabsId}-tab-tables`} tabIndex={0}>
+              {/* Remount when the data source arrives or changes so the default sort follows it. */}
+              <DataTable<TableStorageRow>
+                key={data?.source ?? 'pending'}
+                caption="Environment tables"
+                columns={tableColumns}
+                rows={tables}
+                getRowKey={(table) => table.name}
+                defaultSort={{ key: byRecordCount ? 'recordCount' : 'total', direction: 'desc' }}
+                state={error ? 'error' : loading && !data ? 'loading' : undefined}
+                skeletonRows={8}
+                errorMessage={error ?? undefined}
+                onRetry={() => void load(true)}
+                emptyMessage="No tables were returned for this environment."
+                filteredEmptyMessage="No tables match this filter."
+                search={{
+                  label: 'Filter tables',
+                  labelVisuallyHidden: true,
+                  placeholder: 'Filter tables…',
+                  searchValue: (table) => `${table.displayName} ${table.name}`,
+                }}
+              />
+            </div>
+          )}
         </div>
 
         {data?.note && (

@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
-const mocks = vi.hoisted(() => ({ verifyAuth: vi.fn(), token: vi.fn() }))
+const mocks = vi.hoisted(() => ({ verifyAuth: vi.fn(), token: vi.fn(), hasPermission: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/api-auth', () => ({
   verifyAuth: mocks.verifyAuth,
+  hasPermissionForSession: mocks.hasPermission,
+  requireCsrf: () => null,
   UNAUTHORIZED_RESPONSE: () => Response.json({ error: 'Unauthorized' }, { status: 401 }),
+  FORBIDDEN_RESPONSE: () => Response.json({ error: 'Forbidden' }, { status: 403 }),
+  reauthRequiredResponse: () => Response.json({ error: 'reauth_required' }, { status: 401 }),
+  createErrorResponse: (message: string, status: number) => Response.json({ error: message }, { status }),
 }))
+vi.mock('@/lib/graphClient', () => ({ getGraphClientForUser: vi.fn() }))
 vi.mock('@/lib/dataverseToken', () => ({ getDataverseTokenForUser: mocks.token }))
 
 import { GET } from '@/app/api/power-platform/dataverse/conversationtranscripts/route'
@@ -45,6 +51,7 @@ describe('Dataverse conversation transcripts route', () => {
     environment += 1
     instanceUrl = `https://contoso-${environment}.crm.dynamics.com`
     mocks.verifyAuth.mockResolvedValue({ user: { id: 'user-a', email: 'user.a@example.test' } })
+    mocks.hasPermission.mockReturnValue(true)
     mocks.token.mockResolvedValue('test-dataverse-token')
     warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -156,16 +163,62 @@ describe('Dataverse conversation transcripts route', () => {
     // The next request reads Dataverse again instead of replaying the refusal.
     const retried = await call()
     expect(retried.status).toBe(200)
-    expect(await retried.json()).toEqual(rows)
+    expect(await retried.json()).toEqual({ ...rows, truncated: false })
     expect(fetchMock).toHaveBeenCalledTimes(2)
 
     // The success is now served from the cache.
-    expect(await (await call()).json()).toEqual(rows)
+    expect(await (await call()).json()).toEqual({ ...rows, truncated: false })
     expect(fetchMock).toHaveBeenCalledTimes(2)
 
     // Another user never sees it: the key is per user, so Dataverse is asked with that user's own token.
     mocks.verifyAuth.mockResolvedValue({ user: { id: 'user-b', email: 'user.b@example.test' } })
-    expect(await (await call()).json()).toEqual({ value: [] })
+    expect(await (await call()).json()).toEqual({ value: [], truncated: false })
     expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  describe('query validation', () => {
+    beforeEach(() => mocks.token.mockClear())
+
+    const callWith = (query: string) => GET(new NextRequest(
+      `http://localhost/api/power-platform/dataverse/conversationtranscripts?instanceUrl=${encodeURIComponent(instanceUrl)}&${query}`,
+    ))
+
+    it.each([
+      ['an $expand', '$expand=bot_conversationtranscript'],
+      ['an unknown parameter', 'foo=bar'],
+      ['a $select column outside the allow-list', '$select=conversationtranscriptid,secret_column'],
+      ['a free-form $filter', `$filter=${encodeURIComponent("contains(content,'x')")}`],
+      ['an $orderby on another column', '$orderby=name desc'],
+      ['a non-numeric $top', '$top=abc'],
+    ])('rejects %s before any Dataverse read', async (_name, query) => {
+      const fetchMock = stubFetch()
+      const response = await callWith(query)
+      expect(response.status).toBe(400)
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(mocks.token).not.toHaveBeenCalled()
+    })
+
+    it('rebuilds an accepted $filter and clamps $top, never forwarding the caller text', async () => {
+      const fetchMock = stubFetch(Response.json({ value: [] }))
+      const bot = '11111111-1111-4111-8111-111111111111'
+      const filter = `_bot_conversationtranscriptid_value eq ${bot} and createdon ge 2026-11-01T00:00:00.000Z`
+      const response = await callWith(`$filter=${encodeURIComponent(filter)}&$top=5000`)
+      expect(response.status).toBe(200)
+      const url = decodeURIComponent(String((fetchMock.mock.calls[0] as unknown[])[0]))
+      expect(url).toContain('$top=100')
+      expect(url).toContain('$count=true')
+      expect(url).toContain(`_bot_conversationtranscriptid_value eq ${bot} and createdon ge 2026-11-01T00:00:00Z`)
+    })
+
+    it('marks a read with more rows than returned as truncated and drops the continuation link', async () => {
+      stubFetch(Response.json({
+        value: [{ conversationtranscriptid: 't1' }],
+        '@odata.count': 3,
+        '@odata.nextLink': 'https://elsewhere.example.test/next',
+      }))
+      const body = await (await callWith('$top=1')).json()
+      expect(body).toEqual({ value: [{ conversationtranscriptid: 't1' }], '@odata.count': 3, truncated: true })
+      expect(JSON.stringify(body)).not.toContain('elsewhere')
+    })
   })
 })

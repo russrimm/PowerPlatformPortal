@@ -18,9 +18,17 @@ import {
   LineChart,
   Line,
 } from 'recharts'
-import type { AgentAnalytics, Recommendation, SessionOutcome, CitationStat } from '@/types/agentAnalytics'
+import type {
+  AgentAnalytics,
+  Recommendation,
+  SessionOutcome,
+  CitationStat,
+  TranscriptRetention,
+  TranscriptSampling,
+} from '@/types/agentAnalytics'
 import DateTime from '@/app/components/DateTime'
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table'
+import { describeTranscriptCoverage, emptyWindowReasons } from './coverageText'
 
 interface ChartTooltipPayload {
   name?: string
@@ -48,6 +56,7 @@ const COLOR = {
 
 const OUTCOME_COLORS: Record<SessionOutcome, string> = {
   resolved: COLOR.resolved,
+  escalated: COLOR.warning,
   abandoned: COLOR.abandoned,
   unengaged: COLOR.unengaged,
 }
@@ -55,12 +64,12 @@ const OUTCOME_COLORS: Record<SessionOutcome, string> = {
 const TOOLTIP_CURSOR = { fill: 'rgba(255,255,255,0.05)' }
 
 const EXPLANATIONS = {
-  totalSessions: 'Count of conversation transcripts found for this agent in the selected analytics window.',
-  resolutionRate: 'Percentage of sessions where the agent sent a bot reply after the user message, which this dashboard treats as resolved.',
-  abandonRate: 'Percentage of sessions that ended without a bot reply after the last user message, or had user activity with no bot response.',
+  totalSessions: 'Conversations (sessions) found for this agent in the selected window. A conversation that resumes after 30 minutes of inactivity is a new session, and a transcript split across several Dataverse rows is counted once.',
+  resolutionRate: 'Percentage of sessions that Copilot Studio recorded as resolved (SessionInfo outcome). Sessions without that record fall back to a rule: the agent replied after the last user message.',
+  abandonRate: 'Percentage of sessions recorded as abandoned (SessionInfo outcome), or, without that record, where the user spoke last or the agent never replied.',
   avgDuration: 'Average elapsed time from the first message to the last message in sessions that have valid timestamps.',
-  avgResponse: 'Average time between a user message and the next bot reply. Very long gaps over ten minutes are excluded as likely inactive sessions.',
-  conversationOutcomes: 'Daily breakdown of resolved, abandoned, and unengaged sessions over the last 30 days.',
+  avgResponse: 'Average time between a user message and the next bot reply, measured to the millisecond when the transcript carries timestampMs. Gaps over ten minutes are excluded as likely inactive sessions.',
+  conversationOutcomes: 'Daily breakdown of resolved, escalated, abandoned, and unengaged sessions over the last 30 days, by the UTC day the conversation started.',
   outcomeSplit: 'Share of all sessions by outcome classification for the selected analytics window.',
   conversationDepth: 'Number of sessions grouped by how many user messages were sent in the conversation.',
   peakHours: 'Number of sessions started in each UTC hour. Use this to spot the busiest support windows.',
@@ -85,6 +94,13 @@ const EXPLANATIONS = {
   uniqueUsers: 'Distinct end-users derived from the hashed `from.id` field per the Power Apps transcript doc ("the system hashes the ID before writing the ID to the transcript").',
   locale: 'Locale mix from `ConversationInfo` activities (per the Power Apps transcript doc).',
   variables: 'Variables captured via `VariableAssignment` events — the Power Apps transcript doc recommends parsing variables to slice analytics.',
+  // ── Quality signals ───────────────────────────────────────────────────────
+  escalated: 'Sessions Copilot Studio recorded as escalated (SessionInfo outcome), or that handed off to a person with a handoff event. Escalations are not counted as resolved.',
+  notUnderstood: 'Sessions with at least one UnknownIntent event or fallback topic: the agent did not understand the user. Turns are user messages.',
+  signedIn: 'Sessions where a user activity carried an Entra object ID. Sessions without one are anonymous, or come from a channel that does not report it.',
+  toolCalls: 'Calls to tools, connectors, flows, MCP servers, prompts, code, and other agents, from DynamicPlanStepTriggered and DynamicPlanStepFinished events. A call is failed only when its finish event reported a failure.',
+  knowledge: 'Knowledge searches from search trace events. Only searches whose trace reported a result count can be called empty; the rest are unknown, not zero.',
+  systemErrors: 'ErrorCode and error trace events, grouped by error code. Dialog errors from channelData are listed separately.',
 } as const
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -824,6 +840,192 @@ function CitationsPanel({ citations, total }: { citations: CitationStat[]; total
   )
 }
 
+// ─── Coverage, quality signals, empty window ─────────────────────────────────
+
+function CoverageNotices({
+  sampling,
+  retention,
+  windowDays,
+  capped,
+}: {
+  sampling?: TranscriptSampling | null
+  retention?: TranscriptRetention | null
+  windowDays: number
+  capped: boolean
+}) {
+  const notices = describeTranscriptCoverage({ sampling, retention, windowDays, legacyCapped: capped })
+  if (!notices.sample && !notices.coverage && !notices.retention) return null
+  return (
+    <div className="flex flex-col gap-2" data-testid="transcript-coverage">
+      {notices.sample && (
+        <div role="status" className="portal-severity-surface portal-severity-warning p-3 text-sm" data-testid="transcript-sample-notice">
+          {notices.sample}
+        </div>
+      )}
+      {notices.coverage && (
+        <p className="text-xs text-(--portal-standard-muted)" data-testid="transcript-coverage-line">{notices.coverage}</p>
+      )}
+      {notices.retention && (
+        <div
+          role="status"
+          className={`portal-severity-surface p-3 text-xs ${notices.retention.tone === 'warning' ? 'portal-severity-warning' : 'portal-severity-info'}`}
+          data-testid="transcript-retention-notice"
+        >
+          {notices.retention.text}
+        </div>
+      )}
+    </div>
+  )
+}
+
+type ToolCallRow = AgentAnalytics['quality']['toolCalls']['byTool'][number]
+type SystemErrorRow = AgentAnalytics['quality']['systemErrors']['byCode'][number]
+
+const TOOL_CALL_COLUMNS: DataTableColumn<ToolCallRow>[] = [
+  {
+    key: 'name',
+    header: 'Tool',
+    rowHeader: true,
+    className: 'wrap-anywhere',
+    cell: (t) => (
+      <>
+        {t.name}
+        <span className="block text-xs text-(--portal-standard-muted)">{t.kind}</span>
+      </>
+    ),
+    exportValue: (t) => `${t.name} (${t.kind})`,
+  },
+  { key: 'calls', header: 'Calls', numeric: true, className: 'font-semibold', cell: (t) => t.calls.toLocaleString(), exportValue: (t) => t.calls },
+  {
+    key: 'failures',
+    header: 'Failed',
+    numeric: true,
+    cell: (t) => (
+      <span className={t.failures > 0 ? 'font-semibold text-(--portal-standard-danger-text)' : 'text-(--portal-standard-muted)'}>
+        {t.failures.toLocaleString()}
+      </span>
+    ),
+    exportValue: (t) => t.failures,
+  },
+]
+
+const SYSTEM_ERROR_COLUMNS: DataTableColumn<SystemErrorRow>[] = [
+  { key: 'code', header: 'Error code', rowHeader: true, className: 'font-mono wrap-anywhere', cell: (e) => e.code },
+  {
+    key: 'count',
+    header: 'Count',
+    numeric: true,
+    cell: (e) => <span className="font-semibold text-(--portal-standard-danger-text)">{e.count.toLocaleString()}</span>,
+    exportValue: (e) => e.count,
+  },
+]
+
+function formatRate(rate: number | null): string {
+  return rate === null ? '—' : `${rate.toFixed(rate < 10 && rate > 0 ? 1 : 0)}%`
+}
+
+function plural(count: number, noun: string): string {
+  return `${count.toLocaleString()} ${noun}${count === 1 ? '' : 's'}`
+}
+
+function QualityPanel({ quality, totalSessions }: { quality: AgentAnalytics['quality']; totalSessions: number }) {
+  const { toolCalls, knowledge, systemErrors } = quality
+  const knowledgeSub =
+    knowledge.searchesWithResultCount > 0
+      ? `${knowledge.searchesWithNoResults.toLocaleString()} of ${knowledge.searchesWithResultCount.toLocaleString()} returned no results`
+      : knowledge.searches > 0
+        ? 'result counts not reported'
+        : 'no knowledge searches'
+
+  return (
+    <section aria-labelledby="quality-signals-heading" className="flex flex-col gap-3" data-testid="quality-signals">
+      <h2 id="quality-signals-heading" className="text-sm font-semibold text-(--portal-standard-text) uppercase tracking-wide">
+        Quality signals
+      </h2>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+        <KpiCard
+          label="Escalated"
+          value={formatRate(quality.escalationRate)}
+          sub={`${quality.escalatedSessions.toLocaleString()} of ${plural(totalSessions, 'session')}`}
+          good="neutral"
+          explanation={EXPLANATIONS.escalated}
+        />
+        <KpiCard
+          label="Not understood"
+          value={formatRate(quality.fallbackRate)}
+          sub={`${plural(quality.fallbackSessions, 'session')} · ${quality.unknownIntentTurns.toLocaleString()} of ${plural(quality.userTurns, 'turn')}`}
+          good="neutral"
+          explanation={EXPLANATIONS.notUnderstood}
+        />
+        <KpiCard
+          label="Signed-in sessions"
+          value={quality.sessionsWithEntraUser.toLocaleString()}
+          sub={`${quality.sessionsWithoutEntraUser.toLocaleString()} without an Entra ID`}
+          good="neutral"
+          explanation={EXPLANATIONS.signedIn}
+        />
+        <KpiCard
+          label="Tool calls"
+          value={toolCalls.total.toLocaleString()}
+          sub={`${toolCalls.failed.toLocaleString()} failed · ${plural(toolCalls.sessions, 'session')}`}
+          good="neutral"
+          explanation={EXPLANATIONS.toolCalls}
+        />
+        <KpiCard
+          label="Knowledge searches"
+          value={knowledge.searches.toLocaleString()}
+          sub={knowledgeSub}
+          good="neutral"
+          explanation={EXPLANATIONS.knowledge}
+        />
+        <KpiCard
+          label="System errors"
+          value={systemErrors.total.toLocaleString()}
+          sub={plural(systemErrors.sessions, 'session')}
+          good="neutral"
+          explanation={EXPLANATIONS.systemErrors}
+        />
+      </div>
+      {(toolCalls.byTool.length > 0 || systemErrors.byCode.length > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {toolCalls.byTool.length > 0 && (
+            <div className="portal-card border rounded-xl p-4 flex flex-col gap-3">
+              <ChartHeader title="Most called tools and agents" explanation={EXPLANATIONS.toolCalls} />
+              <DataTable caption="Most called tools and agents" columns={TOOL_CALL_COLUMNS} rows={toolCalls.byTool} getRowKey={(t) => `${t.kind}::${t.name}`} />
+            </div>
+          )}
+          {systemErrors.byCode.length > 0 && (
+            <div className="portal-card border rounded-xl p-4 flex flex-col gap-3">
+              <ChartHeader title="System errors by code" explanation={EXPLANATIONS.systemErrors} />
+              <DataTable caption="System errors by code" columns={SYSTEM_ERROR_COLUMNS} rows={systemErrors.byCode} getRowKey={(e) => e.code} />
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function EmptyWindowCard({ analytics, windowDays }: { analytics: AgentAnalytics; windowDays: number }) {
+  const reasons = emptyWindowReasons({
+    testSessionCount: analytics.testSessionCount,
+    includesTests: analytics.includesTestSessions,
+  })
+  return (
+    <div className="portal-card border rounded-xl p-6 flex flex-col gap-3" data-testid="empty-window">
+      <h2 className="text-base font-semibold text-(--portal-standard-text)">
+        No conversations found in the last {windowDays} days
+      </h2>
+      <p className="text-sm text-(--portal-standard-muted)">
+        This is what Dataverse holds for this agent. It does not prove nobody used the agent. Check these first:
+      </p>
+      <ul className="list-disc pl-5 text-sm text-(--portal-standard-muted) space-y-1">
+        {reasons.map((reason) => <li key={reason}>{reason}</li>)}
+      </ul>
+    </div>
+  )
+}
+
 // ─── Loading skeleton ─────────────────────────────────────────────────────────
 function Skeleton({ className }: { className?: string }) {
   return (
@@ -838,11 +1040,25 @@ interface Props {
   recommendations: Recommendation[]
   loading: boolean
   error: string | null
-  /** True when the 500-transcript read limit was reached, so older sessions in the window are not counted. */
+  /** True when the read stopped before the end of the window. Superseded by `sampling`, kept for older callers. */
   capped?: boolean
+  /** How much of the window was read, so a sample is never shown as the whole period. */
+  sampling?: TranscriptSampling | null
+  /** What the environment's retention job does to older transcripts. */
+  retention?: TranscriptRetention | null
+  windowDays?: number
 }
 
-export default function AgentAnalyticsPanel({ analytics, recommendations, loading, error, capped = false }: Props) {
+export default function AgentAnalyticsPanel({
+  analytics,
+  recommendations,
+  loading,
+  error,
+  capped = false,
+  sampling = null,
+  retention = null,
+  windowDays = 30,
+}: Props) {
   // ── Loading state ──────────────────────────────────────────────────────────
   if (loading) {
     return (
@@ -874,7 +1090,17 @@ export default function AgentAnalyticsPanel({ analytics, recommendations, loadin
       <div className="flex flex-col items-center py-20 text-(--portal-standard-muted) gap-3">
         <span className="text-5xl">📊</span>
         <p className="text-lg font-medium">No analytics data</p>
-        <p className="text-sm">This agent has no conversation transcripts in the selected window.</p>
+        <p className="text-sm">Analytics were not loaded for this agent. Refresh to try again.</p>
+      </div>
+    )
+  }
+
+  // A window with no conversations is explained, not drawn as a row of zeros.
+  if (analytics.totalSessions === 0) {
+    return (
+      <div className="flex flex-col gap-6">
+        <CoverageNotices sampling={sampling} retention={retention} windowDays={windowDays} capped={capped} />
+        <EmptyWindowCard analytics={analytics} windowDays={windowDays} />
       </div>
     )
   }
@@ -883,6 +1109,7 @@ export default function AgentAnalyticsPanel({ analytics, recommendations, loadin
   const dailyData = analytics.outcomesByDate.map((d) => ({
     date: d.date,
     Resolved: d.resolved,
+    Escalated: d.escalated,
     Abandoned: d.abandoned,
     Unengaged: d.unengaged,
   }))
@@ -904,6 +1131,7 @@ export default function AgentAnalyticsPanel({ analytics, recommendations, loadin
 
   const pieData = [
     { name: 'Resolved', value: analytics.outcomes.resolved },
+    { name: 'Escalated', value: analytics.outcomes.escalated },
     { name: 'Abandoned', value: analytics.outcomes.abandoned },
     { name: 'Unengaged', value: analytics.outcomes.unengaged },
   ].filter((d) => d.value > 0)
@@ -937,11 +1165,7 @@ export default function AgentAnalyticsPanel({ analytics, recommendations, loadin
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <div className="flex flex-col gap-8">
-      {capped && (
-        <div role="status" className="portal-severity-surface portal-severity-warning p-3 text-sm">
-          This view covers the 500 most recent conversation transcripts in the window. Older sessions are not included, so totals and rates describe that sample, not the full period.
-        </div>
-      )}
+      <CoverageNotices sampling={sampling} retention={retention} windowDays={windowDays} capped={capped} />
       {/* Recommendations */}
       {recommendations.length > 0 && (
         <div className="flex flex-col gap-3">
@@ -1000,6 +1224,9 @@ export default function AgentAnalyticsPanel({ analytics, recommendations, loadin
         )}
       </div>
 
+      {/* Quality signals: escalation, understanding, identity, tools, knowledge, errors */}
+      {analytics.quality && <QualityPanel quality={analytics.quality} totalSessions={analytics.totalSessions} />}
+
       {/* Trends + Pie */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 portal-card border rounded-xl p-4 flex flex-col gap-3">
@@ -1017,6 +1244,7 @@ export default function AgentAnalyticsPanel({ analytics, recommendations, loadin
                 <Tooltip cursor={TOOLTIP_CURSOR} content={<MetricChartTooltip explanation={EXPLANATIONS.conversationOutcomes} />} />
                 <Legend iconSize={10} wrapperStyle={{ fontSize: 11 }} />
                 <Area type="monotone" dataKey="Resolved" stackId="1" stroke={COLOR.resolved} fill={COLOR.resolved} fillOpacity={0.3} />
+                <Area type="monotone" dataKey="Escalated" stackId="1" stroke={COLOR.warning} fill={COLOR.warning} fillOpacity={0.3} />
                 <Area type="monotone" dataKey="Abandoned" stackId="1" stroke={COLOR.abandoned} fill={COLOR.abandoned} fillOpacity={0.3} />
                 <Area type="monotone" dataKey="Unengaged" stackId="1" stroke={COLOR.unengaged} fill={COLOR.unengaged} fillOpacity={0.3} />
               </AreaChart>

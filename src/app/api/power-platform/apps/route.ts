@@ -19,7 +19,8 @@ import { getPowerPlatformDelegatedToken, getGraphDelegatedToken, getPowerAppsSer
 import { NextRequest, NextResponse } from 'next/server'
 import { cache10min, generateCacheKey, scopeCacheKey } from '@/lib/cache'
 import { verifyAuth, UNAUTHORIZED_RESPONSE } from '@/lib/api-auth'
-import { INVENTORY_QUERY_URL, LAST_USED_JOIN_CLAUSE } from '@/lib/power-platform-inventory-api'
+import { listEnvironmentPowerApps } from '@/lib/power-platform/powerAppsInventory.server'
+import { isValidInventoryEnvironmentId, tagPowerAppRow } from '@/lib/power-platform/powerAppsInventoryQuery'
 import { toClientError } from '@/lib/api-errors'
 import { logger } from '@/lib/logger'
 
@@ -431,67 +432,30 @@ export async function GET(req: NextRequest) {
         { status: 400 }
       )
     }
+    if (!isValidInventoryEnvironmentId(environmentId)) {
+      return NextResponse.json({ error: 'environmentId must be an environment ID' }, { status: 400 })
+    }
 
     // Generate cache key
     const cacheKey = scopeCacheKey(generateCacheKey('power-platform-apps', { environmentId, top, skiptoken }), session)
 
     const fetchApps = async (token: string, gToken: string | null, saToken: string | null) => {
-      const resourceQueryUrl = INVENTORY_QUERY_URL
+      const topCount = top ? Number.parseInt(top, 10) : 250
+      const pageSize = Number.isFinite(topCount) && topCount > 0 ? Math.min(topCount, 1000) : 250
 
-      const topCount = top ? parseInt(top, 10) : 250
-
-      const buildQuery = (type: string) => ({
-        TableName: 'PowerPlatformResources',
-        Options: { Top: topCount },
-        Clauses: [
-          {
-            $type: 'where',
-            FieldName: 'type',
-            Operator: '==',
-            Values: [`'${type}'`],
-          },
-          {
-            $type: 'where',
-            FieldName: 'properties.environmentId',
-            Operator: '==',
-            Values: [`'${environmentId}'`],
-          },
-          // Enrich each app with its lastUsed timestamp (null when no usage record exists).
-          LAST_USED_JOIN_CLAUSE,
-        ],
-      })
-
-      // Sequential requests to avoid doubling rate-limit pressure.
-      // Canvas first — if rate-limited, bail immediately.
-      const headers = {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      }
-
-      const canvasRes = await fetch(resourceQueryUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(buildQuery('microsoft.powerapps/canvasapps')),
-      })
-
-      if (!canvasRes.ok) {
-        const errorText = await canvasRes.text()
-        console.error('[Apps API] Canvas apps query error:', canvasRes.status, errorText)
-        if (canvasRes.status === 429) {
-          const retryAfter = parseInt(canvasRes.headers.get('Retry-After') ?? '60', 10)
-          throw new RateLimitError(retryAfter)
+      // One query per app resource type, so a type that fails is reported (typeStatus) and never
+      // mistaken for an empty one. Canvas, model-driven, code, managed, App Builder and any
+      // Power Apps type Microsoft adds later are all listed.
+      const listing = await listEnvironmentPowerApps({ token, environmentId, top: pageSize })
+      const failed = listing.typeStatus.filter((status) => status.status === 'unavailable' && status.count === 0)
+      if (failed.length === listing.typeStatus.length) {
+        const rateLimited = failed.find((status) => status.reason === 'rate_limited')
+        if (rateLimited) throw new RateLimitError(rateLimited.retryAfterSeconds ?? 60)
+        if (failed.every((status) => status.reason === 'access_denied')) {
+          throw new Error('Power Platform access denied')
         }
-        if (canvasRes.status === 401 || canvasRes.status === 403) {
-          throw new Error(`Power Platform access denied: ${canvasRes.statusText || String(canvasRes.status)}`)
-        }
-        throw new Error(`Power Platform resource query error: ${canvasRes.statusText}`)
+        throw new Error('Power Platform resource query error')
       }
-
-      const modelRes = await fetch(resourceQueryUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(buildQuery('microsoft.powerapps/modeldrivenapps')),
-      })
 
       // SharePoint "Customize forms" details (Site/List URL) for canvas apps — sourced
       // from the classic admin API rather than the resource query above, since the
@@ -501,106 +465,28 @@ export async function GET(req: NextRequest) {
         ? await fetchEmbeddedAppMap(environmentId, saToken)
         : new Map<string, EmbeddedAppInfo>()
 
-      const canvasData = await canvasRes.json()
-      // Debug: log raw connector shape for the first canvas app that has connectors
-      if (canvasData.data?.length > 0) {
-        const canvasConnApp = (canvasData.data as Record<string, unknown>[]).find((a) => {
-          const p = (a.properties || {}) as Record<string, unknown>
-          return (
-            (Array.isArray(p.powerPlatformConnectors) && (p.powerPlatformConnectors as unknown[]).length > 0) ||
-            (Array.isArray(p.connectors) && (p.connectors as unknown[]).length > 0) ||
-            (Array.isArray(p.connectionReferences) && (p.connectionReferences as unknown[]).length > 0) ||
-            (p.connectionReferences && typeof p.connectionReferences === 'object' &&
-              !Array.isArray(p.connectionReferences) &&
-              Object.keys(p.connectionReferences as object).length > 0)
-          )
-        })
-        if (canvasConnApp) {
-          const p = canvasConnApp.properties as Record<string, unknown>
-          const connArray = Array.isArray(p.powerPlatformConnectors)
-            ? p.powerPlatformConnectors as unknown[]
-            : Array.isArray(p.connectors) ? p.connectors as unknown[] : []
-          logger.debug('[Apps API] Canvas app connector shape sample:', {
-            name: canvasConnApp.name,
-            connectionReferencesType: Array.isArray(p.connectionReferences) ? 'array' : typeof p.connectionReferences,
-            connectorCount: connArray.length,
-            firstConnectorItem: connArray[0] ? JSON.stringify(connArray[0]) : null,
-          })
-        } else {
-          logger.debug('[Apps API] No canvas apps with connectors found in this batch')
-        }
-      }
-      const canvasApps = (canvasData.data || []).map((app: Record<string, unknown>) => {
-        const props = (app.properties as Record<string, unknown>) || {}
+      const allApps = listing.rows.map((row) => {
+        const tagged = tagPowerAppRow(row)
+        const props = (tagged.properties as Record<string, unknown> | undefined) || {}
         // Normalize timestamp field names: the resource query uses createdAt/lastModifiedAt
         // but the UI expects createdTime/lastModifiedTime.
         if (props.createdAt && !props.createdTime) props.createdTime = props.createdAt
         if (props.lastModifiedAt && !props.lastModifiedTime) props.lastModifiedTime = props.lastModifiedAt
         // Surface lastUsed (added by LAST_USED_JOIN_CLAUSE) on properties so the UI
         // can render it next to createdTime/lastModifiedTime without a separate lookup.
-        const lastUsed = (app as Record<string, unknown>).lastUsed
+        const lastUsed = tagged.lastUsed
         if (lastUsed != null) props.lastUsed = lastUsed
-        // Attach SharePoint site/list details for apps created via "Customize forms"
-        // on a SharePoint list, when the classic admin API reported them.
-        const appGuid = ((app.name as string | undefined) ?? '').split('/').pop() ?? ''
-        const embeddedApp = embeddedAppMap.get(appGuid)
-        if (embeddedApp) props.embeddedApp = embeddedApp
-        return {
-          ...app,
-          properties: normalizeConnectors(props),
-          _appKind: 'Canvas',
+        if (tagged._kind === 'canvas') {
+          // Attach SharePoint site/list details for apps created via "Customize forms"
+          // on a SharePoint list, when the classic admin API reported them.
+          const appGuid = ((tagged.name as string | undefined) ?? '').split('/').pop() ?? ''
+          const embeddedApp = embeddedAppMap.get(appGuid)
+          if (embeddedApp) props.embeddedApp = embeddedApp
         }
+        return { ...tagged, properties: normalizeConnectors(props) }
       })
 
-      let modelApps: Record<string, unknown>[] = []
-      if (modelRes.ok) {
-        const modelData = await modelRes.json()
-        // Debug: log raw property keys for the first model-driven app so we can
-        // see the actual connector field names returned by the resource query API
-        if (modelData.data?.length > 0) {
-          const sampleProps = (modelData.data[0].properties || {}) as Record<string, unknown>
-          logger.debug('[Apps API] Model-driven app property keys:', Object.keys(sampleProps))
-          // Log connector-related keys in detail for the first app that has them
-          const connectorApp = (modelData.data as Record<string, unknown>[]).find((a) => {
-            const p = (a.properties || {}) as Record<string, unknown>
-            return p.powerPlatformConnectors || p.connectionReferences || p.connectors || p.dependencies || p.apiConnectors
-          })
-          if (connectorApp) {
-            const p = connectorApp.properties as Record<string, unknown>
-            logger.debug('[Apps API] Sample model-driven connector fields:', {
-              name: connectorApp.name,
-              powerPlatformConnectors: p.powerPlatformConnectors,
-              connectionReferences: p.connectionReferences,
-              connectors: p.connectors,
-              dependencies: p.dependencies,
-              apiConnectors: p.apiConnectors,
-            })
-          } else {
-            logger.debug('[Apps API] No model-driven apps with known connector fields found in this batch')
-          }
-        }
-        modelApps = (modelData.data || []).map((app: Record<string, unknown>) => {
-          const props = (app.properties as Record<string, unknown>) || {}
-          if (props.createdAt && !props.createdTime) props.createdTime = props.createdAt
-          if (props.lastModifiedAt && !props.lastModifiedTime) props.lastModifiedTime = props.lastModifiedAt
-          const lastUsed = (app as Record<string, unknown>).lastUsed
-          if (lastUsed != null) props.lastUsed = lastUsed
-          return {
-            ...app,
-            properties: normalizeConnectors(props),
-            _appKind: 'ModelDriven',
-          }
-        })
-      } else {
-        const errorText = await modelRes.text()
-        if (modelRes.status === 429) {
-          console.warn('[Apps API] Model-driven apps query rate limited (429) — returning canvas apps only')
-        } else {
-          console.error('[Apps API] Model-driven apps query error:', modelRes.status, errorText)
-        }
-      }
-
-      const allApps = [...canvasApps, ...modelApps]
+      // The next block below is the pre-existing owner enrichment, unchanged.
 
       // Collect unique owner/modifier GUIDs so we can enrich them with real names from
       // Microsoft Graph.  The resource query may surface the creator in several
@@ -689,7 +575,9 @@ export async function GET(req: NextRequest) {
 
       return {
         value: allApps,
-        nextLink: canvasData.skipToken || null,
+        // Every type is read to its page cap; typeStatus says what was cut off or could not be read.
+        nextLink: null,
+        typeStatus: listing.typeStatus,
       }
     }
 

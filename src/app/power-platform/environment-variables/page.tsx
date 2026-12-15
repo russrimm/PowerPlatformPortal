@@ -23,6 +23,8 @@ interface EnvironmentVariable {
   displayName: string
   type: string
   typeCode: number
+  /** True for a secret variable: its values are never read, so none are shown. */
+  isSecret?: boolean
   defaultValue: string | null
   currentValue: string | null
   description: string | null
@@ -35,9 +37,12 @@ interface EnvironmentVariable {
 }
 
 function valueStatusRank(variable: EnvironmentVariable): number {
+  if (variable.isSecret) return 3
   if (variable.hasCurrentValue) return 2
   return variable.defaultValue ? 1 : 0
 }
+
+const SECRET_NOTE = 'Stored in Azure Key Vault. The portal does not read secret values.'
 
 const variableColumns: DataTableColumn<EnvironmentVariable>[] = [
   {
@@ -78,9 +83,11 @@ const variableColumns: DataTableColumn<EnvironmentVariable>[] = [
     key: 'currentValue',
     header: 'Current value',
     cell: (v) =>
-      v.currentValue ? (
-        <div className="text-sm text-(--portal-standard-text) font-mono max-w-xs truncate" title={v.type === 'Secret' ? undefined : v.currentValue}>
-          {v.type === 'Secret' ? '••••••••' : v.currentValue}
+      v.isSecret ? (
+        <span className="text-xs text-(--portal-standard-muted) italic">{SECRET_NOTE}</span>
+      ) : v.currentValue ? (
+        <div className="text-sm text-(--portal-standard-text) font-mono max-w-xs truncate" title={v.currentValue}>
+          {v.currentValue}
         </div>
       ) : (
         <span className="text-xs text-(--portal-standard-muted) italic">Not set</span>
@@ -90,9 +97,11 @@ const variableColumns: DataTableColumn<EnvironmentVariable>[] = [
     key: 'defaultValue',
     header: 'Default value',
     cell: (v) =>
-      v.defaultValue ? (
+      v.isSecret ? (
+        <span className="text-xs text-(--portal-standard-muted) italic">Not read</span>
+      ) : v.defaultValue ? (
         <div className="text-sm text-(--portal-standard-muted) font-mono max-w-xs truncate">
-          {v.type === 'Secret' ? '••••••••' : v.defaultValue}
+          {v.defaultValue}
         </div>
       ) : (
         <span className="text-xs text-(--portal-standard-muted) italic">None</span>
@@ -104,7 +113,11 @@ const variableColumns: DataTableColumn<EnvironmentVariable>[] = [
     sortable: true,
     sortValue: valueStatusRank,
     cell: (v) =>
-      v.hasCurrentValue ? (
+      v.isSecret ? (
+        <div className="flex items-center gap-1.5 text-(--portal-standard-muted)">
+          <span className="text-xs">Secret (not read)</span>
+        </div>
+      ) : v.hasCurrentValue ? (
         <div className="flex items-center gap-1.5 text-(--portal-standard-success-text)">
           <CheckCircleIcon aria-hidden="true" className="w-4 h-4" />
           <span className="text-xs">Active</span>
@@ -132,6 +145,8 @@ export default function EnvironmentVariablesPage() {
   const [error, setError] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [typeFilter, setTypeFilter] = useState('all')
+  const [valuesUnavailable, setValuesUnavailable] = useState(false)
+  const [incomplete, setIncomplete] = useState(false)
   const requestRef = useRef(0)
 
   const getInstanceUrl = (env: Environment): string | null => {
@@ -168,17 +183,26 @@ export default function EnvironmentVariablesPage() {
         throw new Error(errData.error || 'Failed to fetch environment variables')
       }
 
-      const data = await res.json() as { value?: EnvironmentVariable[]; definitions?: unknown[] }
+      const data = await res.json() as {
+        value?: EnvironmentVariable[]
+        definitions?: unknown[]
+        valuesUnavailable?: boolean
+        complete?: boolean
+      }
       if (requestId !== requestRef.current) return
       // The API returns only raw definitions when the value lookup fails; that is not an empty list.
       if (!Array.isArray(data.value) && Array.isArray(data.definitions)) {
         throw new Error('Environment variable values could not be loaded for this environment. Refresh to try again.')
       }
       setVariables(data.value || [])
+      setValuesUnavailable(data.valuesUnavailable === true)
+      setIncomplete(data.complete === false && data.valuesUnavailable !== true)
     } catch (err) {
       if (requestId !== requestRef.current) return
       setError(err instanceof Error ? err.message : 'Unknown error')
       setVariables([])
+      setValuesUnavailable(false)
+      setIncomplete(false)
     } finally {
       if (requestId === requestRef.current) setLoadingVars(false)
     }
@@ -332,6 +356,20 @@ export default function EnvironmentVariablesPage() {
       )}
 
       <div className="space-y-6">
+        {!loadingVars && !error && valuesUnavailable && (
+          <div role="status" className="bg-(--portal-standard-warning-text)/10 border border-(--portal-standard-warning-text)/30 rounded-lg p-4">
+            <p className="text-sm text-(--portal-standard-text)">
+              The current values could not be read, so the definitions are listed without them. A blank value here does not mean the variable has no value. Refresh to try again.
+            </p>
+          </div>
+        )}
+        {!loadingVars && !error && incomplete && (
+          <div role="status" className="bg-(--portal-standard-warning-text)/10 border border-(--portal-standard-warning-text)/30 rounded-lg p-4">
+            <p className="text-sm text-(--portal-standard-text)">
+              This environment has more variables than the portal reads in one request, so the list is not complete.
+            </p>
+          </div>
+        )}
         {/* Summary Cards */}
         {!loadingVars && !error && variables.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -341,21 +379,26 @@ export default function EnvironmentVariablesPage() {
             </div>
             <div className="bg-(--portal-standard-success-text)/10 border border-(--portal-standard-success-text)/30 rounded-lg p-4">
               <div className="text-2xl font-bold text-(--portal-standard-success-text) mb-1">
-                {variables.filter(v => v.hasCurrentValue).length}
+                {valuesUnavailable ? '—' : variables.filter(v => v.hasCurrentValue).length}
               </div>
               <div className="text-sm text-(--portal-standard-muted)">With values</div>
             </div>
             <div className="bg-(--portal-standard-warning-text)/10 border border-(--portal-standard-warning-text)/30 rounded-lg p-4">
               <div className="text-2xl font-bold text-(--portal-standard-warning-text) mb-1">
-                {variables.filter(v => !v.hasCurrentValue && v.defaultValue).length}
+                {valuesUnavailable ? '—' : variables.filter(v => !v.isSecret && !v.hasCurrentValue && v.defaultValue).length}
               </div>
               <div className="text-sm text-(--portal-standard-muted)">Using default</div>
             </div>
             <div className="bg-(--portal-standard-danger-text)/10 border border-(--portal-standard-danger-text)/30 rounded-lg p-4">
               <div className="text-2xl font-bold text-(--portal-standard-danger-text) mb-1">
-                {variables.filter(v => !v.hasCurrentValue && !v.defaultValue).length}
+                {valuesUnavailable ? '—' : variables.filter(v => !v.isSecret && !v.hasCurrentValue && !v.defaultValue).length}
               </div>
               <div className="text-sm text-(--portal-standard-muted)">No value</div>
+              {variables.some(v => v.isSecret) && (
+                <div className="mt-1 text-xs text-(--portal-standard-muted)">
+                  {variables.filter(v => v.isSecret).length} secret variables are not counted; their values are never read.
+                </div>
+              )}
             </div>
           </div>
         )}

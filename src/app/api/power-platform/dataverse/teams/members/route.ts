@@ -10,6 +10,8 @@ import { GUID_RE } from '@/lib/validators'
 import { getTeamSummary, isEntraGroupTeam } from '@/lib/dataverse/teamRoles'
 import { invalidBodyResponse } from '@/lib/invalidBodyResponse'
 import { DataverseTeamMemberBodySchema } from '@/lib/schemas/power-platform-writes'
+import { DataverseTeamMembersQuerySchema } from '@/lib/schemas/dataverseUserAccess'
+import { logUpstreamFailure } from '@/lib/upstreamFailure'
 
 const TEAM_MEMBERSHIP_UPSTREAM = 'dataverse/teams/teammembership_association'
 
@@ -73,24 +75,40 @@ export async function GET(req: NextRequest) {
 
   try {
     const { searchParams } = new URL(req.url);
-    const instanceUrl = searchParams.get('instanceUrl');
-  const teamId = searchParams.get('teamId');
-  const top = searchParams.get('$top') || '100';
-  const select = searchParams.get('$select') || 'systemuserid,fullname,internalemailaddress,title,domainname';
-  const orderby = searchParams.get('$orderby') || 'fullname asc';
-    if (!instanceUrl || !teamId) return Response.json({ error: 'Missing instanceUrl or teamId' }, { status: 400 });
-    if (!isValidDataverseUrl(instanceUrl)) return Response.json({ error: 'Invalid instanceUrl. Expected canonical Dataverse URL.' }, { status: 400 });
+    // teamId is interpolated into the Web API path, so it is validated as a GUID before any token or upstream work.
+    const parsedQuery = DataverseTeamMembersQuerySchema.safeParse({
+      instanceUrl: searchParams.get('instanceUrl') ?? undefined,
+      teamId: searchParams.get('teamId') ?? undefined,
+      $top: searchParams.get('$top') ?? undefined,
+      $select: searchParams.get('$select') ?? undefined,
+      $orderby: searchParams.get('$orderby') ?? undefined,
+      count: searchParams.get('count') ?? undefined,
+      countOnly: searchParams.get('countOnly') ?? undefined,
+    });
+    if (!parsedQuery.success) {
+      return Response.json(
+        { error: 'Invalid request', details: parsedQuery.error.flatten().fieldErrors },
+        { status: 400 },
+      );
+    }
+    const { instanceUrl, teamId } = parsedQuery.data;
+    const top = parsedQuery.data.$top ?? '100';
+    const select = parsedQuery.data.$select ?? 'systemuserid,fullname,internalemailaddress,title,domainname';
+    const orderby = parsedQuery.data.$orderby ?? 'fullname asc';
 
   const token = await getDataverseTokenForUser(instanceUrl);
   if (!token) throw new Error('Failed to acquire Dataverse token');
   const base = `${instanceUrl.replace(/\/$/, '')}/api/data/v9.2/teams(${teamId})/teammembership_association`;
     // Count-only mode for fast membership counts
-    const countOnly = searchParams.get('count') === 'true' || searchParams.get('countOnly') === 'true';
+    const countOnly = parsedQuery.data.count === 'true' || parsedQuery.data.countOnly === 'true';
     if (countOnly) {
       const url = `${base}/$count`;
       const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'text/plain', 'OData-MaxVersion': '4.0', 'OData-Version': '4.0' } });
       const text = await res.text();
-      if (!res.ok) return Response.json({ error: 'Dataverse API error', details: text }, { status: res.status });
+      if (!res.ok) {
+        logUpstreamFailure('Dataverse Team Members', res, text);
+        return Response.json({ error: 'Dataverse API error' }, { status: res.status });
+      }
       const n = parseInt(String(text).trim(), 10);
       const count = Number.isFinite(n) ? n : 0;
       return Response.json({ count });
@@ -113,7 +131,10 @@ export async function GET(req: NextRequest) {
     });
     const text = await res.text();
     let json; try { json = JSON.parse(text) } catch { json = { raw: text } }
-    if (!res.ok) return Response.json({ error: 'Dataverse API error', details: json }, { status: res.status });
+    if (!res.ok) {
+      logUpstreamFailure('Dataverse Team Members', res, text);
+      return Response.json({ error: 'Dataverse API error' }, { status: res.status });
+    }
     return Response.json(json);
   } catch (e) {
     return toClientError(e, { fallback: 'Request failed', status: 500 });

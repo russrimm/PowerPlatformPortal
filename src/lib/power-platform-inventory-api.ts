@@ -71,8 +71,10 @@ export const LAST_USED_JOIN_CLAUSE = Object.freeze({
       {
         $type: 'where',
         FieldName: 'type',
-        Operator: '==',
-        Values: ["'microsoft.powerplatformusage/usages'"],
+        Operator: 'in~',
+        // The live inventory reports `usagerecords`; the Learn text names `usages`. Matching either keeps
+        // Last used populated whichever name a tenant's inventory emits.
+        Values: ["'microsoft.powerplatformusage/usages'", "'microsoft.powerplatformusage/usagerecords'"],
       },
       {
         $type: 'project',

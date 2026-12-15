@@ -19,9 +19,11 @@ const providerPageSchema = z.object({
   data: z.array(z.record(z.string(), z.unknown())).max(1000),
   skipToken: z.string().max(32768).nullish(),
   resultTruncated: inventoryResultTruncatedSchema.optional(),
+  totalRecords: z.number().int().nonnegative().nullish(),
 })
 const aggregateCountSchema = z.union([z.number(), z.string().regex(/^\d+$/).transform(Number)])
   .pipe(z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER))
+const MAX_PAGE_ROWS = 1000
 
 export async function getInventoryPresetPage(
   preset: InventoryReportPreset,
@@ -29,7 +31,8 @@ export async function getInventoryPresetPage(
   options: { tenant?: string; skipToken?: string; signal?: AbortSignal } = {},
 ): Promise<InventoryPresetPage> {
   const { tenantId } = await authorizeInventoryTenant(options.tenant)
-  const { query, columns, aggregate } = buildInventoryPresetQuery(preset.id, tenantId, filters)
+  const { query, columns, projectedColumns, aggregate, booleanColumns, mapRow, rowCountPreserved, allowEmptyTenant } =
+    buildInventoryPresetQuery(preset.id, tenantId, filters)
   const token = await getPowerPlatformTokenForUser()
   const signal = AbortSignal.any([AbortSignal.timeout(90_000), ...(options.signal ? [options.signal] : [])])
   const response = await fetchWithRetry(INVENTORY_QUERY_URL, {
@@ -53,8 +56,10 @@ export async function getInventoryPresetPage(
   if (cursor && cursor === options.skipToken) {
     throw new InventoryReportError(502, 'Inventory continuation repeated.')
   }
-  const data = page.data.data.map(row => {
-    if (typeof row.tenantId !== 'string' || row.tenantId.toLowerCase() !== tenantId.toLowerCase()) {
+  const projected = page.data.data.map(row => {
+    // Connector catalog records carry an empty tenantId; every other row must match the authorized tenant.
+    const rowTenant = typeof row.tenantId === 'string' ? row.tenantId.toLowerCase() : null
+    if (rowTenant === null || !(rowTenant === tenantId.toLowerCase() || (allowEmptyTenant && rowTenant === ''))) {
       throw new InventoryReportError(502, 'Inventory response did not match the authorized tenant.')
     }
     if (!aggregate && (typeof row.id !== 'string' || !row.id)) {
@@ -66,12 +71,23 @@ export async function getInventoryPresetPage(
       row.resourceCount = count.data
     }
     // Return only the curated projection, never unexpected provider fields.
-    return Object.fromEntries(columns.map(column => [column, row[column] ?? null]))
+    return Object.fromEntries(projectedColumns.map(column => [column, row[column] ?? null]))
+  })
+  const mapped = mapRow ? projected.flatMap(mapRow) : projected
+  const capped = mapped.length > MAX_PAGE_ROWS
+  const data = (capped ? mapped.slice(0, MAX_PAGE_ROWS) : mapped).map(row => {
+    for (const column of booleanColumns) {
+      if (row[column] === 0 || row[column] === 1) row[column] = row[column] === 1
+    }
+    return row
   })
   return {
     reportId: preset.id, tenantId, retrievedAt: new Date().toISOString(),
     data, columns, skipToken: cursor, hasMore: cursor !== null,
-    resultTruncated: !!cursor || page.data.resultTruncated === true,
+    resultTruncated: !!cursor || capped || page.data.resultTruncated === true,
+    // Reported only when the provider supplied it and each provider row is one output row.
+    ...(rowCountPreserved && typeof page.data.totalRecords === 'number' ? { totalRecords: page.data.totalRecords } : {}),
+    aggregate,
     kql: inventoryQueryKql(query), notice: preset.notice,
   }
 }

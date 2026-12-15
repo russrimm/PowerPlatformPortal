@@ -104,6 +104,15 @@
   --portal-badge-model-bg: #f3e8ff;
   --portal-badge-model-border: #d8b4fe;
   --portal-badge-model-text: #6b21a8;
+  --portal-badge-code-bg: #ccfbf1;
+  --portal-badge-code-border: #5eead4;
+  --portal-badge-code-text: #115e59;
+  --portal-badge-managed-bg: #ffedd5;
+  --portal-badge-managed-border: #fdba74;
+  --portal-badge-managed-text: #9a3412;
+  --portal-badge-app-builder-bg: #e0e7ff;
+  --portal-badge-app-builder-border: #a5b4fc;
+  --portal-badge-app-builder-text: #3730a3;
   --portal-badge-neutral-bg: #f1f5f9;
   --portal-badge-neutral-border: #cbd5e1;
   --portal-badge-neutral-text: #334155;
@@ -272,6 +281,15 @@
   --portal-badge-model-bg: rgba(168, 85, 247, 0.18);
   --portal-badge-model-border: rgba(192, 132, 252, 0.42);
   --portal-badge-model-text: #d8b4fe;
+  --portal-badge-code-bg: rgba(20, 184, 166, 0.16);
+  --portal-badge-code-border: rgba(45, 212, 191, 0.42);
+  --portal-badge-code-text: #5eead4;
+  --portal-badge-managed-bg: rgba(249, 115, 22, 0.16);
+  --portal-badge-managed-border: rgba(251, 146, 60, 0.42);
+  --portal-badge-managed-text: #fdba74;
+  --portal-badge-app-builder-bg: rgba(99, 102, 241, 0.2);
+  --portal-badge-app-builder-border: rgba(129, 140, 248, 0.45);
+  --portal-badge-app-builder-text: #c7d2fe;
   --portal-badge-neutral-bg: rgba(148, 163, 184, 0.14);
   --portal-badge-neutral-border: rgba(148, 163, 184, 0.34);
   --portal-badge-neutral-text: #cbd5e1;
@@ -2372,6 +2390,24 @@ select.portal-input,
   background: var(--portal-badge-model-bg);
   border-color: var(--portal-badge-model-border);
   color: var(--portal-badge-model-text);
+}
+
+.portal-badge-code {
+  background: var(--portal-badge-code-bg);
+  border-color: var(--portal-badge-code-border);
+  color: var(--portal-badge-code-text);
+}
+
+.portal-badge-managed {
+  background: var(--portal-badge-managed-bg);
+  border-color: var(--portal-badge-managed-border);
+  color: var(--portal-badge-managed-text);
+}
+
+.portal-badge-app-builder {
+  background: var(--portal-badge-app-builder-bg);
+  border-color: var(--portal-badge-app-builder-border);
+  color: var(--portal-badge-app-builder-text);
 }
 
 .portal-badge-neutral {

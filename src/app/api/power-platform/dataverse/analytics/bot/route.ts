@@ -1,276 +1,246 @@
+import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { verifyAuth, UNAUTHORIZED_RESPONSE, requirePermission } from '@/lib/api-auth'
+import { toClientError } from '@/lib/api-errors'
+import { isDelegatedAuthRequiredError } from '@/lib/auth/errors'
 import { getDataverseTokenForUser } from '@/lib/dataverseToken'
-import { GUID_RE, isValidDataverseUrl } from '@/lib/validators'
+import { fetchODataJson } from '@/lib/dataversePagination'
+import {
+  toDataverseDateTime,
+  TranscriptReadError,
+  transcriptApiBase,
+  transcriptHeaders,
+} from '@/lib/copilot-studio/transcripts/loader.server'
+import {
+  assertCanReadTranscripts,
+  readAgentAnalyticsShared,
+  transcriptReadFailureResponse,
+} from '@/lib/copilot-studio/transcripts/readFailure.server'
+import { logger } from '@/lib/logger'
+import { withRouteTemplate } from '@/lib/routeTemplate'
+import { GuidSchema } from '@/lib/schemas/primitives'
+import { logUpstreamFailure } from '@/lib/upstreamFailure'
+import { isValidDataverseUrl } from '@/lib/validators'
+import type { SessionMeta } from '@/types/agentAnalytics'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
+export const maxDuration = 120
+
+const LOG_PREFIX = 'Dataverse Bot Analytics'
+const NO_STORE = { 'Cache-Control': 'private, no-store' }
+const DAY_MS = 24 * 60 * 60 * 1000
+const SESSION_ROW_CAP = 1000
 
 const BodySchema = z.object({
-  instanceUrl: z.string().trim().refine(isValidDataverseUrl, 'Invalid Dataverse URL'),
-  botId: z.string().regex(GUID_RE, 'Invalid botId'),
-  startDate: z.string().datetime().optional(),
-  endDate: z.string().datetime().optional(),
-})
+    instanceUrl: z.string().trim().refine(isValidDataverseUrl, 'Invalid Dataverse URL'),
+    botId: GuidSchema,
+    startDate: z.string().datetime().optional(),
+    endDate: z.string().datetime().optional(),
+  })
+  .refine(
+    ({ startDate, endDate }) => !startDate || !endDate || Date.parse(startDate) <= Date.parse(endDate),
+    { message: 'startDate must not be after endDate', path: ['startDate'] },
+  )
 
-type Transcript = {
-  createdon?: string
-  content?: string
-  metadata?: string
-}
-
-type BotSession = {
+interface BotSessionRow {
   createdon?: string
   msdyn_sessionoutcome?: string | number
   msdyn_starttime?: string
   msdyn_endtime?: string
 }
 
-function toDataverseDateTimeLiteral(iso: string): string {
-  // Dataverse OData filters accept `yyyy-MM-ddTHH:mm:ssZ` (no milliseconds).
-  return iso.replace(/\.\d{3}Z$/, 'Z')
-}
+const round2 = (value: number) => Math.round(value * 100) / 100
 
-function safeJsonParse(value: string | undefined): any | null {
-  if (!value) return null
-  try {
-    return JSON.parse(value)
-  } catch {
-    return null
-  }
-}
-
-function enrichTranscript(transcript: Transcript) {
-  const parsed = safeJsonParse(transcript.content)
-  const activities: any[] = Array.isArray(parsed?.activities) ? parsed.activities : []
-
-  const activityCount = activities.length
-  let userMessageCount = 0
-  let botMessageCount = 0
-  let wasEscalated = false
-  const topicsTriggered = new Set<string>()
-  let firstTime: number | null = null
-  let lastTime: number | null = null
-
-  for (const activity of activities) {
-    const role = activity?.from?.role
-    if (role === 'user') userMessageCount += 1
-    if (role === 'bot') botMessageCount += 1
-
-    const topicName = activity?.channelData?.topicName
-    if (typeof topicName === 'string' && topicName.trim()) topicsTriggered.add(topicName)
-
-    const activityType = activity?.type
-    if (activityType === 'handoff' || activity?.channelData?.escalated === true) {
-      wasEscalated = true
-    }
-
-    const ts = typeof activity?.timestamp === 'string' ? Date.parse(activity.timestamp) : NaN
-    if (Number.isFinite(ts)) {
-      if (firstTime === null || ts < firstTime) firstTime = ts
-      if (lastTime === null || ts > lastTime) lastTime = ts
-    }
-  }
-
-  const durationSeconds = firstTime != null && lastTime != null ? Math.max(0, (lastTime - firstTime) / 1000) : 0
-
-  return {
-    activityCount,
-    userMessageCount,
-    botMessageCount,
-    wasEscalated,
-    durationSeconds,
-    topicsTriggered: [...topicsTriggered],
-  }
-}
-
-function calcConversationAnalytics(transcripts: Transcript[], botId: string, startDate: string, endDate: string) {
-  const totalConversations = transcripts.length
-  let totalMessages = 0
-  let totalUserMessages = 0
-  let escalatedCount = 0
-  let totalDuration = 0
-
-  const conversationsByDay = new Map<string, number>()
-
-  for (const transcript of transcripts) {
-    const enriched = enrichTranscript(transcript)
-    totalMessages += enriched.activityCount
-    totalUserMessages += enriched.userMessageCount
-    totalDuration += enriched.durationSeconds
-    if (enriched.wasEscalated) escalatedCount += 1
-
-    const createdOn = transcript.createdon
-    if (typeof createdOn === 'string') {
-      const date = new Date(createdOn)
-      if (!Number.isNaN(date.getTime())) {
-        const key = date.toISOString().slice(0, 10)
-        conversationsByDay.set(key, (conversationsByDay.get(key) ?? 0) + 1)
-      }
-    }
-  }
-
-  const conversationsByDayArray = [...conversationsByDay.entries()]
+function conversationsByDay(sessions: SessionMeta[]) {
+  const counts = new Map<string, number>()
+  for (const session of sessions) counts.set(session.dateKey, (counts.get(session.dateKey) ?? 0) + 1)
+  return [...counts.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([date, count]) => ({ date, count }))
-
-  return {
-    botId,
-    startDate,
-    endDate,
-    totalConversations,
-    averageMessagesPerConversation: totalConversations > 0 ? Math.round((totalMessages / totalConversations) * 100) / 100 : 0,
-    averageUserMessagesPerConversation: totalConversations > 0 ? Math.round((totalUserMessages / totalConversations) * 100) / 100 : 0,
-    averageDurationSeconds: totalConversations > 0 ? Math.round((totalDuration / totalConversations) * 100) / 100 : 0,
-    escalatedCount,
-    escalationRate: totalConversations > 0 ? Math.round((escalatedCount / totalConversations) * 10000) / 100 : 0,
-    conversationsByDay: conversationsByDayArray,
-  }
 }
 
-function calcSessionAnalytics(sessions: BotSession[], botId: string, startDate: string, endDate: string) {
-  const totalSessions = sessions.length
+function calcSessionAnalytics(
+  rows: BotSessionRow[],
+  botId: string,
+  startDate: string,
+  endDate: string,
+  truncated: boolean,
+) {
+  const totalSessions = rows.length
   const outcomes = new Map<string, number>()
   const sessionsByDay = new Map<string, number>()
   let totalDuration = 0
   let sessionsWithDuration = 0
 
-  for (const session of sessions) {
-    const outcomeRaw = session.msdyn_sessionoutcome
-    const outcome = typeof outcomeRaw === 'string' && outcomeRaw.trim() ? outcomeRaw : (outcomeRaw != null ? String(outcomeRaw) : 'unknown')
+  for (const row of rows) {
+    const raw = row.msdyn_sessionoutcome
+    const outcome = typeof raw === 'string' && raw.trim() ? raw : raw != null ? String(raw) : 'unknown'
     outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1)
 
-    const startTs = typeof session.msdyn_starttime === 'string' ? Date.parse(session.msdyn_starttime) : NaN
-    const endTs = typeof session.msdyn_endtime === 'string' ? Date.parse(session.msdyn_endtime) : NaN
+    const startTs = typeof row.msdyn_starttime === 'string' ? Date.parse(row.msdyn_starttime) : Number.NaN
+    const endTs = typeof row.msdyn_endtime === 'string' ? Date.parse(row.msdyn_endtime) : Number.NaN
     if (Number.isFinite(startTs) && Number.isFinite(endTs) && endTs >= startTs) {
       totalDuration += (endTs - startTs) / 1000
       sessionsWithDuration += 1
     }
 
-    const createdOn = session.createdon
-    if (typeof createdOn === 'string') {
-      const date = new Date(createdOn)
-      if (!Number.isNaN(date.getTime())) {
-        const key = date.toISOString().slice(0, 10)
-        sessionsByDay.set(key, (sessionsByDay.get(key) ?? 0) + 1)
-      }
+    const created = typeof row.createdon === 'string' ? Date.parse(row.createdon) : Number.NaN
+    if (Number.isFinite(created)) {
+      const key = new Date(created).toISOString().slice(0, 10)
+      sessionsByDay.set(key, (sessionsByDay.get(key) ?? 0) + 1)
     }
   }
-
-  const outcomeBreakdown = [...outcomes.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([outcome, count]) => ({
-      outcome,
-      count,
-      percentage: totalSessions > 0 ? Math.round((count / totalSessions) * 10000) / 100 : 0,
-    }))
-
-  const sessionsByDayArray = [...sessionsByDay.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, count]) => ({ date, count }))
 
   return {
     botId,
     startDate,
     endDate,
     totalSessions,
-    averageSessionDurationSeconds: sessionsWithDuration > 0 ? Math.round((totalDuration / sessionsWithDuration) * 100) / 100 : 0,
-    outcomeBreakdown,
-    sessionsByDay: sessionsByDayArray,
+    averageSessionDurationSeconds: sessionsWithDuration > 0 ? round2(totalDuration / sessionsWithDuration) : 0,
+    outcomeBreakdown: [...outcomes.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([outcome, count]) => ({
+        outcome,
+        count,
+        percentage: totalSessions > 0 ? round2((count / totalSessions) * 100) : 0,
+      })),
+    sessionsByDay: [...sessionsByDay.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, count]) => ({ date, count })),
+    truncated,
   }
 }
 
-async function dataverseGetJson(instanceUrl: string, pathAndQuery: string) {
-  const token = await getDataverseTokenForUser(instanceUrl)
-  if (!token) {
-    return { ok: false as const, status: 401, json: { error: 'Failed to acquire Dataverse token' } }
-  }
-
-  const baseUrl = `${instanceUrl.replace(/\/$/, '')}/api/data/v9.2`
-  const url = `${baseUrl}${pathAndQuery.startsWith('/') ? '' : '/'}${pathAndQuery}`
-
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
-      'OData-Version': '4.0',
-      'OData-MaxVersion': '4.0',
-      Prefer: 'odata.include-annotations="OData.Community.Display.V1.FormattedValue"'
-    },
-  })
-
-  const text = await response.text()
-  const json = (() => {
-    try {
-      return text ? JSON.parse(text) : null
-    } catch {
-      return { raw: text }
-    }
-  })()
-
-  return { ok: response.ok, status: response.status, json }
-}
-
-export async function POST(req: Request) {
-  const session = await verifyAuth()
-  if (!session) return UNAUTHORIZED_RESPONSE()
-
-  const denied = requirePermission(session, 'portal.read')
-  if (denied) return denied
-
-  let parsedBody: z.infer<typeof BodySchema>
+/** Reads the optional bot-session table. Any failure yields `null`; it never fails the request. */
+async function readBotSessions(
+  instanceUrl: string,
+  botId: string,
+  token: string,
+  startIso: string,
+  endIso: string,
+): Promise<{ rows: BotSessionRow[]; truncated: boolean } | null> {
+  const filter =
+    `_msdyn_botid_value eq ${botId} and createdon ge ${toDataverseDateTime(startIso)}` +
+    ` and createdon le ${toDataverseDateTime(endIso)}`
+  const url =
+    `${transcriptApiBase(instanceUrl)}/msdyn_botsessions` +
+    '?$select=msdyn_botsessionid,msdyn_sessionoutcome,createdon,msdyn_starttime,msdyn_endtime' +
+    `&$filter=${encodeURIComponent(filter)}&$top=${SESSION_ROW_CAP}&$count=true`
   try {
-    const body = await req.json()
-    const result = BodySchema.safeParse(body)
-    if (!result.success) {
-      return Response.json({ error: 'Invalid request body', details: result.error.flatten() }, { status: 400 })
-    }
-    parsedBody = result.data
+    const page = await fetchODataJson<{ value?: BotSessionRow[]; '@odata.count'?: number }>(url, {
+      headers: transcriptHeaders(token),
+      timeoutMs: 15_000,
+      errorFactory: (status) => new TranscriptReadError(status),
+    })
+    const rows = Array.isArray(page.value) ? page.value : []
+    const count = page['@odata.count']
+    const truncated = typeof count === 'number' ? count > rows.length : rows.length >= SESSION_ROW_CAP
+    return { rows, truncated }
+  } catch (err) {
+    if (err instanceof TranscriptReadError) logUpstreamFailure(LOG_PREFIX, { status: err.status })
+    else logger.warn(`[${LOG_PREFIX}] Bot session read failed`, { errorName: err instanceof Error ? err.name : typeof err })
+    return null
+  }
+}
+
+export const POST = withRouteTemplate(async ({ request, session: caller }) => {
+  let body: unknown
+  try {
+    body = await request.json()
   } catch {
-    return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400, headers: NO_STORE })
   }
 
-  const nowIso = new Date().toISOString()
-  const startIso = parsedBody.startDate ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
-  const endIso = parsedBody.endDate ?? nowIso
-
-  const startLiteral = toDataverseDateTimeLiteral(startIso)
-  const endLiteral = toDataverseDateTimeLiteral(endIso)
-
-  // Conversation transcripts
-  const transcriptFilter = `(_bot_conversationtranscriptid_value eq '${parsedBody.botId}' and createdon ge ${startLiteral} and createdon le ${endLiteral})`
-  const transcriptQuery = `/conversationtranscripts?$filter=${encodeURIComponent(transcriptFilter)}&$select=conversationtranscriptid,createdon,content,metadata&$orderby=createdon desc&$top=5000`
-  const transcriptRes = await dataverseGetJson(parsedBody.instanceUrl, transcriptQuery)
-  if (!transcriptRes.ok) {
-    return Response.json({ error: 'Failed to query conversation transcripts', status: transcriptRes.status, details: transcriptRes.json }, { status: transcriptRes.status })
+  const parsed = BodySchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: 'Invalid request body', details: parsed.error.flatten().fieldErrors },
+      { status: 400, headers: NO_STORE },
+    )
   }
 
-  const transcripts: Transcript[] = Array.isArray(transcriptRes.json?.value) ? transcriptRes.json.value : []
-  const conversation = calcConversationAnalytics(transcripts, parsedBody.botId, startIso, endIso)
+  const { instanceUrl, botId } = parsed.data
+  const nowMs = Date.now()
+  const startIso = parsed.data.startDate ?? new Date(nowMs - 30 * DAY_MS).toISOString()
+  const endIso = parsed.data.endDate ?? new Date(nowMs).toISOString()
+  const chartWindowDays = Math.min(90, Math.max(1, Math.ceil((Date.parse(endIso) - Date.parse(startIso)) / DAY_MS)))
 
-  // Session analytics from msdyn_botsessions (if available)
-  const sessionFilter = `(_msdyn_botid_value eq '${parsedBody.botId}' and createdon ge ${startLiteral} and createdon le ${endLiteral})`
-  const sessionQuery = `/msdyn_botsessions?$filter=${encodeURIComponent(sessionFilter)}&$select=msdyn_botsessionid,msdyn_sessionoutcome,createdon,msdyn_starttime,msdyn_endtime&$top=5000`
-  const sessionRes = await dataverseGetJson(parsedBody.instanceUrl, sessionQuery)
-  let sessionAnalytics: any
-  if (!sessionRes.ok) {
-    sessionAnalytics = {
-      botId: parsedBody.botId,
+  try {
+    const token = await getDataverseTokenForUser(instanceUrl)
+    if (!token) {
+      return NextResponse.json(
+        { error: 'Failed to acquire Dataverse token', requiresAuth: true },
+        { status: 401, headers: NO_STORE },
+      )
+    }
+    await assertCanReadTranscripts(instanceUrl, botId, token)
+
+    const [read, sessionRead] = await Promise.all([
+      readAgentAnalyticsShared(caller, {
+        instanceUrl,
+        botId,
+        token,
+        window: { startIso, endIso: parsed.data.endDate },
+        chartWindowDays,
+        includeTests: false,
+      }),
+      readBotSessions(instanceUrl, botId, token, startIso, endIso),
+    ])
+
+    const { analytics, sampling } = read
+    const total = analytics.totalSessions
+    const escalatedCount = analytics.quality.escalatedSessions
+    const conversation = {
+      botId,
       startDate: startIso,
       endDate: endIso,
-      totalSessions: 0,
-      note: 'Session data not available. Use conversation analytics (transcripts) for coverage.'
+      totalConversations: total,
+      averageMessagesPerConversation: round2(analytics.avgMessagesPerSession),
+      averageUserMessagesPerConversation: total > 0 ? round2(analytics.totalUserQuestions / total) : 0,
+      averageDurationSeconds: round2(analytics.avgDurationSeconds),
+      escalatedCount,
+      escalationRate: total > 0 ? round2((escalatedCount / total) * 100) : 0,
+      conversationsByDay: conversationsByDay(read.sessions),
+      sampling,
+      truncated: sampling.truncated,
     }
-  } else {
-    const sessions: BotSession[] = Array.isArray(sessionRes.json?.value) ? sessionRes.json.value : []
-    sessionAnalytics = calcSessionAnalytics(sessions, parsedBody.botId, startIso, endIso)
-  }
 
-  return Response.json({
-    success: true,
-    botId: parsedBody.botId,
-    conversation,
-    session: sessionAnalytics,
-  })
-}
+    const session = sessionRead
+      ? calcSessionAnalytics(sessionRead.rows, botId, startIso, endIso, sessionRead.truncated)
+      : {
+          botId,
+          startDate: startIso,
+          endDate: endIso,
+          totalSessions: 0,
+          note: 'Session data not available. Use conversation analytics (transcripts) for coverage.',
+        }
+
+    return NextResponse.json(
+      {
+        success: true,
+        botId,
+        conversation,
+        session,
+        sampling,
+        truncated: sampling.truncated,
+        partial: sampling.truncated || sessionRead?.truncated === true,
+      },
+      { headers: NO_STORE },
+    )
+  } catch (err) {
+    if (isDelegatedAuthRequiredError(err)) throw err
+
+    if (err instanceof TranscriptReadError) {
+      logUpstreamFailure(LOG_PREFIX, { status: err.status })
+    } else {
+      logger.error(`[${LOG_PREFIX}] Failed`, { errorName: err instanceof Error ? err.name : typeof err })
+    }
+    const mapped = transcriptReadFailureResponse(err)
+    if (mapped) return mapped
+    return toClientError(err, { fallback: 'Failed to compute bot analytics', status: 500, logPrefix: LOG_PREFIX })
+  }
+}, {
+  permission: 'portal.read',
+  requireCsrf: true,
+  errorMessage: 'Failed to compute bot analytics',
+})

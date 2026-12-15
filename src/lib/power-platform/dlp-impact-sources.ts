@@ -337,6 +337,8 @@ function extractEndpoints(definition: unknown): string[] {
 
 interface AdminApp {
   name?: string
+  /** Top-level kind from the admin app list, such as CodeApp, CustomCanvasPage, or AppComponentLibrary. */
+  appType?: string
   properties?: {
     displayName?: string
     owner?: { displayName?: string; email?: string; userPrincipalName?: string }
@@ -345,6 +347,10 @@ interface AdminApp {
   }
 }
 
+/**
+ * Apps from the classic Power Apps admin list: canvas apps and code apps. Model-driven apps and the
+ * managed and App Builder apps in Copilot managed runtime are not returned by this list.
+ */
 export async function fetchCanvasApps(
   environment: EnvironmentSummary,
   token: string
@@ -357,7 +363,7 @@ export async function fetchCanvasApps(
     .map((app) => ({
       id: app.name,
       name: app.properties?.displayName ?? app.name,
-      type: 'CanvasApp' as const,
+      type: app.appType === 'CodeApp' ? ('CodeApp' as const) : ('CanvasApp' as const),
       environmentId: environment.id,
       environmentName: environment.displayName,
       owner:
