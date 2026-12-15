@@ -22,7 +22,6 @@ steps only a person can do.
 [Settings, approvals, callbacks and alerts](#settings-approvals-callbacks-and-alerts) ·
 [Governance and provider writes](#governance-and-provider-writes) ·
 [Assistant inference](#assistant-inference) ·
-[Managed Apps](#managed-apps) ·
 [Storage restart durability (Redis and Cosmos DB)](#storage-restart-durability-redis-and-cosmos-db) ·
 [Environment telemetry](#environment-telemetry) ·
 [Microsoft Purview](#microsoft-purview) ·
@@ -104,7 +103,6 @@ method, submits a credit report, writes a setting or grants consent.
 | `config-human-review` | Feature | `PORTAL360_HITL_CONNECTOR_SECRET` is set (presence only) |
 | `config-alerts` | Optional | `PORTAL360_ALERT_WEBHOOK_URL` and `PORTAL360_CRON_SECRET` are set (presence only); nothing is sent |
 | `config-assistant` | Optional | `AZURE_ENDPOINT` and `AZURE_AI_DEPLOYMENT` are both set (presence only) |
-| `config-managed-apps` | Optional | The Managed Apps worker and generation settings are set (presence only) |
 | `storage-redis`, `storage-cosmos`, `storage-app-data`, `storage-history` | Feature (history: optional) | The [storage health](STORAGE.md#checking-readiness) classifier for each backend |
 | `storage-runtime` | Feature | Whether this process fell back to memory or failed a write since it started |
 | `app-insights` | Optional | Azure Monitor Logs token and `Data.Read`; no query |
@@ -133,8 +131,7 @@ method, submits a credit report, writes a setting or grants consent.
 **What a run cannot prove:** a pass is for you, in your organization, just now. It
 does not prove the manual steps below, other accounts, other roles or other
 environments. Flow and Dataverse checks sample one environment. Credit reports are
-never submitted. Writes, approvals, callbacks, assistant inference and the Managed
-Apps worker are manual.
+never submitted. Writes, approvals, callbacks and assistant inference are manual.
 
 ## Integration inventory
 
@@ -156,7 +153,6 @@ the final authority.
 | Admin activity, tenant drift and posture | `audit.view` for admin activity; `portal.read` to read drift and posture; `portal.write` to approve a baseline | The same read scopes as environments and licensing | Not expected |
 | Governance and provider writes | `portal.write`; `rbac.manage` to create an application user | Write-capable delegated scopes (for example `EnvironmentManagement.Settings.ReadWrite`, `Licensing.BillingPolicies.ReadWrite`, `Flows.Manage.All`) plus the provider role | Possible |
 | Portal assistant | Sign-in; write tools need `portal.write` and explicit approval | Delegated inference access plus an Azure RBAC inference role; tool calls use your own Power Platform and Dataverse tokens | Not expected |
-| Managed Apps | `portal.write` | Inference access for generation; the worker has its own sign-in and enrollment | Not applicable |
 | Storage durability and health | `rbac.manage` | None. Redis and Cosmos DB use the runtime identity; Cosmos DB needs the Data Contributor data-plane role | Not applicable |
 | Setup verification | `rbac.manage` | Uses your own delegated tokens for the services above. It grants no consent and changes no role | Can surface the MFA that Azure Resource Manager requires |
 | Environment telemetry (Application Insights) | `portal.read` | Azure Monitor Logs `Data.Read`, Azure Service Management `user_impersonation`, PowerApps Service `user_impersonation`; the admin analytics audience is optional | ARM can require MFA |
@@ -175,7 +171,6 @@ the final authority.
 | Admin activity, tenant drift and posture | `/power-platform/governance/admin-activity`, `/power-platform/tenant-drift`; `/api/power-platform/admin-activity`, `/api/power-platform/posture`, `/api/power-platform/tenant-drift`, `/api/power-platform/tenant-drift/baseline`, `/api/power-platform/storage-history` | `COSMOS_DB_ENDPOINT`, `PORTAL_STORAGE_HISTORY_DIR` | Drift, alert and audit data: Cosmos DB, else `App_Data` JSON. Storage history: files | Read-only; write to approve a baseline |
 | Governance and provider writes | `/power-platform/tenant-settings`, `/power-platform/role-assignments`, `/power-platform/governance/environment-policies`, `/power-platform/governance/rule-based-policies`, `/power-platform/governance/advanced-connector-policies`, `/power-platform/licensing/billing-policies`; `/api/power-platform/tenant-settings`, `/api/power-platform/environment-management-settings`, `/api/power-platform/governance/rule-based-policies`, `/api/power-platform/role-assignments`, `/api/power-platform/flows/delete`, `/api/power-platform/flows/share`, `/api/power-platform/licensing/billing-policies` | None beyond sign-in | Audit trail: Cosmos DB, best effort | **Write** |
 | Portal assistant | `/api/chat` | `AZURE_ENDPOINT`, `AZURE_AI_DEPLOYMENT` | Nothing persisted | **Write** (billable inference; Dataverse writes after approval) |
-| Managed Apps | `/power-platform/managed-apps`; `/api/managed-apps`, `/api/managed-apps/config`, `/api/managed-apps/[id]`, `/api/managed-apps/[id]/deploy` | `MANAGED_APPS_AI_ENDPOINT`, `MANAGED_APPS_AI_MODEL`, `MANAGED_APPS_WORKER_URL`, `MANAGED_APPS_WORKER_SECRET`, `MANAGED_APPS_TENANT_ID`, `MANAGED_APPS_USER_ID`, `MANAGED_APPS_ENVIRONMENT_ID`, `MANAGED_APPS_PLAYER_ORIGIN` | See [managed-apps.md](managed-apps.md) | **Async job**; write |
 | Storage durability and health | `/multi-tenant/admin`; `/api/admin/storage-health` | `REDIS_URL`, `AZURE_REDIS_CONNECTION_STRING`, `AZURE_REDIS_HOST`, `AZURE_REDIS_USE_ENTRA_ID`, `COSMOS_DB_ENDPOINT`, `COSMOS_DB_DATABASE_ID`, `PORTAL_STORAGE_HISTORY_DIR`, `PORTAL360_REQUIRE_REDIS`, `PORTAL360_REQUIRE_COSMOS`, `PORTAL360_STORAGE_HEALTH_INTERVAL_MIN` | Redis, Cosmos DB, `App_Data` files, the storage history directory | Read-only (one canary key and one canary file) |
 | Setup verification | `/multi-tenant/admin/setup-verification`; `/api/admin/setup-verification` | None | Nothing stored | Read-only (tokens and allowlisted `GET` requests, plus one read-only Resource Query) |
 | Environment telemetry (Application Insights) | `/power-platform/environment-telemetry`; `/api/power-platform/environment-telemetry/overview`, `/api/power-platform/environment-telemetry/drilldown`, `/api/power-platform/environment-telemetry/destinations` | None | Nothing stored | Read-only |
@@ -596,53 +591,6 @@ no invented data when unconfigured.
 | 1-2 Read question | Grounded answer | | | | |
 | 3 Write request | Approval required | | | | |
 | 4 Not configured | No invented data | | | | |
-
-## Managed Apps
-
-**Risk:** async job and write. **Setup verification:** `config-managed-apps`
-(settings only).
-
-**Prerequisites**
-
-- The dedicated worker, enrolled and reachable over private HTTPS, per the
-  [worker runbook](managed-apps-worker.md) and [portal configuration](managed-apps.md):
-  `MANAGED_APPS_WORKER_URL`, `MANAGED_APPS_WORKER_SECRET`,
-  `MANAGED_APPS_TENANT_ID`, `MANAGED_APPS_USER_ID`,
-  `MANAGED_APPS_ENVIRONMENT_ID`, `MANAGED_APPS_PLAYER_ORIGIN`, plus
-  `MANAGED_APPS_AI_ENDPOINT` and `MANAGED_APPS_AI_MODEL` for generation. A
-  disposable environment, and a Portal Operator or Admin.
-- `pnpm dev` does not start the worker.
-
-**Steps**
-
-1. Open `/power-platform/managed-apps`. Expect the worker's status, or a clear
-   message if it is not set up.
-2. Describe a small app and generate it. Expect a draft to review, not an
-   automatic deployment.
-3. Review and approve, then deploy to the disposable environment. Expect the
-   deployment to complete or fail with a stated cause.
-4. Delete the test app from the environment.
-
-**Expected result:** generation produces a reviewable draft; deployment needs your
-approval; failures name a cause.
-
-**Common failures and fixes**
-
-| Symptom | Cause | Fix |
-| --- | --- | --- |
-| `config-managed-apps` Not configured | A worker setting is missing | Set all six worker settings |
-| "CLI sign-in required" | The worker has no signed-in CLI | Sign the worker in per the runbook |
-| Environment changed | The configured environment differs from the request | Align `MANAGED_APPS_ENVIRONMENT_ID` |
-| Generation `429` | Per-user generation limit | Wait and retry |
-
-**Results**
-
-| Step | Expected | Result | Date | Who | Notes |
-| --- | --- | --- | --- | --- | --- |
-| 1 Worker status | Reachable or explained | | | | |
-| 2 Generate | Draft to review | | | | |
-| 3 Deploy | Needs approval; completes | | | | |
-| 4 Cleanup | App removed | | | | |
 
 ## Storage restart durability (Redis and Cosmos DB)
 

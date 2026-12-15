@@ -91,8 +91,8 @@ describe('where the portal sends people', () => {
   })
 
   it('builds documentation links on this repository', () => {
-    expect(portalDocUrl('managed-apps.md', 'portal-configuration'))
-      .toBe('https://github.com/russrimm/PowerPlatformPortal/blob/main/docs/managed-apps.md#portal-configuration')
+    expect(portalDocUrl('LIVE-ACCEPTANCE.md', 'assistant-inference'))
+      .toBe('https://github.com/russrimm/PowerPlatformPortal/blob/main/docs/LIVE-ACCEPTANCE.md#assistant-inference')
     expect(portalDocUrl('STORAGE.md')).toBe('https://github.com/russrimm/PowerPlatformPortal/blob/main/docs/STORAGE.md')
   })
 
@@ -111,7 +111,7 @@ describe('where the portal sends people', () => {
         links.push({ source, file: match[1], anchor: match[2] })
     }
 
-    expect(links.length).toBeGreaterThanOrEqual(4)
+    expect(links.length).toBeGreaterThanOrEqual(1)
     for (const { source, file, anchor } of links) {
       expect(existsSync(path.join(root, 'docs', file)), `${source} links to docs/${file}`).toBe(true)
       if (anchor) expect(anchorsIn(file).has(anchor), `${source} links to docs/${file}#${anchor}`).toBe(true)

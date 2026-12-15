@@ -47,7 +47,7 @@ Power Platform administration is spread across the admin center, Power Apps, Pow
 | --- | --- |
 | **Agents** | Monitor all agents, step through a conversation in the debugger, review an agent against ten design anti-patterns, and create classic or modern agents. |
 | **Environments & releases** | Manage environments and groups, request new ones, check solutions for deployment readiness, and plan for upcoming releases. |
-| **Apps & flows** | Inventory of apps, cloud, desktop, and agent flows, and code apps; run logs and environment telemetry; and a managed app builder with a review-and-approve step. |
+| **Apps & flows** | Inventory of apps, cloud, desktop, and agent flows, and code apps; run logs and environment telemetry. |
 | **Dataverse & security** | Dataverse admin and analytics, security roles, user access, relationship diagrams, and service principal access. |
 | **Governance & audit** | Data policies and impact analysis, connectors and human review, tenant settings and roles, an Audit & alerts workspace (admin activity, tenant drift, alerts), and a read-only view of Microsoft Purview (Data Map, lineage, Unified Catalog). |
 | **Costs, capacity & usage** | Billing plans, pay-as-you-go guardrails, capacity and storage, adoption trends, recommendations, and known issues. |
@@ -75,7 +75,6 @@ You need Node 24 (see `.nvmrc`), pnpm 10, and a dedicated Entra web app registra
 - [Environment variables](docs/ENVIRONMENT-VARIABLES.md)
 - [API permissions and app registration](docs/power-platform-api-permissions.md), including [what to do when something is unavailable to you](docs/power-platform-api-permissions.md#when-something-is-unavailable-to-you)
 - [Portal roles and Entra app roles](docs/rbac-entra-app-roles.md)
-- [Managed app builder](docs/managed-apps.md)
 
 The portal never grants access: you still need the Power Platform, Dataverse, and Copilot Studio roles for whatever you open. Local checks verify the code's contracts, not live tenant data, so confirm results against your own tenant before relying on them.
 

@@ -20,7 +20,8 @@ original page implementations, visuals, responsive shell, light/dark/system
 themes, Entra sign-in, authorization, and live service clients. The original
 repository is not a runtime dependency and has not been modified.
 
-All **64 original page routes and 255 Power Platform API routes** are preserved.
+The **63 remaining original page routes and all 255 Power Platform API routes** are
+preserved; the Managed App Builder page was removed from the original 64.
 The home page is the signed-in landing page at `/`; `/power-platform` redirects
 to it, so there is one home. Standalone additions are recorded separately in
 `extraction-manifest.json` (`standaloneAdditions`), so the original baseline is
@@ -31,7 +32,7 @@ their APIs, the home page's tenant posture panel, and the read-only
 Navigation, workspace tabs, search, route catalog, and the optional assistant
 are scoped to Power Platform and Copilot Studio. Supporting identity/profile,
 tenant selection and registration, directory lookup, Azure subscription lookup
-for billing, audit queries, human review, and Managed Apps endpoints remain;
+for billing, audit queries, and human review endpoints remain;
 there are no unrelated Microsoft 365, Intune, Azure, Foundry, Fabric, or DevOps
 product pages. Shared Graph/Azure token helpers are integration dependencies,
 not additional product surfaces.
@@ -246,13 +247,6 @@ authenticated `GET /api/admin/storage-health` endpoint. The unauthenticated
 - **Assistant:** `AZURE_ENDPOINT` and `AZURE_AI_DEPLOYMENT` enable the optional
   live assistant; its identity needs inference access. Tools are limited to
   Power Platform and Dataverse; Dataverse writes still require explicit approval.
-- **Managed App Builder:** the included
-  [worker runbook](managed-apps-worker.md) and
-  [portal configuration](managed-apps.md) document a separately enrolled,
-  dedicated worker, pinned Managed Apps CLI, private HTTPS transport, Docker
-  Linux-container build image, and environment enablement. Source lives in
-  `tools\managed-apps`. This worker is **not** started by `pnpm dev`, and no
-  login, deployment, or environment change is performed automatically.
 - **Readiness/agent handoffs:** generated PAC/CLI commands and agent workspaces
   still require the operator's installed tooling, authenticated context,
   approved permissions, and downstream deployment/evaluation services.
@@ -545,8 +539,8 @@ Remaining gates, in priority order:
    account-scoped tenant persistence, inventory/environments/agents, consolidated
    and specialized report data/exports, and Copilot Credit
    submit/status/resume/download/coverage against actual provider results.
-   Settings, approvals, governance/provider writes, assistant inference, and the
-   enrolled Managed Apps worker/deploy remain unverified live; exercise writes
+   Settings, approvals, governance/provider writes, and assistant inference
+   remain unverified live; exercise writes
    only in an explicitly approved disposable environment.
 2. **High, production operation:** verify Redis/Cosmos connectivity, roles,
    restart persistence, callback delivery, audit retention and failure alerts.
