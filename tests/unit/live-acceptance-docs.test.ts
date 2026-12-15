@@ -75,7 +75,7 @@ describe('docs/LIVE-ACCEPTANCE.md structure', () => {
     expect(writes).toContain('WRITE STEPS')
     expect(writes).toContain('approved, disposable environment')
     expect(writes).toContain('never in a production tenant')
-    for (const title of ['Copilot credit reports', 'Managed Apps', 'Assistant inference']) {
+    for (const title of ['Copilot credit reports', 'Assistant inference']) {
       expect(sections().get(title), title).toMatch(/Risk:\*\* .*(async job|write)/i)
     }
   })
@@ -149,7 +149,7 @@ describe('docs/LIVE-ACCEPTANCE.md matches the code', () => {
     const known = read('.env.example') + read('docs', 'ENVIRONMENT-VARIABLES.md') + read('docs', 'STORAGE.md')
     const code = sourceFiles(path.join(root, 'src')).map(file => readFileSync(file, 'utf8')).join('\n')
     const names = new Set([...doc.matchAll(/`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)`/g)].map(match => match[1]))
-    expect(names.size).toBeGreaterThan(30)
+    expect(names.size).toBeGreaterThan(25)
     for (const name of names) {
       expect(known, `${name} is in the environment guide`).toContain(name)
       expect(code, `${name} is read by the code`).toContain(name)

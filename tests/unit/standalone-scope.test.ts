@@ -40,7 +40,6 @@ const supplementalApis = [
   '/api/graph/organizational-branding/logo', '/api/graph/presence', '/api/graph/tenant-info',
   '/api/graph/users', '/api/graph/users/[id]', '/api/graph/users/by-id', '/api/groups',
   '/api/hitl/requests', '/api/hitl/requests/$subscriptions', '/api/hitl/requests/[id]', '/api/hitl/requests/[id]/respond',
-  '/api/managed-apps', '/api/managed-apps/[id]', '/api/managed-apps/[id]/deploy', '/api/managed-apps/config',
   '/api/multi-tenant/active-tenant', '/api/multi-tenant/audit', '/api/multi-tenant/lighthouse/discover',
   '/api/multi-tenant/roles', '/api/multi-tenant/tenants', '/api/multi-tenant/tenants/[tenantId]',
   '/api/multi-tenant/tenants/[tenantId]/health-check', '/api/search/global', '/api/user-settings', '/api/users',
@@ -48,7 +47,7 @@ const supplementalApis = [
 
 describe('standalone Power Platform extraction', () => {
   it('preserves every original page and API route, plus the new overview and documented additions', () => {
-    expect(manifest.pages).toHaveLength(64)
+    expect(manifest.pages).toHaveLength(63)
     expect(manifest.apiRoutes).toHaveLength(255)
     expect(routes('power-platform', 'page.tsx'))
       .toEqual(['/power-platform', ...manifest.pages, ...manifest.standaloneAdditions.pages].sort())

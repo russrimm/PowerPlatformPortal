@@ -133,8 +133,9 @@ describe('task-first navigation', () => {
       'Data policies (DLP)', 'Connectors & human review', 'Tenant settings & roles', 'Audit & alerts', 'Microsoft Purview',
     ])
     expect(labels('costs-usage')).toEqual(['Billing & pay-as-you-go', 'Capacity & storage', 'Usage & adoption'])
+    expect(labels('apps-flows')).toEqual(['Inventory reports', 'Power Apps', 'Cloud flows', 'Run logs & telemetry'])
     expect(labels('apps-flows')).toContain('Run logs & telemetry')
-    expect(labels('apps-flows')).toHaveLength(5)
+    expect(labels('apps-flows')).toHaveLength(4)
 
     const views = (id: string) => NAVIGATION_WORKSPACES.find(entry => entry.id === id)!.views.map(view => view.label)
     expect(views('power-audit-alerts')).toEqual(['Admin activity', 'Tenant drift', 'Alerts'])
@@ -162,6 +163,13 @@ describe('task-first navigation', () => {
     const audit = items.find(item => item.id === 'workspace-power-audit-alerts')!
     expect(isNavItemHidden(audit, new Set(['power-admin-activity']))).toBe(false)
     expect(isNavItemHidden(audit, new Set(['power-admin-activity', 'power-alerts', 'power-tenant-drift-report']))).toBe(true)
+  })
+
+  it('ignores saved favorites and hidden entries for the removed Managed app builder page', () => {
+    const retired = 'power-managed-app-builder'
+    expect(Object.hasOwn(ROUTES, '/power-platform/managed-apps')).toBe(false)
+    expect(search.some(result => result.id === retired || result.href === '/power-platform/managed-apps')).toBe(false)
+    expect(items.some(item => isNavItemHidden(item, new Set([retired])))).toBe(false)
   })
 
   it('keeps one name for the review queue and does not mention retired labels', () => {

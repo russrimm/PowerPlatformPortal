@@ -69,7 +69,6 @@ export const NAV_CATALOG_AREAS: NavArea[] = [
           { name: 'Power Apps', href: '/power-platform/apps', description: 'Canvas and model-driven app inventory across environments', icon: RectangleStackIcon },
           { name: 'Code Apps', href: '/power-platform/inventory-reports/code-apps', description: 'BYOC and Vibe code app inventory', icon: CodeBracketSquareIcon },
           { name: 'App Builder Apps', href: '/power-platform/inventory-reports/app-builder-apps', description: 'App Builder app inventory', icon: RectangleStackIcon },
-          { name: 'Managed App Builder', href: '/power-platform/managed-apps', description: 'Generate standalone app source, review, and approve deployment with an enrolled worker', icon: CodeBracketSquareIcon },
           { name: 'Power Automate Flows', href: '/power-platform/flows', description: 'Cloud flow inventory across environments', icon: BoltIcon },
           { name: 'Desktop Flows', href: '/power-platform/inventory-reports/desktop-flows', description: 'Desktop automation flow inventory', icon: ComputerDesktopIcon },
           { name: 'Agent Flows', href: '/power-platform/inventory-reports/agent-flows', description: 'AI-orchestrated agent flow inventory', icon: BoltIcon },
@@ -208,12 +207,11 @@ export const NAV_TASKS: NavSubPage[] = [
   },
   {
     id: 'apps-flows', name: 'Apps & flows', icon: BoltIcon,
-    description: 'Inventory of apps and flows, run logs and telemetry, and the managed app builder.',
+    description: 'Inventory of apps and flows, run logs, and telemetry.',
     children: [
       workspace('inventory-reports', 'Inventory reports', 'Reports for apps, code apps, desktop flows, and agent flows'),
       page('/power-platform/apps'),
       page('/power-platform/flows', 'Cloud flows'),
-      page('/power-platform/managed-apps', 'Managed app builder'),
       workspace('power-run-logs', 'Run logs & telemetry', 'Desktop flow run logs, Dataverse elastic table logs, and errors and metrics from each environment'),
     ],
   },

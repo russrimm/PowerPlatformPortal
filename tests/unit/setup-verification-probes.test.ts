@@ -283,12 +283,10 @@ describe('settings presence', () => {
       env: {
         AUTH_URL: 'https://portal.example.test',
         AZURE_ENDPOINT: 'https://x.example.test',
-        MANAGED_APPS_WORKER_URL: 'https://x.example.test',
       },
     })
     expect(byId('config-auth').status).toBe('not_configured')
     expect(statusOf(byId('config-assistant'))).toBe('not_configured/misconfigured/partial')
-    expect(statusOf(byId('config-managed-apps'))).toBe('not_configured/misconfigured/partial')
     expect(statusOf(byId('config-human-review'))).toBe('not_configured/not_configured/partial')
     expect(statusOf(byId('config-alerts'))).toBe('not_configured/not_configured/partial')
   })

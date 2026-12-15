@@ -47,11 +47,6 @@ export const ROUTES: Record<string, RouteConfig> = {
     navigable: false,
     redirectTo: '/',
   },
-'/power-platform/managed-apps': {
-    title: 'Managed App Builder',
-    navigable: true,
-    parent: '/power-platform',
-  },
 '/power-platform/environments': {
     title: 'Environments',
     navigable: true,

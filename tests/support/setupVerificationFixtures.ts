@@ -77,12 +77,6 @@ export const FULL_ENV: Record<string, string> = {
   PORTAL360_CRON_SECRET: SENTINEL.secret,
   AZURE_ENDPOINT: `https://${SENTINEL.dataverseHost}`,
   AZURE_AI_DEPLOYMENT: 'sentinel-deployment',
-  MANAGED_APPS_WORKER_URL: `https://${SENTINEL.dataverseHost}`,
-  MANAGED_APPS_WORKER_SECRET: SENTINEL.secret,
-  MANAGED_APPS_TENANT_ID: SENTINEL.tenant,
-  MANAGED_APPS_USER_ID: SENTINEL.oid,
-  MANAGED_APPS_ENVIRONMENT_ID: SENTINEL.environmentId,
-  MANAGED_APPS_PLAYER_ORIGIN: `https://${SENTINEL.dataverseHost}`,
 }
 
 const checkedAt = '2026-12-02T12:00:00.000Z'

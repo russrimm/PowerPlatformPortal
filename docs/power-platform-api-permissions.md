@@ -67,7 +67,7 @@ Microsoft's service and the signed-in user's roles remain the final authority.
 | Copilot Studio botmanagement/App Insights configuration | Power Virtual Agents, `96ff4394-9197-43aa-b393-6a41652e21f8/.default` | Provider-approved delegated `user_impersonation` for this audience; availability/consent can be restricted |
 | Environment telemetry | Azure Resource Manager `https://management.azure.com/.default` (Resource Graph) and Azure Monitor Logs `https://api.loganalytics.io/.default`; optionally the undocumented Power Platform admin analytics service `https://adminanalytics.powerplatform.microsoft.com/.default`; for the drilldown follow-ups, Microsoft Flow Service (flow names), Power Platform API (agent list), and Power Virtual Agents (per-agent setting, undocumented) | Azure Service Management `user_impersonation`, Log Analytics API `Data.Read`, and the user's own Azure RBAC; the admin analytics audience is optional and may not be available to a custom registration; flow names add `Flows.Read.All`, the agent list adds `ResourceQuery.Resources.Read`, and each degrades on its own if missing; see [Environment telemetry](#environment-telemetry) |
 | Microsoft Purview data governance | Azure Purview API, application ID `73c2949e-da2d-457a-9607-fcc665198967`, `https://purview.azure.net/.default`; Azure Resource Manager (Resource Graph) only to list classic accounts | Delegated `Purview.DelegatedAccess` on the Azure Purview API, plus the user's own Purview collection and Unified Catalog roles; see [Microsoft Purview](#microsoft-purview) |
-| Optional assistant and Managed Apps generation | `https://cognitiveservices.azure.com/.default` or the supported Azure AI endpoint's audience | Appropriate inference RBAC, compatible deployment, and any resource-specific delegated requirements |
+| Optional assistant | `https://cognitiveservices.azure.com/.default` or the supported Azure AI endpoint's audience | Appropriate inference RBAC, compatible deployment, and any resource-specific delegated requirements |
 
 Match API application IDs when similar display names appear in Entra.
 `api.bap.microsoft.com` is a service endpoint, not a separate custom-client
@@ -430,9 +430,6 @@ This standalone application includes no script that grants that permission.
 - **Solution details:** denied reads of publisher, components, history,
   connection references, variables, or dependencies must be treated as
   unavailable sections, not proof that the solution has none.
-- **Managed Apps:** follow the [worker runbook](managed-apps-worker.md), including
-  separate enrollment and external-artifact enablement. `pnpm dev` does not
-  start the worker.
 - **Human review and durable stores:** follow
   [environment configuration](ENVIRONMENT-VARIABLES.md). Production callbacks
   require the dedicated connector secret, valid scoped payloads, and Redis.

@@ -28,7 +28,6 @@ export const AREAS: readonly Area[] = [
   { id: 'settings-approvals-callbacks-and-alerts', title: 'Settings, approvals, callbacks and alerts' },
   { id: 'governance-and-provider-writes', title: 'Governance and provider writes' },
   { id: 'assistant-inference', title: 'Assistant inference' },
-  { id: 'managed-apps', title: 'Managed Apps' },
   { id: 'storage-restart-durability-redis-and-cosmos-db', title: 'Storage restart durability (Redis and Cosmos DB)' },
   { id: 'environment-telemetry', title: 'Environment telemetry' },
   { id: 'microsoft-purview', title: 'Microsoft Purview' },
@@ -225,43 +224,38 @@ export const PROBES: readonly ProbeDefinition[] = [
     does: 'Checks that the assistant endpoint and deployment are both set. Reports presence only; inference is a manual step.',
   },
   {
-    id: 'config-managed-apps', label: 'Managed Apps settings', subject: 'Managed Apps',
-    area: AREAS[7].id, requirement: 'optional', after: [], risk: 'read-only',
-    does: 'Checks that the worker and generation settings are set. Reports presence only; the worker is a manual step.',
-  },
-  {
     id: 'storage-redis', label: 'Redis', subject: 'Redis',
-    area: AREAS[8].id, requirement: 'feature', after: [], risk: 'read-only',
+    area: AREAS[7].id, requirement: 'feature', after: [], risk: 'read-only',
     does: 'Reuses the storage health classifier: writes, reads and deletes one short-lived canary key.',
   },
   {
     id: 'storage-cosmos', label: 'Cosmos DB', subject: 'Cosmos DB',
-    area: AREAS[8].id, requirement: 'feature', after: [], risk: 'read-only',
+    area: AREAS[7].id, requirement: 'feature', after: [], risk: 'read-only',
     does: 'Reuses the storage health classifier: reads the database and containers and point-reads a missing item. Writes nothing.',
   },
   {
     id: 'storage-app-data', label: 'Local data files (App_Data)', subject: 'local data files',
-    area: AREAS[8].id, requirement: 'feature', after: [], risk: 'read-only',
+    area: AREAS[7].id, requirement: 'feature', after: [], risk: 'read-only',
     does: 'Reuses the storage health classifier: writes and deletes one canary file and checks the data files still parse.',
   },
   {
     id: 'storage-history', label: 'Storage history files', subject: 'storage history files',
-    area: AREAS[8].id, requirement: 'optional', after: [], risk: 'read-only',
+    area: AREAS[7].id, requirement: 'optional', after: [], risk: 'read-only',
     does: 'Reuses the storage health classifier for the storage history directory.',
   },
   {
     id: 'storage-runtime', label: 'Fallbacks seen by this process', subject: 'storage fallbacks',
-    area: AREAS[8].id, requirement: 'feature', after: [], risk: 'read-only',
+    area: AREAS[7].id, requirement: 'feature', after: [], risk: 'read-only',
     does: 'Reports whether this process has fallen back to memory or failed a write since it started.',
   },
   {
     id: 'app-insights', label: 'Application Insights queries (Azure Monitor Logs)', subject: 'Application Insights queries',
-    area: AREAS[9].id, requirement: 'optional', resource: 'logAnalytics', after: ['sign-in'], risk: 'read-only',
+    area: AREAS[8].id, requirement: 'optional', resource: 'logAnalytics', after: ['sign-in'], risk: 'read-only',
     does: 'Acquires an Azure Monitor Logs token and checks Data.Read. No query is run, because every query needs a resource you choose.',
   },
   {
     id: 'purview', label: 'Microsoft Purview data governance', subject: 'Microsoft Purview data',
-    area: AREAS[10].id, requirement: 'optional', resource: 'purview', after: ['sign-in'], risk: 'read-only',
+    area: AREAS[9].id, requirement: 'optional', resource: 'purview', after: ['sign-in'], risk: 'read-only',
     does: 'Acquires an Azure Purview token and checks Purview.DelegatedAccess. No call is made, because roles are per collection.',
   },
 ]
@@ -285,10 +279,9 @@ export const MANUAL_STEPS: readonly ManualStep[] = [
   { id: 'manual-settings-approvals', label: 'Saved settings, approvals, callbacks and alerts', area: AREAS[4].id, risk: 'write', requirement: 'feature' },
   { id: 'manual-governance-writes', label: 'Governance and provider writes (disposable environment only)', area: AREAS[5].id, risk: 'write', requirement: 'optional' },
   { id: 'manual-assistant', label: 'Assistant inference', area: AREAS[6].id, risk: 'write', requirement: 'optional' },
-  { id: 'manual-managed-apps', label: 'Managed Apps worker and generation', area: AREAS[7].id, risk: 'async-job', requirement: 'optional' },
-  { id: 'manual-restart-durability', label: 'Restart durability of Redis and Cosmos DB data', area: AREAS[8].id, risk: 'write', requirement: 'feature' },
-  { id: 'manual-environment-telemetry', label: 'Environment telemetry page', area: AREAS[9].id, risk: 'read-only', requirement: 'optional' },
-  { id: 'manual-purview', label: 'Microsoft Purview page', area: AREAS[10].id, risk: 'read-only', requirement: 'optional' },
+  { id: 'manual-restart-durability', label: 'Restart durability of Redis and Cosmos DB data', area: AREAS[7].id, risk: 'write', requirement: 'feature' },
+  { id: 'manual-environment-telemetry', label: 'Environment telemetry page', area: AREAS[8].id, risk: 'read-only', requirement: 'optional' },
+  { id: 'manual-purview', label: 'Microsoft Purview page', area: AREAS[9].id, risk: 'read-only', requirement: 'optional' },
 ]
 
 /** Fixed notes about what a run cannot prove. Shown on the page and in the copied summary. */
@@ -297,7 +290,7 @@ export const LIMITS: readonly string[] = [
   'Token checks ask Microsoft for a delegated token on your behalf. They grant no consent, change no role and call no write endpoint.',
   'Environment-scoped checks (flows, Dataverse) sample one environment, so they show partial coverage by design.',
   'Copilot credit reports are never submitted, polled or downloaded here. Readiness is a token and role check only.',
-  'Writes, approvals, callbacks, assistant inference and the Managed Apps worker are manual steps in docs/LIVE-ACCEPTANCE.md.',
+  'Writes, approvals, callbacks and assistant inference are manual steps in docs/LIVE-ACCEPTANCE.md.',
   'A selected secondary tenant is never checked with the signed-in organization\'s tokens. Its delegated checks fail explicitly.',
 ]
 
@@ -446,19 +439,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     risk: ['write'], probes: ['config-assistant'],
   },
   {
-    id: 'managed-apps', name: 'Managed Apps', area: AREAS[7].id,
-    pages: ['/power-platform/managed-apps'],
-    apiRoutes: ['/api/managed-apps', '/api/managed-apps/config', '/api/managed-apps/[id]', '/api/managed-apps/[id]/deploy'],
-    permission: 'portal.write',
-    resources: ['cognitiveServices'],
-    consent: 'Inference access for the generation endpoint; the dedicated worker has its own sign-in and enrollment (see the worker runbook)',
-    mfa: 'Not applicable',
-    envFlags: ['MANAGED_APPS_AI_ENDPOINT', 'MANAGED_APPS_AI_MODEL', 'MANAGED_APPS_WORKER_URL', 'MANAGED_APPS_WORKER_SECRET', 'MANAGED_APPS_TENANT_ID', 'MANAGED_APPS_USER_ID', 'MANAGED_APPS_ENVIRONMENT_ID', 'MANAGED_APPS_PLAYER_ORIGIN'],
-    store: 'Drafts and claims are kept through the worker contract; see docs/managed-apps.md',
-    risk: ['async-job', 'write'], probes: ['config-managed-apps'],
-  },
-  {
-    id: 'storage', name: 'Storage durability and health', area: AREAS[8].id,
+    id: 'storage', name: 'Storage durability and health', area: AREAS[7].id,
     pages: ['/multi-tenant/admin'],
     apiRoutes: ['/api/admin/storage-health'],
     permission: 'rbac.manage',
@@ -483,7 +464,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     risk: ['read-only'], probes: [],
   },
   {
-    id: 'environment-telemetry', name: 'Environment telemetry (Application Insights)', area: AREAS[9].id,
+    id: 'environment-telemetry', name: 'Environment telemetry (Application Insights)', area: AREAS[8].id,
     pages: ['/power-platform/environment-telemetry'],
     apiRoutes: ['/api/power-platform/environment-telemetry/overview', '/api/power-platform/environment-telemetry/drilldown', '/api/power-platform/environment-telemetry/destinations'],
     permission: 'portal.read',
@@ -495,7 +476,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
     risk: ['read-only'], probes: ['app-insights'],
   },
   {
-    id: 'microsoft-purview', name: 'Microsoft Purview', area: AREAS[10].id,
+    id: 'microsoft-purview', name: 'Microsoft Purview', area: AREAS[9].id,
     pages: ['/power-platform/purview'],
     apiRoutes: ['/api/power-platform/purview/accounts', '/api/power-platform/purview/lineage', '/api/power-platform/purview/search', '/api/power-platform/purview/section'],
     permission: 'portal.read',

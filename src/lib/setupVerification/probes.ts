@@ -350,15 +350,6 @@ export async function probeAssistantConfig(ctx: ProbeContext): Promise<ProbeOutc
   return configOutcome(settingFacts(ctx.deps.env, names), names)
 }
 
-export async function probeManagedAppsConfig(ctx: ProbeContext): Promise<ProbeOutcome> {
-  const worker = [
-    'MANAGED_APPS_WORKER_URL', 'MANAGED_APPS_WORKER_SECRET', 'MANAGED_APPS_TENANT_ID',
-    'MANAGED_APPS_USER_ID', 'MANAGED_APPS_ENVIRONMENT_ID', 'MANAGED_APPS_PLAYER_ORIGIN',
-  ] as const
-  const settings = settingFacts(ctx.deps.env, [...worker, 'MANAGED_APPS_AI_ENDPOINT', 'MANAGED_APPS_AI_MODEL'])
-  return configOutcome(settings, worker)
-}
-
 const STORAGE_PROBE_BACKEND = {
   'storage-redis': 'redis',
   'storage-cosmos': 'cosmos',
@@ -412,7 +403,6 @@ export const PROBE_IMPLEMENTATIONS: Readonly<Record<string, (ctx: ProbeContext) 
   'config-human-review': probeHumanReviewConfig,
   'config-alerts': probeAlertsConfig,
   'config-assistant': probeAssistantConfig,
-  'config-managed-apps': probeManagedAppsConfig,
   'storage-redis': storageProbe('storage-redis'),
   'storage-cosmos': storageProbe('storage-cosmos'),
   'storage-app-data': storageProbe('storage-app-data'),
